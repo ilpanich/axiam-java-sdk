@@ -223,6 +223,9 @@ class SingleFlightTest {
             java.util.concurrent.ExecutionException e2 = assertThrows(java.util.concurrent.ExecutionException.class,
                     () -> failed.get(5, TimeUnit.SECONDS));
             assertSame(failure, e2.getCause());
+            // get() returns once the outcome is published; the key is vacated just after
+            // (publish before vacate), so a submit racing that window would join the failed flight.
+            awaitVacated(flight);
             assertEquals("ok", flight.submit("k", () -> "ok", pool).get(5, TimeUnit.SECONDS), "vacated after the Error");
         } finally {
             pool.shutdownNow();
@@ -234,6 +237,14 @@ class SingleFlightTest {
         while (flight.callers() < n) {
             assertTrue(System.nanoTime() < deadline, "callers never joined the flight");
             Thread.sleep(2);
+        }
+    }
+
+    private static void awaitVacated(SingleFlight<?> flight) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (flight.size() > 0) {
+            assertTrue(System.nanoTime() < deadline, "the settled flight never vacated its key");
+            Thread.sleep(1);
         }
     }
 
