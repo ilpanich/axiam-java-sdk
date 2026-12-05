@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-05
+
+### Changed
+
+- Wait for the key to vacate before resubmitting
+
+- Bump the minor-patch group with 4 updates
+
 ## [1.4.0] - 2026-11-28
 
 ### Security
