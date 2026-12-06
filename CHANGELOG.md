@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-06
+
 ### Added
 
 - **Contract 1.71 (CONTRACT §34.15): ECDSA P-384 and P-521 keys.** `CONTRACT.md`, `openapi.json`
@@ -20,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ecdsa_secp521r1_sha512` (recorded in the README). Use `EcdsaP384` for a `Server` certificate a
   browser will validate. Contract 1.70 (§6.2), also in the vendored `CONTRACT.md`, is not
   implemented by this change.
+
+- Conform to contract 1.71 (§34.15 ECDSA P-384 and P-521 keys)
+
+### Changed
+
+- Generate the §34.15 ECDSA test PKI at test time
 
 ## [1.4.2] - 2026-12-05
 
