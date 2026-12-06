@@ -90,6 +90,10 @@ public final class GrpcAuthzClient implements AutoCloseable {
     // interceptor as every other stub on this client, never a second connection.
     private final TokenServiceBlockingStub tokenBlockingStub;
     private final TokenServiceFutureStub tokenFutureStub;
+    // CONTRACT.md §6.2: whether this client's channel offers X25519MLKEM768 (rule 4), and the
+    // group the most recent call's TLS session negotiated, where the stack reports it (rule 5).
+    private final boolean offersPostQuantumKex;
+    private final NegotiatedGroupRecorder negotiatedGroup = new NegotiatedGroupRecorder();
 
     /**
      * Creates a gRPC authz client bound to {@code target}, sharing the given refresh
@@ -139,7 +143,9 @@ public final class GrpcAuthzClient implements AutoCloseable {
 
         NettyChannelBuilder channelBuilder =
                 AuthClientInterceptor.channelBuilder(target, customCaPem, clientCertPem, clientKeyPem)
-                .intercept(new AuthClientInterceptor(() -> currentAccessToken(refreshGuard, session), session.tenantId()));
+                .intercept(new AuthClientInterceptor(() -> currentAccessToken(refreshGuard, session), session.tenantId()),
+                        negotiatedGroup);
+        this.offersPostQuantumKex = AuthClientInterceptor.postQuantumKexAvailable();
         this.channel = channelBuilder.build();
         this.blockingStub = AuthorizationServiceGrpc.newBlockingStub(channel);
         this.futureStub = AuthorizationServiceGrpc.newFutureStub(channel);
@@ -158,6 +164,8 @@ public final class GrpcAuthzClient implements AutoCloseable {
     GrpcAuthzClient(ManagedChannel channel, RefreshGuard refreshGuard, SessionState session) {
         this.refreshGuard = refreshGuard;
         this.session = session;
+        // A channel built elsewhere: the SDK did not configure its TLS, so it vouches for nothing.
+        this.offersPostQuantumKex = false;
         this.channel = channel;
         this.blockingStub = AuthorizationServiceGrpc.newBlockingStub(channel);
         this.futureStub = AuthorizationServiceGrpc.newFutureStub(channel);
@@ -165,6 +173,75 @@ public final class GrpcAuthzClient implements AutoCloseable {
         this.userInfoFutureStub = UserInfoServiceGrpc.newFutureStub(channel);
         this.tokenBlockingStub = TokenServiceGrpc.newBlockingStub(channel);
         this.tokenFutureStub = TokenServiceGrpc.newFutureStub(channel);
+    }
+
+    // ------------------------------------------------------------------
+    // CONTRACT.md §6.2 (contract 1.70): post-quantum key exchange.
+    // ------------------------------------------------------------------
+
+    /**
+     * CONTRACT.md &sect;6.2 rule 4, for this client's channel: whether it offers the hybrid
+     * post-quantum key-exchange group {@code X25519MLKEM768} first. See
+     * {@link AuthClientInterceptor#postQuantumKexAvailable()} for how the answer is derived. No
+     * network I/O; {@code false} means classical key exchange, and nothing fails because of it.
+     *
+     * @return true when this client's handshakes offer the group
+     */
+    public boolean postQuantumKexAvailable() {
+        return offersPostQuantumKex;
+    }
+
+    /**
+     * CONTRACT.md &sect;6.2 rule 5: the key-exchange group the TLS session of this client's most
+     * recent completed call negotiated, as its IANA {@code NamedGroup} name
+     * ({@code "X25519MLKEM768"}, {@code "x25519"}, {@code "secp256r1"}, ...). For diagnostics.
+     *
+     * <p>Reported over the bundled BoringSSL, which is what Netty uses on every platform it ships
+     * a native library for. Empty before the first call has completed, and always empty on Netty's
+     * JDK-provider fallback, whose JSSE has no API for the negotiated group.
+     *
+     * @return the negotiated group, or empty when not (yet) known
+     */
+    public Optional<String> negotiatedKeyExchangeGroup() {
+        return Optional.ofNullable(negotiatedGroup.last);
+    }
+
+    /** Records the negotiated group from each call's TLS session; touches nothing else. */
+    private static final class NegotiatedGroupRecorder implements io.grpc.ClientInterceptor {
+        volatile @Nullable String last;
+
+        @Override
+        public <ReqT, RespT> io.grpc.ClientCall<ReqT, RespT> interceptCall(
+                io.grpc.MethodDescriptor<ReqT, RespT> method, io.grpc.CallOptions callOptions,
+                io.grpc.Channel next) {
+            io.grpc.ClientCall<ReqT, RespT> call = next.newCall(method, callOptions);
+            return new io.grpc.ForwardingClientCall.SimpleForwardingClientCall<>(call) {
+                @Override
+                public void start(Listener<RespT> listener, io.grpc.Metadata headers) {
+                    super.start(new io.grpc.ForwardingClientCallListener.SimpleForwardingClientCallListener<>(listener) {
+                        @Override
+                        public void onHeaders(io.grpc.Metadata h) {
+                            record();
+                            super.onHeaders(h);
+                        }
+
+                        @Override
+                        public void onClose(Status status, io.grpc.Metadata trailers) {
+                            record();
+                            super.onClose(status, trailers);
+                        }
+
+                        private void record() {
+                            String group = AuthClientInterceptor.negotiatedGroup(
+                                    call.getAttributes().get(io.grpc.Grpc.TRANSPORT_ATTR_SSL_SESSION));
+                            if (group != null) {
+                                last = group;
+                            }
+                        }
+                    }, headers);
+                }
+            };
+        }
     }
 
     // ------------------------------------------------------------------

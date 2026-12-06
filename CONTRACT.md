@@ -1125,7 +1125,7 @@ supported answer, and "declines on transport X, because …" is.
 | rust | _pending_ | _pending_ | _pending_ |
 | typescript | _pending_ | _pending_ | _pending_ |
 | python | _pending_ | _pending_ | _pending_ |
-| java | _pending_ | _pending_ | _pending_ |
+| java | OkHttp over JDK JSSE / Netty (`grpc-netty-shaded`) over bundled BoringSSL, JSSE fallback / RabbitMQ client over JDK JSSE | REST and AMQP: JDK 27, and JDK 25 updates carrying the backport (25.0.5 verified); not JDK 21 or 26. gRPC: any supported JDK (21+) wherever Netty loads its native BoringSSL; on its JSSE fallback, as REST | classical key exchange, the query reports `false` for that transport, nothing fails; negotiated group reported on gRPC/BoringSSL only (JSSE has no API) |
 | kotlin | _pending_ | _pending_ | _pending_ |
 | csharp | _pending_ | _pending_ | _pending_ |
 | php | _pending_ | _pending_ | _pending_ |

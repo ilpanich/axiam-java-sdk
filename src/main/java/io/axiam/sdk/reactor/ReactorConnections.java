@@ -109,6 +109,9 @@ public final class ReactorConnections {
                 | java.security.KeyManagementException e) {
             throw new NetworkError("reactor broker URI is not usable: " + e.getMessage(), e);
         }
+        // TlsSupport.sslContext offers X25519MLKEM768 first where the runtime supports it
+        // (CONTRACT.md §6.2): on the blocking path through its socket factory, on the NIO path
+        // through its engines. It is this factory's own context; nothing global is touched.
         factory.useSslProtocol(sslContext);
         // Verify the broker's hostname against its certificate. The RabbitMQ
         // client leaves this OFF by default, which is why it is set explicitly:
@@ -130,6 +133,30 @@ public final class ReactorConnections {
      */
     public static ConnectionFactory connectionFactory(String uri, byte @Nullable [] customCaPem) {
         return connectionFactory(uri, customCaPem, null, null);
+    }
+
+    /**
+     * CONTRACT.md &sect;6.2 rule 4, AMQP: whether a factory built by
+     * {@link #connectionFactory(String, byte[], byte[], Sensitive)} offers the hybrid post-quantum
+     * group {@code X25519MLKEM768} first in this runtime.
+     *
+     * <p>The broker connection runs over the JDK's JSSE, so this is true where the runtime's JSSE
+     * provider supports the group (JDK 27 and later, and the JDK 25 updates that carry the backport)
+     * and false below that, where the connection is classical and nothing fails. It describes the
+     * factories this class builds; a {@code ConnectionFactory} or {@code Channel} the caller built
+     * (for example the one handed to {@code amqp.AmqpConsumer}) is the caller's, and this SDK
+     * neither configures it nor reports on it. No network I/O.
+     *
+     * @return true when the factories this class builds offer the group
+     */
+    public static boolean postQuantumKexAvailable() {
+        return PostQuantumKexHolder.AVAILABLE;
+    }
+
+    /** Computed once: the runtime's JSSE provider does not change under a running process. */
+    private static final class PostQuantumKexHolder {
+        static final boolean AVAILABLE = io.axiam.sdk.internal.PostQuantumTls.offers(
+                TlsSupport.sslContext(TlsSupport.trustManager(null), null));
     }
 
     /**
