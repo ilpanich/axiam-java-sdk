@@ -261,6 +261,13 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private final boolean presentsClientCertificate;
 
     /**
+     * CONTRACT.md &sect;6.2 rule 4: whether this client's REST context offers
+     * {@code X25519MLKEM768}. Read from the context it built, which is the one every REST request
+     * uses, an {@link Builder#httpClient} override included (its socket factory is replaced).
+     */
+    private final boolean restOffersPostQuantumKex;
+
+    /**
      * {@link #httpClient} without the session: no cookie jar, no
      * {@code AuthInterceptor}/{@code AuthAuthenticator}, no redirects, no
      * OkHttp connection-failure retry (CONTRACT.md &sect;28.12.2 rule 3).
@@ -771,6 +778,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // half-configured pair, so a non-null keyManagers is the identity.
         this.presentsClientCertificate = keyManagers != null;
         SSLContext sslContext = buildStrictSslContext(trustManager, keyManagers);
+        this.restOffersPostQuantumKex = io.axiam.sdk.internal.PostQuantumTls.offers(sslContext);
         // The JWKS fetch behind local verification trusts what REST and gRPC trust (§6), customCa included.
         this.clientCertPem = b.clientCertPem;
         this.clientKeyPem = b.clientKeyPem;
@@ -851,6 +859,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         this.decisionMemo = other.decisionMemo;
         this.telemetry = other.telemetry;
         this.presentsClientCertificate = other.presentsClientCertificate;
+        this.restOffersPostQuantumKex = other.restOffersPostQuantumKex;
     }
 
     /**
@@ -1081,6 +1090,35 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public OkHttpClient okHttpClient() {
         return httpClient;
+    }
+
+    /**
+     * CONTRACT.md &sect;6.2 rule 4: whether each TLS transport this SDK ships will offer the hybrid
+     * post-quantum key-exchange group {@code X25519MLKEM768} in this runtime, as configured.
+     *
+     * <ul>
+     *   <li>{@code rest}: this client's own REST context (JSSE). An {@link Builder#httpClient}
+     *       override does not change the answer: its TLS socket factory is always replaced by this
+     *       client's, which is the one asked here.</li>
+     *   <li>{@code grpc}: a channel built by {@link io.axiam.sdk.grpc.AuthClientInterceptor#channelBuilder}
+     *       (and so by {@link io.axiam.sdk.grpc.GrpcAuthzClient}'s public constructors), see
+     *       {@link io.axiam.sdk.grpc.AuthClientInterceptor#postQuantumKexAvailable()}.</li>
+     *   <li>{@code amqp}: a broker connection factory built by
+     *       {@link io.axiam.sdk.reactor.ReactorConnections}, see
+     *       {@link io.axiam.sdk.reactor.ReactorConnections#postQuantumKexAvailable()}.</li>
+     * </ul>
+     *
+     * <p>Derived from the TLS stack in use (the JDK's JSSE provider, Netty's BoringSSL), never from
+     * a version table. Performs no network I/O. A {@code false} means that transport's handshakes
+     * use classical key exchange; nothing fails because of it (&sect;6.2 rule 2).
+     *
+     * @return one boolean per shipped transport
+     */
+    public PostQuantumKexAvailability postQuantumKexAvailable() {
+        return new PostQuantumKexAvailability(
+                restOffersPostQuantumKex,
+                io.axiam.sdk.grpc.AuthClientInterceptor.postQuantumKexAvailable(),
+                io.axiam.sdk.reactor.ReactorConnections.postQuantumKexAvailable());
     }
 
     /** The CONTRACT.md &sect;19 telemetry hook this client was built with
@@ -6519,7 +6557,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             // SAME composite system-trust-store + optional customCa either way — a
             // client certificate NEVER relaxes server verification (CONTRACT.md §6.1).
             ctx.init(keyManagers, new TrustManager[]{trustManager}, new SecureRandom());
-            return ctx;
+            // §6.2: X25519MLKEM768 first on this context's own sockets where the runtime
+            // supports it; unchanged (classical) where it does not. Nothing global is touched.
+            return io.axiam.sdk.internal.PostQuantumTls.offering(ctx);
         } catch (GeneralSecurityException e) {
             throw new NetworkError("failed to initialize TLS context: " + e.getMessage(), e);
         }

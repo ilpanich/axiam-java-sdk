@@ -187,6 +187,10 @@ public final class TlsSupport {
      * used unchanged whether or not an identity is present.
      *
      * @param trustManager server verification, from {@link #trustManager(byte[])}
+     * <p>The context offers the hybrid post-quantum group {@code X25519MLKEM768} first where the
+     * runtime supports it (CONTRACT.md &sect;6.2; see {@link PostQuantumTls}), and is classical,
+     * unchanged, where it does not.
+     *
      * @param keyManagers  client identity, or null for none
      * @return an initialized TLS context
      * @throws NetworkError when the context cannot be initialized
@@ -196,7 +200,7 @@ public final class TlsSupport {
         try {
             SSLContext ctx = SSLContext.getInstance("TLS");
             ctx.init(keyManagers, new TrustManager[] {trustManager}, new SecureRandom());
-            return ctx;
+            return PostQuantumTls.offering(ctx);
         } catch (GeneralSecurityException e) {
             throw new NetworkError("failed to initialize TLS context: " + e.getMessage(), e);
         }

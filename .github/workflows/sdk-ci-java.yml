@@ -52,6 +52,15 @@ jobs:
           java-version: ${{ matrix.java }}
           cache: 'maven'
 
+      # CONTRACT.md §6.2: PostQuantumKexTest builds a tiny test-only TLS server
+      # (src/test/go/pqtls) that accepts only X25519MLKEM768, or only X25519.
+      # Go 1.24+ is needed for tls.X25519MLKEM768; without it those tests skip.
+      - name: Set up Go (test-only TLS server for the §6.2 tests)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version: '1.24'
+          cache: false
+
       - name: mvn test (fast unit tier, no GPG signing)
         run: ./mvnw -B test
 

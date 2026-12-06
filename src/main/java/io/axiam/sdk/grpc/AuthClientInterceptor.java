@@ -12,12 +12,19 @@ import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+import io.grpc.netty.shaded.io.netty.handler.ssl.DelegatingSslContext;
+import io.grpc.netty.shaded.io.netty.handler.ssl.JdkSslContext;
+import io.grpc.netty.shaded.io.netty.handler.ssl.OpenSslContextOption;
+import io.grpc.netty.shaded.io.netty.handler.ssl.OpenSslSession;
+import io.grpc.netty.shaded.io.netty.handler.ssl.ReferenceCountedOpenSslContext;
 import io.grpc.netty.shaded.io.netty.handler.ssl.SslContext;
+import io.grpc.netty.shaded.io.netty.handler.ssl.SslContextBuilder;
 
 import org.jspecify.annotations.Nullable;
 
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLSession;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509ExtendedTrustManager;
@@ -31,6 +38,7 @@ import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.function.Supplier;
 
 /**
@@ -165,36 +173,140 @@ public final class AuthClientInterceptor implements ClientInterceptor {
     public static NettyChannelBuilder channelBuilder(String target, byte @Nullable [] customCaPem,
                                                      byte @Nullable [] clientCertPem,
                                                      byte @Nullable [] clientKeyPem) {
-        SslContext sslContext = buildSslContext(customCaPem, clientCertPem, clientKeyPem);
+        SslContext sslContext = buildSslContext(customCaPem, clientCertPem, clientKeyPem).context();
         return NettyChannelBuilder.forTarget(target)
                 .sslContext(sslContext);
     }
 
-    private static SslContext buildSslContext(byte @Nullable [] customCaPem,
-                                              byte @Nullable [] clientCertPem,
-                                              byte @Nullable [] clientKeyPem) {
+    // ------------------------------------------------------------------
+    // CONTRACT.md §6.2 (contract 1.70): post-quantum key exchange.
+    //
+    // grpc-netty-shaded runs TLS over its bundled BoringSSL wherever the native library loads
+    // (Linux, macOS and Windows on x86-64 and ARM64), and over the JDK's JSSE elsewhere.
+    // BoringSSL supports X25519MLKEM768 but does not offer it by default, so the group list is set
+    // on THIS SslContext (OpenSslContextOption.GROUPS), never process-wide. Should a BoringSSL
+    // build refuse the list, the context is rebuilt with BoringSSL's own defaults: classical,
+    // and the capability query says so. On the JDK provider the group is put first per engine,
+    // where the JDK supports it.
+    // ------------------------------------------------------------------
+
+    /** The group list offered over BoringSSL: the hybrid group first, then BoringSSL's own defaults. */
+    private static final String[] PQ_GROUPS = {"X25519MLKEM768", "X25519", "P-256", "P-384"};
+
+    /**
+     * CONTRACT.md &sect;6.2 rule 4, gRPC: whether a channel built by {@link #channelBuilder} offers
+     * the hybrid post-quantum group {@code X25519MLKEM768} first in this runtime.
+     *
+     * <p>Derived from the TLS stack Netty actually uses here: true over the bundled BoringSSL when
+     * it accepts the group list, and over the JDK provider when the JDK's JSSE supports the group
+     * (JDK 27 and later, and the JDK 25 updates that carry the backport). False otherwise, in which
+     * case the channel's handshakes are classical and nothing fails. A channel the caller built
+     * themselves is the caller's and is not described here. No network I/O; the answer is computed
+     * once, by building (not connecting) a context.
+     *
+     * @return true when SDK-built gRPC channels offer the group
+     */
+    public static boolean postQuantumKexAvailable() {
+        return PostQuantumKexHolder.AVAILABLE;
+    }
+
+    /** Computed once: the native library and the JDK do not change under a running process. */
+    private static final class PostQuantumKexHolder {
+        static final boolean AVAILABLE = buildSslContext(null, null, null).offersPostQuantumKex();
+    }
+
+    /**
+     * The key-exchange group a gRPC call's TLS session negotiated, as its IANA {@code NamedGroup}
+     * name ({@code "X25519MLKEM768"}, {@code "x25519"}, {@code "secp256r1"}, ...), or {@code null}
+     * when the TLS stack cannot report it (the JDK provider has no API for it) or there is no
+     * session. CONTRACT.md &sect;6.2 rule 5; diagnostic only.
+     *
+     * @param session the call's TLS session ({@code Grpc.TRANSPORT_ATTR_SSL_SESSION}), or null
+     * @return the negotiated group, or null
+     */
+    static @Nullable String negotiatedGroup(@Nullable SSLSession session) {
+        if (!(session instanceof OpenSslSession openSsl)) {
+            return null;
+        }
+        String group = openSsl.getNamedGroup();
+        if (group == null || group.isEmpty()) {
+            return null;
+        }
+        // BoringSSL names the classical groups its own way; the contract speaks IANA names.
+        return switch (group.toUpperCase(Locale.ROOT)) {
+            case "X25519" -> "x25519";
+            case "X448" -> "x448";
+            case "P-256", "SECP256R1", "PRIME256V1" -> "secp256r1";
+            case "P-384", "SECP384R1" -> "secp384r1";
+            case "P-521", "SECP521R1" -> "secp521r1";
+            case "X25519MLKEM768" -> "X25519MLKEM768";
+            default -> group;
+        };
+    }
+
+    /** A built context and whether it offers the hybrid group. */
+    private record BuiltContext(SslContext context, boolean offersPostQuantumKex) {
+    }
+
+    private static BuiltContext buildSslContext(byte @Nullable [] customCaPem,
+                                                byte @Nullable [] clientCertPem,
+                                                byte @Nullable [] clientKeyPem) {
+        X509TrustManager trustManager = buildTrustManager(customCaPem);
+        SslContext offering = null;
         try {
-            X509TrustManager trustManager = buildTrustManager(customCaPem);
-            var sslBuilder = GrpcSslContexts.forClient()
-                    .trustManager(trustManager);
-            // §6.1: add the client identity (PEM cert chain + PKCS#8 key) as a
-            // Netty keyManager when configured — server verification (above) is
-            // unchanged. Kept separate from the trust-manager path so CI
-            // TLS-bypass gates are not tripped.
-            if (clientCertPem != null && clientKeyPem != null) {
-                sslBuilder.keyManager(new ByteArrayInputStream(clientCertPem),
-                        new ByteArrayInputStream(clientKeyPem));
-            }
-            return sslBuilder.build();
-        } catch (NetworkError e) {
-            // Already a clear construction-time error (e.g. invalid custom CA PEM
-            // from buildTrustManager) — do not double-wrap.
-            throw e;
+            offering = newSslContextBuilder(trustManager, clientCertPem, clientKeyPem)
+                    .option(OpenSslContextOption.GROUPS, PQ_GROUPS.clone())
+                    .build();
+        } catch (SSLException | RuntimeException e) {
+            // This BoringSSL refused the group list (or the material is bad, which the classical
+            // build below reports with its own error): fall back to the provider's defaults.
+        }
+        if (offering instanceof ReferenceCountedOpenSslContext) {
+            return new BuiltContext(offering, true);
+        }
+        if (offering instanceof JdkSslContext jdk
+                && io.axiam.sdk.internal.PostQuantumTls.offers(jdk.context())) {
+            // The JDK provider ignores OpenSslContextOption.GROUPS; set the groups per engine.
+            return new BuiltContext(new JdkOfferingSslContext(jdk), true);
+        }
+        if (offering != null) {
+            return new BuiltContext(offering, false);
+        }
+        try {
+            return new BuiltContext(newSslContextBuilder(trustManager, clientCertPem, clientKeyPem).build(), false);
         } catch (SSLException | RuntimeException e) {
             // SSLException from context build; RuntimeException (e.g. Netty's
             // IllegalArgumentException) from parsing a malformed client cert/key
             // PEM — §6.1 rule 1: surface either as a clear error at construction.
             throw new NetworkError("failed to initialize gRPC TLS context: " + e.getMessage(), e);
+        }
+    }
+
+    private static SslContextBuilder newSslContextBuilder(X509TrustManager trustManager,
+                                                          byte @Nullable [] clientCertPem,
+                                                          byte @Nullable [] clientKeyPem) throws SSLException {
+        var sslBuilder = GrpcSslContexts.forClient()
+                .trustManager(trustManager);
+        // §6.1: add the client identity (PEM cert chain + PKCS#8 key) as a
+        // Netty keyManager when configured — server verification (above) is
+        // unchanged. Kept separate from the trust-manager path so CI
+        // TLS-bypass gates are not tripped.
+        if (clientCertPem != null && clientKeyPem != null) {
+            sslBuilder.keyManager(new ByteArrayInputStream(clientCertPem),
+                    new ByteArrayInputStream(clientKeyPem));
+        }
+        return sslBuilder;
+    }
+
+    /** Netty's JDK provider: puts X25519MLKEM768 first on each engine this context creates. */
+    private static final class JdkOfferingSslContext extends DelegatingSslContext {
+        JdkOfferingSslContext(SslContext ctx) {
+            super(ctx);
+        }
+
+        @Override
+        protected void initEngine(SSLEngine engine) {
+            io.axiam.sdk.internal.PostQuantumTls.configure(engine);
         }
     }
 

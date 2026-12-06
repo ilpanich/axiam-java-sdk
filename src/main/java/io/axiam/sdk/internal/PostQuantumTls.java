@@ -1,0 +1,300 @@
+package io.axiam.sdk.internal;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.security.KeyManagementException;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import javax.net.ssl.KeyManager;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLContextSpi;
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLServerSocketFactory;
+import javax.net.ssl.SSLSessionContext;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * CONTRACT.md &sect;6.2 (contract 1.70): offer the hybrid post-quantum group
+ * {@value #HYBRID_GROUP} first on the JDK (JSSE) TLS contexts this SDK creates.
+ *
+ * <p>Used by the REST transport ({@code AxiamClient}'s OkHttp client), the JWKS fetch and the AMQP
+ * broker connection ({@code ReactorConnections}, through {@link TlsSupport#sslContext}). The gRPC
+ * transport runs on Netty, usually over BoringSSL, and is configured in
+ * {@code grpc.AuthClientInterceptor}; when Netty falls back to the JDK provider it uses
+ * {@link #configure(SSLEngine)} from here.
+ *
+ * <h2>Only the SDK's own contexts</h2>
+ *
+ * <p>Nothing here touches process-global TLS state (&sect;6.2 rule 3): no {@code jdk.tls.namedGroups}
+ * or any other system or security property, no {@code SSLContext.setDefault}, no provider
+ * registration. {@link #offering(SSLContext)} wraps a context the SDK has just built, and every
+ * socket and engine that wrapper hands out has its own {@link SSLParameters#setNamedGroups named
+ * groups} set: {@value #HYBRID_GROUP} first, then the runtime's own enabled groups in their own
+ * order (X25519, P-256, P-384, ...), so the classical groups stay offered as fallbacks (rule 1) and a
+ * server that does not pick the hybrid group still completes the handshake (rule 2).
+ *
+ * <h2>Where the runtime cannot</h2>
+ *
+ * <p>Whether the group is offered is read from the context itself: its provider must list
+ * {@value #HYBRID_GROUP} among its supported named groups. SunJSSE does on JDK 27 and later, and on
+ * the JDK 25 updates that carry the backport; it does not on JDK 21 or 26. Where it is absent,
+ * {@link #offering(SSLContext)} returns the context unchanged, the handshake is classical, and
+ * {@link #offers(SSLContext)} answers {@code false}. Nothing fails.
+ */
+public final class PostQuantumTls {
+
+    /** The hybrid key-exchange group (IANA {@code NamedGroup} 0x11EC), by its JSSE and IANA name. */
+    public static final String HYBRID_GROUP = "X25519MLKEM768";
+
+    private PostQuantumTls() {
+    }
+
+    /**
+     * Whether TLS connections made from {@code context} by this SDK offer {@value #HYBRID_GROUP}.
+     *
+     * <p>Derived from the context's provider, not from a version table: true exactly when the
+     * provider lists the group among its supported named groups. No network I/O.
+     *
+     * @param context an initialized TLS context
+     * @return true when the group is offered (first) on this context's connections
+     */
+    public static boolean offers(SSLContext context) {
+        if (context instanceof Offering) {
+            return true;
+        }
+        return supports(context);
+    }
+
+    /**
+     * Returns a context whose sockets and engines offer {@value #HYBRID_GROUP} first, or
+     * {@code context} itself when its provider does not support the group.
+     *
+     * <p>{@code context} is not modified, and nothing global is: the returned wrapper configures
+     * each socket or engine it creates, and only those.
+     *
+     * @param context an initialized TLS context the SDK created itself
+     * @return the wrapper, or {@code context} unchanged below the runtime floor
+     */
+    public static SSLContext offering(SSLContext context) {
+        if (context instanceof Offering || !supports(context)) {
+            return context;
+        }
+        return wrap(context, preferredGroups(context.getDefaultSSLParameters().getNamedGroups()));
+    }
+
+    /** The wrapper itself, with an explicit group list; {@link #offering} decides whether to use it. */
+    static SSLContext wrap(SSLContext context, String[] groups) {
+        return new Offering(new OfferingSpi(context, groups.clone()), context);
+    }
+
+    /**
+     * Puts {@value #HYBRID_GROUP} first on one engine, when the engine's provider supports it.
+     *
+     * <p>For an engine created by a context the SDK does not otherwise wrap (Netty's JDK provider).
+     * An engine whose enabled groups do not include the group is left as it is.
+     *
+     * @param engine a client engine the SDK created, before its handshake
+     * @return true when the group is now offered first on {@code engine}
+     */
+    public static boolean configure(SSLEngine engine) {
+        SSLParameters params = engine.getSSLParameters();
+        String[] enabled = params.getNamedGroups();
+        if (!contains(enabled, HYBRID_GROUP)) {
+            return false;
+        }
+        params.setNamedGroups(preferredGroups(enabled));
+        engine.setSSLParameters(params);
+        return true;
+    }
+
+    private static boolean supports(SSLContext context) {
+        String[] supported;
+        try {
+            supported = context.getSupportedSSLParameters().getNamedGroups();
+        } catch (RuntimeException e) {
+            return false; // a provider that cannot say is a provider we cannot vouch for (rule 4)
+        }
+        return contains(supported, HYBRID_GROUP);
+    }
+
+    /**
+     * The hybrid group first, then {@code enabled} in its own order without it. X25519 and P-256 are
+     * kept wherever the runtime enables them; this never narrows the classical set.
+     */
+    static String[] preferredGroups(String @Nullable [] enabled) {
+        List<String> out = new ArrayList<>();
+        out.add(HYBRID_GROUP);
+        if (enabled == null || enabled.length == 0) {
+            // A provider that lists the group as supported but reports no enabled list: name the
+            // classical fallbacks explicitly rather than offer the hybrid group alone (rule 1).
+            out.addAll(List.of("x25519", "secp256r1", "secp384r1"));
+            return out.toArray(new String[0]);
+        }
+        for (String g : enabled) {
+            if (!g.equalsIgnoreCase(HYBRID_GROUP)) {
+                out.add(g);
+            }
+        }
+        return out.toArray(new String[0]);
+    }
+
+    private static boolean contains(String @Nullable [] groups, String wanted) {
+        if (groups == null) {
+            return false;
+        }
+        String w = wanted.toLowerCase(Locale.ROOT);
+        return Arrays.stream(groups).anyMatch(g -> g.toLowerCase(Locale.ROOT).equals(w));
+    }
+
+    private static void apply(SSLParameters params, String[] groups) {
+        params.setNamedGroups(groups.clone());
+    }
+
+    /** The wrapper type, so {@link #offers} and {@link #offering} recognise their own output. */
+    private static final class Offering extends SSLContext {
+        Offering(OfferingSpi spi, SSLContext delegate) {
+            super(spi, delegate.getProvider(), delegate.getProtocol());
+        }
+    }
+
+    /** Delegates to the SDK-built context, setting the named groups on everything it creates. */
+    private static final class OfferingSpi extends SSLContextSpi {
+        private final SSLContext delegate;
+        private final String[] groups;
+
+        OfferingSpi(SSLContext delegate, String[] groups) {
+            this.delegate = delegate;
+            this.groups = groups;
+        }
+
+        @Override
+        protected void engineInit(KeyManager @Nullable [] km, TrustManager @Nullable [] tm,
+                                  @Nullable SecureRandom sr) throws KeyManagementException {
+            delegate.init(km, tm, sr);
+        }
+
+        @Override
+        protected SSLSocketFactory engineGetSocketFactory() {
+            return new OfferingSocketFactory(delegate.getSocketFactory(), groups);
+        }
+
+        @Override
+        protected SSLServerSocketFactory engineGetServerSocketFactory() {
+            return delegate.getServerSocketFactory();
+        }
+
+        @Override
+        protected SSLEngine engineCreateSSLEngine() {
+            return configured(delegate.createSSLEngine());
+        }
+
+        @Override
+        protected SSLEngine engineCreateSSLEngine(String host, int port) {
+            return configured(delegate.createSSLEngine(host, port));
+        }
+
+        @Override
+        protected SSLSessionContext engineGetServerSessionContext() {
+            return delegate.getServerSessionContext();
+        }
+
+        @Override
+        protected SSLSessionContext engineGetClientSessionContext() {
+            return delegate.getClientSessionContext();
+        }
+
+        @Override
+        protected SSLParameters engineGetDefaultSSLParameters() {
+            SSLParameters params = delegate.getDefaultSSLParameters();
+            apply(params, groups);
+            return params;
+        }
+
+        @Override
+        protected SSLParameters engineGetSupportedSSLParameters() {
+            return delegate.getSupportedSSLParameters();
+        }
+
+        private SSLEngine configured(SSLEngine engine) {
+            SSLParameters params = engine.getSSLParameters();
+            apply(params, groups);
+            engine.setSSLParameters(params);
+            return engine;
+        }
+    }
+
+    /** Sets the named groups on every client socket, before its (lazy) handshake. */
+    private static final class OfferingSocketFactory extends SSLSocketFactory {
+        private final SSLSocketFactory delegate;
+        private final String[] groups;
+
+        OfferingSocketFactory(SSLSocketFactory delegate, String[] groups) {
+            this.delegate = delegate;
+            this.groups = groups;
+        }
+
+        private Socket configured(Socket socket) {
+            if (socket instanceof SSLSocket ssl) {
+                SSLParameters params = ssl.getSSLParameters();
+                apply(params, groups);
+                ssl.setSSLParameters(params);
+            }
+            return socket;
+        }
+
+        @Override
+        public String[] getDefaultCipherSuites() {
+            return delegate.getDefaultCipherSuites();
+        }
+
+        @Override
+        public String[] getSupportedCipherSuites() {
+            return delegate.getSupportedCipherSuites();
+        }
+
+        @Override
+        public Socket createSocket() throws IOException {
+            return configured(delegate.createSocket());
+        }
+
+        @Override
+        public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
+            return configured(delegate.createSocket(s, host, port, autoClose));
+        }
+
+        @Override
+        public Socket createSocket(Socket s, InputStream consumed, boolean autoClose) throws IOException {
+            return delegate.createSocket(s, consumed, autoClose); // server-side layering: not ours to shape
+        }
+
+        @Override
+        public Socket createSocket(String host, int port) throws IOException {
+            return configured(delegate.createSocket(host, port));
+        }
+
+        @Override
+        public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
+            return configured(delegate.createSocket(host, port, localHost, localPort));
+        }
+
+        @Override
+        public Socket createSocket(InetAddress host, int port) throws IOException {
+            return configured(delegate.createSocket(host, port));
+        }
+
+        @Override
+        public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort)
+                throws IOException {
+            return configured(delegate.createSocket(address, port, localAddress, localPort));
+        }
+    }
+}
