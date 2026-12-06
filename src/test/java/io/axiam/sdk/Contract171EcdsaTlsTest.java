@@ -18,6 +18,9 @@ import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
 
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -29,6 +32,8 @@ import javax.net.ssl.TrustManagerFactory;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyFactory;
 import java.security.KeyStore;
 import java.security.PrivateKey;
@@ -57,13 +62,73 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * server that requires a client certificate issued by that CA, so it completes only when the SDK
  * signs with the ECDSA key.
  *
- * <p>The PKI is committed, test-only, under {@code src/test/resources/tls/ecdsa/} (see the
- * README there): openssl 3.0 output rather than keytool, so the key files are exactly what an
- * operator's tooling writes.
+ * <p>The PKI is generated at test time into a JUnit temporary directory (deleted afterwards) with
+ * the {@code openssl} binary, so the PEM PKCS#8 keys are exactly what an operator's tooling
+ * writes and the SDK's PEM-loading path is exercised; no key material is committed. For each
+ * curve: a CA, and under it a client leaf (clientAuth) and a server leaf (serverAuth, SAN
+ * {@code DNS:localhost, IP:127.0.0.1}), signed with SHA-384 (P-384) or SHA-512 (P-521). Without
+ * {@code openssl} on the PATH the class is skipped.
  */
 class Contract171EcdsaTlsTest {
 
-    private static final String DIR = "/tls/ecdsa/";
+    @TempDir
+    static Path pki;
+
+    @BeforeAll
+    static void generatePki() throws Exception {
+        Assumptions.assumeTrue(opensslAvailable(), "the openssl binary is not on the PATH");
+        for (String curve : new String[] {"384", "521"}) {
+            String digest = curve.equals("384") ? "-sha384" : "-sha512";
+            String ca = "ca-p" + curve;
+            genKey(curve, ca + ".key");
+            openssl("req", "-x509", "-new", "-key", ca + ".key", digest, "-days", "2",
+                    "-subj", "/CN=axiam-test-ca-p" + curve,
+                    "-addext", "basicConstraints=critical,CA:TRUE",
+                    "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-out", ca + ".crt");
+            for (String role : new String[] {"client", "server"}) {
+                String leaf = role + "-p" + curve;
+                genKey(curve, leaf + ".key");
+                openssl("req", "-new", "-key", leaf + ".key", "-subj", "/CN=axiam-test-" + leaf,
+                        "-out", leaf + ".csr");
+                String ext = "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+                        + (role.equals("server")
+                                ? "extendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,IP:127.0.0.1\n"
+                                : "extendedKeyUsage=clientAuth\n");
+                Files.writeString(pki.resolve(leaf + ".ext"), ext);
+                openssl("x509", "-req", "-in", leaf + ".csr", "-CA", ca + ".crt", "-CAkey", ca + ".key",
+                        "-CAcreateserial", "-days", "2", digest, "-extfile", leaf + ".ext", "-out", leaf + ".crt");
+            }
+        }
+    }
+
+    private static void genKey(String curve, String out) throws Exception {
+        // genpkey writes PKCS#8 (-----BEGIN PRIVATE KEY-----), the form §6.1 specifies.
+        openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-" + curve, "-out", out);
+    }
+
+    private static boolean opensslAvailable() {
+        try {
+            Process p = new ProcessBuilder("openssl", "version").redirectErrorStream(true).start();
+            p.getInputStream().readAllBytes();
+            return p.waitFor() == 0;
+        } catch (IOException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private static void openssl(String... args) throws Exception {
+        String[] cmd = new String[args.length + 1];
+        cmd[0] = "openssl";
+        System.arraycopy(args, 0, cmd, 1, args.length);
+        Process p = new ProcessBuilder(cmd).directory(pki.toFile()).redirectErrorStream(true).start();
+        String output = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        if (p.waitFor() != 0) {
+            throw new IOException("openssl " + args[0] + " failed: " + output);
+        }
+    }
 
     @ParameterizedTest(name = "P-{0}")
     @ValueSource(strings = {"384", "521"})
@@ -210,17 +275,11 @@ class Contract171EcdsaTlsTest {
         return KeyFactory.getInstance("EC").generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(body)));
     }
 
-    private static InputStream stream(String name) {
-        InputStream in = Contract171EcdsaTlsTest.class.getResourceAsStream(DIR + name);
-        if (in == null) {
-            throw new IllegalStateException("missing test fixture " + DIR + name);
-        }
-        return in;
+    private static InputStream stream(String name) throws IOException {
+        return Files.newInputStream(pki.resolve(name));
     }
 
     private static byte[] fixture(String name) throws IOException {
-        try (InputStream in = stream(name)) {
-            return in.readAllBytes();
-        }
+        return Files.readAllBytes(pki.resolve(name));
     }
 }
