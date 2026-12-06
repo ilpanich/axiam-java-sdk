@@ -9,6 +9,22 @@ import com.fasterxml.jackson.annotation.JsonValue;
 /**
  * The type of key algorithm used for a certificate.
  *
+ * <p>Which one to choose depends on who validates the chain:
+ *
+ * <p>| Variant | AXIAM and the SDKs | Browsers (Chrome tested) | Signed with | |---|---|---|---| |
+ * {@code Rsa4096} | yes | yes | SHA-256 | | {@code Ed25519} | yes | **no**, as a leaf or a CA |
+ * Ed25519 | | {@code EcdsaP384} | yes | yes, as a leaf or a CA | SHA-384 | | {@code EcdsaP521} |
+ * yes | as a CA today; **no** as a TLS leaf | SHA-512 |
+ *
+ * <p>For a {@code Server} certificate a browser will see, issue {@code EcdsaP384} (or RSA) under
+ * an {@code EcdsaP384} (or RSA) CA. P-521 is outside the Chrome and Mozilla root-program policies,
+ * so a P-521 root works in Chrome only as a locally installed anchor and only for as long as
+ * Chrome keeps accepting it there. P-256 is deliberately absent: the Chrome Root Program refuses
+ * P-256 CA keys from Chrome 164 (2027-03-15).
+ *
+ * <p>**An open set.** A client that decodes this from a response must tolerate a value it does not
+ * know (SDK contract §34.15).
+ *
  * <p>The wire spelling is carried on each constant rather than derived from its name, because the
  * server's vocabulary is not uniformly cased and a derivation that worked for every value today
  * would break on the first one that did not fit.
@@ -18,6 +34,10 @@ public enum KeyAlgorithm {
     RSA4096("Rsa4096"),
     /** The server's 'Ed25519' value. */
     ED25519("Ed25519"),
+    /** The server's 'EcdsaP384' value. */
+    ECDSA_P384("EcdsaP384"),
+    /** The server's 'EcdsaP521' value. */
+    ECDSA_P521("EcdsaP521"),
     /**
      * A value this SDK's copy of the spec does not list.
      *
