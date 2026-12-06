@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Contract 1.71 (CONTRACT §34.15): ECDSA P-384 and P-521 keys.** `CONTRACT.md`, `openapi.json`
+  and `management-registry.json` are re-vendored from `ilpanich/axiam` commit `656b055`, and
+  `KeyAlgorithm` is regenerated with `ECDSA_P384` (`"EcdsaP384"`) and `ECDSA_P521`
+  (`"EcdsaP521"`). It stays an open enumeration: an unrecognised `key_algorithm` on a
+  `Certificate`, `CaCertificate` or either generated form decodes as `UNKNOWN` without failing
+  the response, and a request carrying `UNKNOWN` is refused locally (R-22). A PEM PKCS#8 P-384 or
+  P-521 key works as a §6.1 client identity on REST, gRPC and AMQP. A P-521 *server* chain is
+  verified on REST, AMQP and the JWKS fetch but not on gRPC, whose BoringSSL engine does not offer
+  `ecdsa_secp521r1_sha512` (recorded in the README). Use `EcdsaP384` for a `Server` certificate a
+  browser will validate. Contract 1.70 (§6.2), also in the vendored `CONTRACT.md`, is not
+  implemented by this change.
+
 ## [1.4.2] - 2026-12-05
 
 ### Changed
