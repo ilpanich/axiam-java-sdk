@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-07
+
 ### Added
 
 - **Contract 1.70 (CONTRACT §6.2): post-quantum key exchange.** Every TLS transport offers
@@ -19,6 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   per-transport `GrpcAuthzClient`, `AuthClientInterceptor` and `ReactorConnections` variants, and
   `GrpcAuthzClient.negotiatedKeyExchangeGroup()`. Tested against a local Go TLS server that accepts
   only the hybrid group or only X25519; CI installs Go for the test job.
+
+- Conform to contract 1.70 (§6.2 post-quantum key exchange)
+
+### Changed
+
+- Bump com.nimbusds:nimbus-jose-jwt
+
+- re-sync CONTRACT.md at 1.71 and claim contract 1.71
+
+- re-sync CONTRACT.md with all eleven §6.2 posture rows
 
 ## [1.5.0] - 2026-12-06
 
