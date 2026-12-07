@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Contract 1.70 (CONTRACT §6.2): post-quantum key exchange.** Every TLS transport offers
+  `X25519MLKEM768` first where its stack can, with X25519, P-256 and P-384 kept as fallbacks and
+  the hybrid group never required. REST, the JWKS fetch and the `ReactorConnections` broker
+  connection configure their own JSSE contexts per socket and engine (JDK 27, and JDK 25 updates
+  carrying the backport); gRPC sets the group list on its own Netty BoringSSL context (any JDK). No
+  system or security property, default context or provider is touched. New capability query
+  `AxiamClient.postQuantumKexAvailable()` (`PostQuantumKexAvailability(rest, grpc, amqp)`), plus
+  per-transport `GrpcAuthzClient`, `AuthClientInterceptor` and `ReactorConnections` variants, and
+  `GrpcAuthzClient.negotiatedKeyExchangeGroup()`. Tested against a local Go TLS server that accepts
+  only the hybrid group or only X25519; CI installs Go for the test job.
+
 ## [1.5.0] - 2026-12-06
 
 ### Added
