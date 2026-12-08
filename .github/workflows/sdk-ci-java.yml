@@ -428,8 +428,8 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
           server-id: central
-          server-username: CENTRAL_TOKEN_USERNAME
-          server-password: CENTRAL_TOKEN_PASSWORD
+          server-username-env-var: CENTRAL_TOKEN_USERNAME
+          server-password-env-var: CENTRAL_TOKEN_PASSWORD
           cache: 'maven'
 
       # Real signing key — CI-secret only, imported ONLY in this
