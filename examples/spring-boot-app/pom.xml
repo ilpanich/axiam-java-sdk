@@ -36,7 +36,7 @@
     <dependency>
       <groupId>io.github.ilpanich</groupId>
       <artifactId>axiam-sdk</artifactId>
-      <version>1.5.1</version>
+      <version>1.5.5</version>
     </dependency>
 
     <dependency>
