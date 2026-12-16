@@ -439,7 +439,38 @@ jobs:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
         run: echo "${GPG_PRIVATE_KEY}" | base64 -d | gpg --batch --import
 
+      # A re-run must not die on coordinates an earlier attempt already
+      # shipped: Central rejects a second upload with "Component ... already
+      # exists", which used to block the BOM step behind it forever. Each
+      # coordinate is asked of the Portal (authoritative at once) and of repo1
+      # (what consumers see); present in either means skip that deploy.
+      - name: Check what Central already has
+        id: central
+        env:
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          bearer="$(printf '%s:%s' "${CENTRAL_TOKEN_USERNAME}" "${CENTRAL_TOKEN_PASSWORD}" | base64 -w0)"
+          for artifact in axiam-sdk axiam-bom; do
+            exists=false
+            if curl -fsS -H "Authorization: Bearer ${bearer}" \
+                "https://central.sonatype.com/api/v1/publisher/published?namespace=io.github.ilpanich&name=${artifact}&version=${version}" \
+                | jq -e '.published == true' > /dev/null 2>&1; then
+              exists=true
+            elif curl -fsI -o /dev/null \
+                "https://repo1.maven.org/maven2/io/github/ilpanich/${artifact}/${version}/${artifact}-${version}.pom"; then
+              exists=true
+            fi
+            if [ "${exists}" = true ]; then
+              echo "::notice::io.github.ilpanich:${artifact}:${version} is already on Central; its deploy is skipped."
+            fi
+            echo "${artifact#axiam-}=${exists}" >> "${GITHUB_OUTPUT}"
+          done
+
       - name: mvn deploy (io.github.ilpanich:axiam-sdk)
+        if: steps.central.outputs.sdk != 'true'
         env:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
@@ -449,6 +480,7 @@ jobs:
       # The BOM is an independent reactor (bom/pom.xml is not a module of the
       # jar-packaged root POM), so it needs its own deploy invocation.
       - name: mvn deploy (io.github.ilpanich:axiam-bom)
+        if: steps.central.outputs.bom != 'true'
         env:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
@@ -468,6 +500,9 @@ jobs:
       # what was uploaded — and a failure here is a red release job, which is
       # the signal.
       - name: Attest build provenance
+        # Only over jars this run uploaded: a skipped deploy built nothing, and
+        # a rebuild would not be the bytes Central holds.
+        if: steps.central.outputs.sdk != 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-path: |

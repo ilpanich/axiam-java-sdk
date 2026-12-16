@@ -450,8 +450,12 @@
       </plugin>
 
       <!-- D-22: Sonatype Central Portal publish. Releases auto-publish after
-           validation; the deploy mojo blocks until Central reports the
-           deployment published (fail-closed if publishing is rejected). -->
+           validation. The deploy mojo blocks until Central has VALIDATED the
+           bundle (fail-closed on a rejected signature, POM or layout), not
+           until it is PUBLISHED: propagation to repo1 routinely outlasts the
+           plugin's 30-minute poll, and v1.5.5, v1.5.6 and v1.5.7 all failed
+           with "timed out before the deployment completed" while the jar went
+           out anyway, leaving the BOM step skipped. -->
       <plugin>
         <groupId>org.sonatype.central</groupId>
         <artifactId>central-publishing-maven-plugin</artifactId>
@@ -460,7 +464,7 @@
         <configuration>
           <publishingServerId>central</publishingServerId>
           <autoPublish>true</autoPublish>
-          <waitUntil>published</waitUntil>
+          <waitUntil>validated</waitUntil>
         </configuration>
       </plugin>
     </plugins>
