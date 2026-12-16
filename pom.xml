@@ -6,7 +6,7 @@
 
   <groupId>io.github.ilpanich</groupId>
   <artifactId>axiam-sdk</artifactId>
-  <version>1.5.7</version>
+  <version>1.6.0</version>
   <packaging>jar</packaging>
 
   <name>axiam-sdk</name>
@@ -453,7 +453,7 @@
            validation. The deploy mojo blocks until Central has VALIDATED the
            bundle (fail-closed on a rejected signature, POM or layout), not
            until it is PUBLISHED: propagation to repo1 routinely outlasts the
-           plugin's 30-minute poll, and v1.5.5, v1.5.6 and v1.5.7 all failed
+           plugin's 30-minute poll, and v1.5.5, v1.5.6 and v1.6.0 all failed
            with "timed out before the deployment completed" while the jar went
            out anyway, leaving the BOM step skipped. -->
       <plugin>
