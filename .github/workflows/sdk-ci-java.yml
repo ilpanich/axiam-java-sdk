@@ -160,8 +160,11 @@ jobs:
   # cost: a Sigstore-plugin misconfiguration is visible at the tag rather than on
   # the PR. Accepted, and cheaper than a signing identity for PR-controlled code.
   #
-  # Job id and name are unchanged so that a required-status-check configured on
-  # them keeps working.
+  # The job id and the display name ("Sigstore bundle gate (H-1)") are unchanged
+  # on purpose: GitHub matches a required status check on the display name, so a
+  # rename would silently un-require the check. The name is historical; the job
+  # now asserts PGP signatures only, and no `.sigstore.json` file exists here to
+  # assert on (the stray-signature check on those files is dropped from the PR path).
   verify-sigstore:
     name: Sigstore bundle gate (H-1)
     if: >-
@@ -212,19 +215,6 @@ jobs:
               missing=1
             fi
           done
-          # Neither signature may be signed by the other: a `.sigstore.json.asc`
-          # or a `.asc.sigstore.json` means an exclude stopped working, and
-          # Central rejects deployments carrying signatures of signatures.
-          # Captured rather than piped into `grep -q`: under `pipefail` an
-          # early-exiting grep SIGPIPEs find, and the pipeline then reports 141
-          # whether or not anything matched.
-          stray="$(find target bom/target \
-            \( -name '*.sigstore.json.asc' -o -name '*.asc.sigstore.json' \) -print)"
-          if [ -n "${stray}" ]; then
-            echo "::error::a signature was signed by the other signer — check the FilesCollector excludes"
-            echo "${stray}"
-            missing=1
-          fi
           [ "${missing}" -eq 0 ] || exit 1
           echo "OK: every publishable file has a .asc."
 
