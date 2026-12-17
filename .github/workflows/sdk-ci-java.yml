@@ -481,7 +481,9 @@ jobs:
       # an integrator can tie a jar pulled from Central back to the workflow
       # that produced it:
       #
-      #   gh attestation verify axiam-sdk-<version>.jar --repo ilpanich/axiam-java-sdk
+      #   gh attestation verify axiam-sdk-<version>.jar --repo ilpanich/axiam-java-sdk \
+      #       --signer-workflow ilpanich/axiam-java-sdk/.github/workflows/sdk-ci-java.yml \
+      #       --source-ref refs/tags/v<version>
       #
       # After the deploy rather than before, deliberately: `mvn deploy` runs the
       # whole lifecycle in one pass, so the jars do not exist until it has run,
