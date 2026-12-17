@@ -1,7 +1,8 @@
-// Test-only TLS 1.3 server for CONTRACT.md §6.2 (post-quantum key exchange).
+// Test-only TLS server for CONTRACT.md §6.2 (post-quantum key exchange) and §6.3 (TLS 1.3 minimum).
 //
 // It accepts exactly ONE key-exchange group, chosen by -group (X25519MLKEM768 or x25519), so a
-// handshake that completes proves the client offered that group. The PKI is generated in memory
+// handshake that completes proves the client offered that group. It speaks TLS 1.3 only, or, with
+// -tls12, TLS 1.2 only, so a completed handshake there proves the client offered TLS 1.2. The PKI is generated in memory
 // at start-up (an ECDSA P-384 CA and a localhost leaf under it); only the CA CERTIFICATE is written
 // out, to -ca, for the client to trust through customCa. No private key ever touches the disk.
 //
@@ -54,6 +55,7 @@ func must(err error) {
 func main() {
 	group := flag.String("group", "X25519MLKEM768", "the only key-exchange group accepted: X25519MLKEM768 or x25519")
 	caPath := flag.String("ca", "", "where to write the CA certificate (PEM)")
+	tls12 := flag.Bool("tls12", false, "speak TLS 1.2 only instead of TLS 1.3 only")
 	flag.Parse()
 
 	var curve tls.CurveID
@@ -102,8 +104,13 @@ func main() {
 
 	must(os.WriteFile(*caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDer}), 0o600))
 
+	version := uint16(tls.VersionTLS13)
+	if *tls12 {
+		version = tls.VersionTLS12
+	}
 	cfg := &tls.Config{
-		MinVersion:       tls.VersionTLS13,
+		MinVersion:       version,
+		MaxVersion:       version,
 		CurvePreferences: []tls.CurveID{curve},
 		Certificates:     []tls.Certificate{{Certificate: [][]byte{leafDer, caDer}, PrivateKey: leafKey}},
 		NextProtos:       []string{"h2", "http/1.1"},

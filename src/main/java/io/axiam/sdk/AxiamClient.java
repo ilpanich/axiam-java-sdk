@@ -806,6 +806,13 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         clientBuilder
                 .cookieJar(new JavaNetCookieJar(cookieManager))
                 .sslSocketFactory(sslContext.getSocketFactory(), trustManager)
+                // §6.3: TLS 1.3 only. The socket factory already enables nothing older; the connection
+                // specs say the same, so an overridden client's own specs cannot reintroduce TLS 1.2.
+                .connectionSpecs(List.of(
+                        new okhttp3.ConnectionSpec.Builder(okhttp3.ConnectionSpec.MODERN_TLS)
+                                .tlsVersions(okhttp3.TlsVersion.TLS_1_3)
+                                .build(),
+                        okhttp3.ConnectionSpec.CLEARTEXT))
                 .connectTimeout(b.connectTimeout)
                 .readTimeout(b.readTimeout)
                 .writeTimeout(b.writeTimeout)
@@ -6557,8 +6564,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             // SAME composite system-trust-store + optional customCa either way — a
             // client certificate NEVER relaxes server verification (CONTRACT.md §6.1).
             ctx.init(keyManagers, new TrustManager[]{trustManager}, new SecureRandom());
-            // §6.2: X25519MLKEM768 first on this context's own sockets where the runtime
-            // supports it; unchanged (classical) where it does not. Nothing global is touched.
+            // §6.3: TLS 1.3 only on this context's own sockets; §6.2: X25519MLKEM768 first where
+            // the runtime supports it, classical where it does not. Nothing global is touched.
             return io.axiam.sdk.internal.PostQuantumTls.offering(ctx);
         } catch (GeneralSecurityException e) {
             throw new NetworkError("failed to initialize TLS context: " + e.getMessage(), e);

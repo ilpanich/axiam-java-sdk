@@ -15,12 +15,13 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CONTRACT.md &sect;6.2: the JSSE wrapper behind the REST, JWKS and AMQP transports, exercised in
+ * CONTRACT.md &sect;6.2 and &sect;6.3: the JSSE wrapper behind the REST, JWKS and AMQP transports, exercised in
  * every runtime. {@link PostQuantumTls#wrap} is driven with classical group names so the per-socket
  * and per-engine plumbing is covered on a JDK without ML-KEM too; the runtime-dependent decision
  * ({@link PostQuantumTls#offering}) is covered end to end by {@code PostQuantumKexTest}.
@@ -28,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PostQuantumTlsTest {
 
     private static final String[] GROUPS = {"secp384r1", "x25519"};
+    private static final String[] TLS13 = {"TLSv1.3"};
 
     private static SSLContext jsse() throws Exception {
         SSLContext ctx = SSLContext.getInstance("TLS");
@@ -54,9 +56,13 @@ class PostQuantumTlsTest {
         SSLContext ctx = jsse();
         SSLContext offering = PostQuantumTls.offering(ctx);
         assertEquals(runtimeSupportsHybrid(ctx), PostQuantumTls.offers(ctx));
-        assertEquals(runtimeSupportsHybrid(ctx), offering != ctx, "wrapped exactly when the runtime has the group");
+        assertEquals(runtimeSupportsHybrid(ctx), PostQuantumTls.offers(offering));
         assertSame(offering, PostQuantumTls.offering(offering), "never wrapped twice");
-        if (offering != ctx) {
+        // §6.3: TLS 1.3 only in every runtime, whether or not the hybrid group is offered.
+        assertArrayEquals(TLS13, offering.getDefaultSSLParameters().getProtocols());
+        assertArrayEquals(TLS13, ((SSLSocket) offering.getSocketFactory().createSocket()).getSSLParameters().getProtocols());
+        assertArrayEquals(TLS13, offering.createSSLEngine("localhost", 443).getSSLParameters().getProtocols());
+        if (PostQuantumTls.offers(offering)) {
             assertEquals(PostQuantumTls.HYBRID_GROUP, offering.getDefaultSSLParameters().getNamedGroups()[0]);
             assertEquals(PostQuantumTls.HYBRID_GROUP,
                     ((SSLSocket) offering.getSocketFactory().createSocket()).getSSLParameters().getNamedGroups()[0]);
@@ -85,6 +91,7 @@ class PostQuantumTlsTest {
         assertArrayEquals(GROUPS, wrapped.getDefaultSSLParameters().getNamedGroups());
         assertArrayEquals(GROUPS, wrapped.createSSLEngine().getSSLParameters().getNamedGroups());
         assertArrayEquals(GROUPS, wrapped.createSSLEngine("localhost", 443).getSSLParameters().getNamedGroups());
+        assertArrayEquals(TLS13, wrapped.createSSLEngine().getSSLParameters().getProtocols());
         assertNotNull(wrapped.getSupportedSSLParameters().getNamedGroups());
         assertSame(delegate.getClientSessionContext(), wrapped.getClientSessionContext());
         assertSame(delegate.getServerSessionContext(), wrapped.getServerSessionContext());
@@ -106,9 +113,22 @@ class PostQuantumTlsTest {
                     factory.createSocket(new Socket(loopback, port), "localhost", port, true))) {
                 try (s) {
                     assertArrayEquals(GROUPS, ((SSLSocket) s).getSSLParameters().getNamedGroups());
+                    assertArrayEquals(TLS13, ((SSLSocket) s).getSSLParameters().getProtocols());
                 }
             }
         }
+    }
+
+    @Test
+    void withoutTheHybridGroupTheWrapperKeepsTheProvidersGroupsAndTheTls13Floor() throws Exception {
+        SSLContext delegate = jsse();
+        SSLContext wrapped = PostQuantumTls.wrap(delegate, null);
+        assertFalse(PostQuantumTls.offers(wrapped));
+        assertArrayEquals(delegate.getDefaultSSLParameters().getNamedGroups(),
+                wrapped.getDefaultSSLParameters().getNamedGroups());
+        assertArrayEquals(TLS13, wrapped.getDefaultSSLParameters().getProtocols());
+        assertArrayEquals(TLS13, ((SSLSocket) wrapped.getSocketFactory().createSocket()).getSSLParameters().getProtocols());
+        assertArrayEquals(TLS13, wrapped.createSSLEngine().getSSLParameters().getProtocols());
     }
 
     @Test

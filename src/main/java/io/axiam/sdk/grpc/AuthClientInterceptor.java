@@ -286,7 +286,9 @@ public final class AuthClientInterceptor implements ClientInterceptor {
                                                           byte @Nullable [] clientCertPem,
                                                           byte @Nullable [] clientKeyPem) throws SSLException {
         var sslBuilder = GrpcSslContexts.forClient()
-                .trustManager(trustManager);
+                .trustManager(trustManager)
+                // §6.3: TLS 1.3 only, on this context (BoringSSL or the JDK provider alike).
+                .protocols(io.axiam.sdk.internal.TlsSupport.tls13Only());
         // §6.1: add the client identity (PEM cert chain + PKCS#8 key) as a
         // Netty keyManager when configured — server verification (above) is
         // unchanged. Kept separate from the trust-manager path so CI

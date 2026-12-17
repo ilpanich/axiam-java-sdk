@@ -9,8 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Contract 1.73 (CONTRACT §6.3, §34.17): TLS 1.3 minimum on every transport.** REST, the JWKS
+  fetch, gRPC and the `ReactorConnections` AMQP factory offer TLS 1.3 only, set on the SDK's own
+  `SSLContext`/`HttpClient`/Netty `SslContext` (never a JVM property), with no opt-out. **Breaking**
+  for a deployment with a TLS 1.2-only hop (load balancer, ingress, AMQP broker) between the SDK and
+  AXIAM: that hop now fails the handshake. `CONTRACT.md` re-vendored at 1.73.
 - Contract 1.72: re-vendored `CONTRACT.md`. §12.8 now binds the Go SDK's login glue; no new rule, no
   new operation.
+
+### Fixed
+
+- Spring auto-configuration: the §11 interceptor's `WebMvcConfigurer` takes the `axiamClient` bean
+  by name when `axiam.oidc.enabled=true` also registers `axiamOidcClient`, instead of failing
+  startup on two `AxiamClient` candidates; a single consumer-defined client of any name still works.
+- `JwksVerifier`'s test seam `awaitInFlightForTesting` no longer swallows a thread interrupt.
 
 ### Security
 

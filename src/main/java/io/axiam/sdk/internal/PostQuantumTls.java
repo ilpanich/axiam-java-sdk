@@ -32,6 +32,11 @@ import org.jspecify.annotations.Nullable;
  * {@code grpc.AuthClientInterceptor}; when Netty falls back to the JDK provider it uses
  * {@link #configure(SSLEngine)} from here.
  *
+ * <p>The same wrapper also carries the CONTRACT.md &sect;6.3 (contract 1.73) floor: every socket and
+ * engine it hands out has its {@link SSLParameters#setProtocols protocols} set to
+ * {@link TlsSupport#TLS_1_3} alone, whether or not the runtime offers the hybrid group, so a peer that
+ * speaks only TLS 1.2 or older fails the handshake.
+ *
  * <h2>Only the SDK's own contexts</h2>
  *
  * <p>Nothing here touches process-global TLS state (&sect;6.2 rule 3): no {@code jdk.tls.namedGroups}
@@ -47,8 +52,9 @@ import org.jspecify.annotations.Nullable;
  * <p>Whether the group is offered is read from the context itself: its provider must list
  * {@value #HYBRID_GROUP} among its supported named groups. SunJSSE does on JDK 27 and later, and on
  * the JDK 25 updates that carry the backport; it does not on JDK 21 or 26. Where it is absent,
- * {@link #offering(SSLContext)} returns the context unchanged, the handshake is classical, and
- * {@link #offers(SSLContext)} answers {@code false}. Nothing fails.
+ * {@link #offering(SSLContext)} leaves the named groups as they are (the TLS 1.3 floor still
+ * applies), the handshake is classical, and {@link #offers(SSLContext)} answers {@code false}.
+ * Nothing fails.
  */
 public final class PostQuantumTls {
 
@@ -68,32 +74,39 @@ public final class PostQuantumTls {
      * @return true when the group is offered (first) on this context's connections
      */
     public static boolean offers(SSLContext context) {
-        if (context instanceof Offering) {
-            return true;
+        if (context instanceof Offering offering) {
+            return offering.groups != null;
         }
         return supports(context);
     }
 
     /**
-     * Returns a context whose sockets and engines offer {@value #HYBRID_GROUP} first, or
-     * {@code context} itself when its provider does not support the group.
+     * Returns a context whose sockets and engines speak TLS 1.3 only (&sect;6.3) and offer
+     * {@value #HYBRID_GROUP} first where the context's provider supports the group (&sect;6.2).
      *
      * <p>{@code context} is not modified, and nothing global is: the returned wrapper configures
-     * each socket or engine it creates, and only those.
+     * each socket or engine it creates, and only those. Below the runtime floor for the hybrid group
+     * the wrapper leaves the named groups as they are and still enforces the protocol floor.
      *
      * @param context an initialized TLS context the SDK created itself
-     * @return the wrapper, or {@code context} unchanged below the runtime floor
+     * @return the wrapper ({@code context} itself when it already is one)
      */
     public static SSLContext offering(SSLContext context) {
-        if (context instanceof Offering || !supports(context)) {
+        if (context instanceof Offering) {
             return context;
         }
-        return wrap(context, preferredGroups(context.getDefaultSSLParameters().getNamedGroups()));
+        return wrap(context, supports(context)
+                ? preferredGroups(context.getDefaultSSLParameters().getNamedGroups())
+                : null);
     }
 
-    /** The wrapper itself, with an explicit group list; {@link #offering} decides whether to use it. */
-    static SSLContext wrap(SSLContext context, String[] groups) {
-        return new Offering(new OfferingSpi(context, groups.clone()), context);
+    /**
+     * The wrapper itself, with an explicit group list ({@code null}: the provider's own groups);
+     * {@link #offering} decides which.
+     */
+    static SSLContext wrap(SSLContext context, String @Nullable [] groups) {
+        String[] copy = groups == null ? null : groups.clone();
+        return new Offering(new OfferingSpi(context, copy), context, copy);
     }
 
     /**
@@ -155,23 +168,30 @@ public final class PostQuantumTls {
         return Arrays.stream(groups).anyMatch(g -> g.toLowerCase(Locale.ROOT).equals(w));
     }
 
-    private static void apply(SSLParameters params, String[] groups) {
-        params.setNamedGroups(groups.clone());
+    /** &sect;6.3: TLS 1.3 only; &sect;6.2: the hybrid group first, when this wrapper offers it. */
+    private static void apply(SSLParameters params, String @Nullable [] groups) {
+        params.setProtocols(TlsSupport.tls13Only());
+        if (groups != null) {
+            params.setNamedGroups(groups.clone());
+        }
     }
 
     /** The wrapper type, so {@link #offers} and {@link #offering} recognise their own output. */
     private static final class Offering extends SSLContext {
-        Offering(OfferingSpi spi, SSLContext delegate) {
+        private final String @Nullable [] groups;
+
+        Offering(OfferingSpi spi, SSLContext delegate, String @Nullable [] groups) {
             super(spi, delegate.getProvider(), delegate.getProtocol());
+            this.groups = groups;
         }
     }
 
-    /** Delegates to the SDK-built context, setting the named groups on everything it creates. */
+    /** Delegates to the SDK-built context, setting the protocols and named groups on everything it creates. */
     private static final class OfferingSpi extends SSLContextSpi {
         private final SSLContext delegate;
-        private final String[] groups;
+        private final String @Nullable [] groups;
 
-        OfferingSpi(SSLContext delegate, String[] groups) {
+        OfferingSpi(SSLContext delegate, String @Nullable [] groups) {
             this.delegate = delegate;
             this.groups = groups;
         }
@@ -232,12 +252,12 @@ public final class PostQuantumTls {
         }
     }
 
-    /** Sets the named groups on every client socket, before its (lazy) handshake. */
+    /** Sets the protocols and named groups on every client socket, before its (lazy) handshake. */
     private static final class OfferingSocketFactory extends SSLSocketFactory {
         private final SSLSocketFactory delegate;
-        private final String[] groups;
+        private final String @Nullable [] groups;
 
-        OfferingSocketFactory(SSLSocketFactory delegate, String[] groups) {
+        OfferingSocketFactory(SSLSocketFactory delegate, String @Nullable [] groups) {
             this.delegate = delegate;
             this.groups = groups;
         }

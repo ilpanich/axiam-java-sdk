@@ -245,4 +245,23 @@ class JwksVerifierTlsTest {
             ProxySelector.setDefault(previous);
         }
     }
+
+    @Test
+    void theFetchClientSpeaksTls13OnlyWithOrWithoutACustomCa() throws Exception {
+        Identity server = TestCerts.selfSignedIdentity(tempDir, "localhost-jwks-tls13");
+        OctetKeyPair key = OidcTestSupport.generateEd25519KeyPair("k1");
+        // Nothing listens on port 1: the fetch fails, but it builds the client first.
+        for (JwksVerifier verifier : List.of(new JwksVerifier("https://127.0.0.1:1"),
+                new JwksVerifier("https://127.0.0.1:1", JwksVerifier.LocalVerificationPolicy.defaults(), null,
+                        server.certPem(), null, null))) {
+            try (verifier) {
+                assertThrows(AuthError.class, () -> verifier.verifySignatureOnlyUnchecked(token(key)));
+                verifier.awaitInFlightForTesting();
+                java.net.http.HttpClient client = verifier.fetchClientForTesting();
+                org.junit.jupiter.api.Assertions.assertNotNull(client);
+                org.junit.jupiter.api.Assertions.assertArrayEquals(new String[] {"TLSv1.3"},
+                        client.sslParameters().getProtocols());
+            }
+        }
+    }
 }
