@@ -27,7 +27,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class OpaqueLibrary {
 
-    /** Overrides the search: an absolute path to the shared library. */
+    /** Overrides the search: an absolute path to the shared library. A relative one is refused. */
     static final String LIBRARY_PROPERTY = "axiam.opaque.library";
 
     /** The environment variable form of {@link #LIBRARY_PROPERTY}. */
@@ -66,7 +66,10 @@ final class OpaqueLibrary {
     private static @Nullable OpaqueNative attemptLoad() {
         try {
             String override = System.getProperty(LIBRARY_PROPERTY, System.getenv(LIBRARY_ENV));
-            String target = override == null || override.isBlank() ? LIBRARY_NAME : override;
+            String target = libraryTarget(System.getProperty("os.name", ""), override);
+            if (target == null) {
+                return null;
+            }
             return com.sun.jna.Native.load(target, OpaqueNative.class);
         } catch (NoClassDefFoundError | UnsatisfiedLinkError | RuntimeException e) {
             // NoClassDefFoundError: JNA itself is absent (optional dependency).
@@ -76,6 +79,53 @@ final class OpaqueLibrary {
             // rather than called into.
             return null;
         }
+    }
+
+    /**
+     * The exact string handed to JNA's {@code Native.load}, or {@code null}
+     * when nothing may be loaded at all (SB-31, audit lead N26).
+     *
+     * <p>The override ({@value #LIBRARY_PROPERTY} or {@value #LIBRARY_ENV})
+     * wins when set, but only as an absolute path: a relative one resolves
+     * against the working directory, and is refused.
+     *
+     * <p>Without it, Linux keeps the base name, which JNA expands and searches
+     * on {@code jna.library.path}, {@code java.library.path} and the system
+     * loader path, none of which includes the working directory there. macOS
+     * and Windows get no default at all: JNA's fallback for a base name is a
+     * leaf-name {@code dlopen} or {@code LoadLibrary}, and the JVM's default
+     * {@code java.library.path} on both includes {@code "."}, so the working
+     * directory could supply the library that later receives the password.
+     *
+     * @param osName   the {@code os.name} system property, injectable for tests
+     * @param override the configured path, or {@code null} when unset
+     * @return the absolute override, the Linux base name, or {@code null}
+     */
+    static @Nullable String libraryTarget(String osName, @Nullable String override) {
+        boolean windows = osName.startsWith("Windows");
+        if (override != null && !override.isBlank()) {
+            return isAbsolute(override, windows) ? override : null;
+        }
+        if (windows || osName.startsWith("Mac") || osName.startsWith("Darwin")) {
+            return null;
+        }
+        return LIBRARY_NAME;
+    }
+
+    /**
+     * Whether {@code path} is absolute, judged without touching the host. On
+     * Windows only a drive-qualified ({@code C:\...}, {@code C:/...}) or UNC
+     * ({@code \\server\share}) path counts.
+     *
+     * @param path    the configured path
+     * @param windows whether Windows path rules apply
+     * @return whether the loader may hand {@code path} over as given
+     */
+    private static boolean isAbsolute(String path, boolean windows) {
+        if (!windows) {
+            return path.startsWith("/");
+        }
+        return path.matches("(?s)^(?:[A-Za-z]:[\\\\/]|[\\\\/]{2}).*");
     }
 
     /**
@@ -93,9 +143,10 @@ final class OpaqueLibrary {
         if (loaded == null) {
             throw new NetworkError("OPAQUE is not available: the shared library "
                     + "`libaxiam_opaque_ffi` could not be loaded. Download the asset for your "
-                    + "platform from the axiam release page, then put it on java.library.path or "
-                    + "set -D" + LIBRARY_PROPERTY + "=/path/to/it (or the " + LIBRARY_ENV
-                    + " environment variable). This SDK's `jna` dependency is optional, so also "
+                    + "platform from the axiam release page, then set -D" + LIBRARY_PROPERTY
+                    + "=/absolute/path/to/it (or the " + LIBRARY_ENV + " environment variable); "
+                    + "an absolute path is required on macOS and Windows, and on Linux "
+                    + "java.library.path also works. This SDK's `jna` dependency is optional, so also "
                     + "check that net.java.dev.jna:jna is on the classpath.");
         }
         return loaded;

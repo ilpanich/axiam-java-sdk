@@ -44,8 +44,9 @@ import java.util.Arrays;
  * </ol>
  *
  * <p>Illustrative and compilable; running it end-to-end requires a reachable
- * AXIAM server with OPAQUE enabled for the tenant, and the shared library on
- * {@code java.library.path} (or {@code AXIAM_OPAQUE_LIBRARY} pointing at it).
+ * AXIAM server with OPAQUE enabled for the tenant, and {@code AXIAM_OPAQUE_LIBRARY}
+ * set to the shared library's absolute path (on Linux, {@code java.library.path}
+ * also works).
  */
 public final class OpaqueLoginExample {
 
