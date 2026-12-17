@@ -143,22 +143,28 @@ jobs:
       - name: mvn dependency:tree re-verification
         run: ./mvnw -B dependency:tree
 
-  # H-1 (second half). The reason Sigstore bundles did NOT ship with the rest of
-  # the H-1 pass was that both plugins configure on the *release* path, so a
-  # misconfiguration is invisible until the next tag and then breaks it — and no
-  # throwaway-version validation run was available. This job is the answer to
-  # that, and a better one than a one-off run: it performs a REAL keyless
-  # signing of the real artifact set on every pull request, proving the whole
-  # chain (Actions OIDC -> Fulcio certificate -> Rekor entry -> attached
-  # `.sigstore.json`) before a tag ever depends on it. Nothing is published:
-  # `verify` stops short of `deploy`, and the bundles are discarded with the
-  # runner.
+  # H-1 (second half), narrowed by SB-26 (N11). This pull-request job used to
+  # perform a REAL keyless signing of the artifacts built from the PR's own
+  # pom.xml, under `id-token: write`. Fulcio therefore issued a certificate whose
+  # identity is `.../sdk-ci-java.yml@refs/pull/<N>/merge` for a jar of the PR
+  # author's choosing, and any consumer policy that matches this repository by
+  # prefix accepted it as a release. Unreviewed code must not be able to mint
+  # a signing identity, so this job has NO `id-token` permission and signs
+  # nothing keyless: `-Dsigstore.skip=true`.
   #
-  # Same-repository pull requests only. A fork's `pull_request` token cannot
-  # mint an OIDC token whatever `permissions:` says, so on a fork this job would
-  # fail for a reason that has nothing to do with the contributor's change.
-  # Skipping it there is honest; the tag-triggered publish job always runs it
-  # for real.
+  # What stays here is everything that does not need an identity: the build, the
+  # ephemeral-GPG signing, and the assertion that every publishable file gets its
+  # `.asc`. The keyless half (Actions OIDC -> Fulcio -> Rekor -> `.sigstore.json`)
+  # is exercised only on the release path, by the tag-triggered `publish` job,
+  # which runs after `verify-tag-on-main` under the protected environment. The
+  # cost: a Sigstore-plugin misconfiguration is visible at the tag rather than on
+  # the PR. Accepted, and cheaper than a signing identity for PR-controlled code.
+  #
+  # The job id and the display name ("Sigstore bundle gate (H-1)") are unchanged
+  # on purpose: GitHub matches a required status check on the display name, so a
+  # rename would silently un-require the check. The name is historical; the job
+  # now asserts PGP signatures only, and no `.sigstore.json` file exists here to
+  # assert on (the stray-signature check on those files is dropped from the PR path).
   verify-sigstore:
     name: Sigstore bundle gate (H-1)
     if: >-
@@ -167,11 +173,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Fulcio issues a signing certificate against the OIDC identity of this
-      # job. Without this permission ACTIONS_ID_TOKEN_REQUEST_URL is absent,
-      # sigstore-java finds no ambient provider, and (because CI=true disables
-      # its browser fallback) fails fast rather than hanging.
-      id-token: write
+      # Deliberately no `id-token: write`: a pull-request job must not be able to
+      # obtain a Fulcio certificate (SB-26 / N11).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Set up JDK 21
@@ -181,11 +184,7 @@ jobs:
           java-version: '21'
           cache: 'maven'
 
-      # GPG runs alongside Sigstore here for the same reason the publish job
-      # runs both: the interaction is the part worth testing. maven-gpg-plugin
-      # 3.2.8 must not sign the `.sigstore.json` files and sigstore-maven-plugin
-      # must not sign the `.asc` files — both rely on the same FilesCollector
-      # default excludes, and the assertion below fails if either stops holding.
+      # GPG signing is exercised here; Sigstore is skipped (see the job comment).
       # The key is ephemeral and CI-only (Pitfall 4); the real one is never
       # exposed to a PR-triggered job.
       - name: Generate an ephemeral GPG signing key
@@ -193,16 +192,14 @@ jobs:
           gpg --batch --pinentry-mode loopback --passphrase "" \
               --quick-generate-key "AXIAM CI (ephemeral, do not trust)" ed25519 sign 1d
 
-      - name: mvn verify -Dsigstore.skip=false (real keyless signing, nothing published)
-        run: ./mvnw -B verify -Dgpg.skip=false -Dgpg.passphrase="" -Dsigstore.skip=false
+      - name: mvn verify -Dsigstore.skip=true (PGP only, nothing published)
+        run: ./mvnw -B verify -Dgpg.skip=false -Dgpg.passphrase="" -Dsigstore.skip=true
 
-      - name: mvn verify -Dsigstore.skip=false (axiam-bom)
-        run: ./mvnw -B -f bom/pom.xml verify -Dgpg.skip=false -Dgpg.passphrase="" -Dsigstore.skip=false
+      - name: mvn verify -Dsigstore.skip=true (axiam-bom)
+        run: ./mvnw -B -f bom/pom.xml verify -Dgpg.skip=false -Dgpg.passphrase="" -Dsigstore.skip=true
 
-      # A green signing step is not the claim; the claim is that the deployment
-      # will carry a bundle for every file. Assert the set explicitly rather
-      # than trusting the plugin's log line.
-      - name: Assert a .sigstore.json exists for every publishable file
+      # Assert the set explicitly rather than trusting the plugin's log line.
+      - name: Assert a PGP signature exists for every publishable file
         run: |
           set -euo pipefail
           version="$(./mvnw -B -q -DforceStdout help:evaluate -Dexpression=project.version)"
@@ -213,30 +210,13 @@ jobs:
             "target/axiam-sdk-${version}-javadoc.jar" \
             "target/axiam-sdk-${version}.pom" \
             "bom/target/axiam-bom-${version}.pom" ; do
-            if [ ! -f "${f}.sigstore.json" ]; then
-              echo "::error::missing Sigstore bundle for ${f}"
-              missing=1
-            fi
             if [ ! -f "${f}.asc" ]; then
               echo "::error::missing PGP signature for ${f}"
               missing=1
             fi
           done
-          # Neither signature may be signed by the other: a `.sigstore.json.asc`
-          # or a `.asc.sigstore.json` means an exclude stopped working, and
-          # Central rejects deployments carrying signatures of signatures.
-          # Captured rather than piped into `grep -q`: under `pipefail` an
-          # early-exiting grep SIGPIPEs find, and the pipeline then reports 141
-          # whether or not anything matched.
-          stray="$(find target bom/target \
-            \( -name '*.sigstore.json.asc' -o -name '*.asc.sigstore.json' \) -print)"
-          if [ -n "${stray}" ]; then
-            echo "::error::a signature was signed by the other signer — check the FilesCollector excludes"
-            echo "${stray}"
-            missing=1
-          fi
           [ "${missing}" -eq 0 ] || exit 1
-          echo "OK: every publishable file has both a .asc and a .sigstore.json."
+          echo "OK: every publishable file has a .asc."
 
   # Every other PR job stops at `verify`, but Central judges the bundle that
   # `deploy` builds — so a toolchain change that only alters the bundle is green
@@ -369,8 +349,8 @@ jobs:
       - name: Assert the tagged commit is an ancestor of origin/main
         run: |
           set -euo pipefail
-          git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/main; then
             echo "::error::Tag ${GITHUB_REF_NAME} points at ${GITHUB_SHA}, which is NOT on origin/main. Release tags must be cut from main."
             exit 1
           fi
@@ -491,7 +471,9 @@ jobs:
       # an integrator can tie a jar pulled from Central back to the workflow
       # that produced it:
       #
-      #   gh attestation verify axiam-sdk-<version>.jar --repo ilpanich/axiam-java-sdk
+      #   gh attestation verify axiam-sdk-<version>.jar --repo ilpanich/axiam-java-sdk \
+      #       --signer-workflow ilpanich/axiam-java-sdk/.github/workflows/sdk-ci-java.yml \
+      #       --source-ref refs/tags/v<version>
       #
       # After the deploy rather than before, deliberately: `mvn deploy` runs the
       # whole lifecycle in one pass, so the jars do not exist until it has run,

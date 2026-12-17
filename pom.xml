@@ -48,8 +48,7 @@
          identity behind it is the release workflow's OIDC claim, and a local
          `mvn verify` has no such identity (sigstore-java falls back to a
          browser flow, and refuses outright when CI=true). Flipped to false in
-         exactly two places: the `verify-sigstore` PR gate and the
-         tag-triggered publish job. -->
+         exactly one place: the tag-triggered publish job. -->
     <sigstore.skip>true</sigstore.skip>
     <!-- Aligned against grpc-protobuf 1.85.1's actual transitive protobuf-java
          version, confirmed via `mvn dependency:tree` (com.google.protobuf:protobuf-java:3.25.9). -->

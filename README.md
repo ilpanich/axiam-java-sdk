@@ -24,7 +24,7 @@ Source: [ilpanich/axiam-java-sdk](https://github.com/ilpanich/axiam-java-sdk)
 
 ## Contract conformance
 
-This SDK conforms to **contract 1.71**: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
+This SDK conforms to **contract 1.72**: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
 §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33, §34, §36 and §37, with
 §32.7 and §33.2 signed — including §6.1 mTLS (client-certificate
 authentication) and its §6.1 rules 6–10 `authenticateDevice()` login, the §1.1
@@ -1680,12 +1680,30 @@ Two things are needed, and both are deliberately optional:
 
 2. **The shared library** — a Rust `cdylib` published as a per-platform asset
    on the [axiam release page](https://github.com/ilpanich/axiam/releases), not
-   an artifact on Maven Central. Put it on `java.library.path`, or point at it:
+   an artifact on Maven Central. Point at it by **absolute** path:
 
    ```bash
    java -Daxiam.opaque.library=/opt/axiam/libaxiam_opaque_ffi.so ...
    # or: export AXIAM_OPAQUE_LIBRARY=/opt/axiam/libaxiam_opaque_ffi.so
    ```
+
+   A relative value is refused on every platform: it would resolve against the
+   working directory. On **macOS and Windows** the property or variable is
+   required — JNA's fallback for a bare name is a leaf-name `dlopen` /
+   `LoadLibrary`, and the JVM's default `java.library.path` there includes `.`,
+   so the SDK never hands JNA a bare name. On **Linux**, `java.library.path` (or
+   `jna.library.path`) also works: those searches do not include the working
+   directory, with two caveats. An **empty or relative element in `LD_LIBRARY_PATH`**
+   (`a::b`, a leading or trailing `:`, `lib`) is read against it, so with no override
+   the SDK **refuses** the base name then — OPAQUE is unavailable, with an error naming
+   the override — until you fix `LD_LIBRARY_PATH` or set the override; a relative
+   `jna.library.path` or a relative `DT_RUNPATH` of the JVM is the deployer's to avoid.
+   An override must also name an existing file: JNA keeps searching after an absolute
+   path fails, so a path that is not a file is never handed to it. On **Windows** the
+   SDK passes `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`
+   (JNA's `open-flags` option, which it hands to `LoadLibraryExW`), so the DLL's own
+   dependencies resolve from its directory and the system directories, never the
+   working directory.
 
 This SDK targets Java 21, where the FFM API (`java.lang.foreign`) is still
 preview and would oblige every consumer to build with preview enabled. Raising
