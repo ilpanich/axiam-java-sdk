@@ -109,12 +109,17 @@ instead.
 
 Two independent statements of origin ship with every release, and neither can
 be produced by the Portal token that performed the upload. Both are signed with
-the release workflow's OIDC identity.
+the release workflow's OIDC identity: `sdk-ci-java.yml` run for the release tag
+`refs/tags/v<version>`. Verify against exactly that identity. A policy that
+matches the repository by prefix also accepts a run of any other workflow, or of
+this one from a branch or pull request, and is not a release check.
 
 **1. The GitHub build-provenance attestation**, held by GitHub:
 
 ```sh
-gh attestation verify axiam-sdk-<version>.jar --repo ilpanich/axiam-java-sdk
+gh attestation verify axiam-sdk-<version>.jar --repo ilpanich/axiam-java-sdk \
+  --signer-workflow ilpanich/axiam-java-sdk/.github/workflows/sdk-ci-java.yml \
+  --source-ref refs/tags/v<version>
 ```
 
 **2. The Sigstore bundle**, served by Maven Central itself. Every published
@@ -127,7 +132,7 @@ curl -sO https://repo1.maven.org/maven2/io/github/ilpanich/axiam-sdk/<version>/a
 
 cosign verify-blob \
   --bundle axiam-sdk-<version>.jar.sigstore.json \
-  --certificate-identity-regexp '^https://github\.com/ilpanich/axiam-java-sdk/' \
+  --certificate-identity 'https://github.com/ilpanich/axiam-java-sdk/.github/workflows/sdk-ci-java.yml@refs/tags/v<version>' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   axiam-sdk-<version>.jar
 ```
@@ -166,17 +171,17 @@ that sign, which the publish job already had for the attestation.
 ### The gate that replaced the throwaway-version run
 
 This change lands on the release path, where a mistake is invisible until the
-next tag and then breaks it. The `verify-sigstore` PR job is what makes that
-acceptable: on every same-repository pull request it performs a **real** keyless
-signing of the real artifact set — Actions OIDC, a Fulcio certificate, a Rekor
-entry, a `.sigstore.json` attached to each file — and then asserts that every
-publishable file has both a `.asc` and a `.sigstore.json`, and that neither
-signer signed the other's output. Nothing is published: `verify` stops short of
-`deploy`.
-
-It is skipped on pull requests from forks, whose token cannot mint an OIDC
-token whatever the job's `permissions:` say.
+next tag. The `verify-sigstore` PR job does **not** exercise the keyless half:
+pull-request jobs hold no `id-token` permission and never sign keyless, because
+a certificate for `sdk-ci-java.yml@refs/pull/<N>/merge` over a jar built from the
+PR's own `pom.xml` would otherwise be a bundle that a prefix-matching consumer
+policy accepts as a release. The job builds with `-Dsigstore.skip=true`, signs
+with an ephemeral PGP key and asserts every publishable file has a `.asc`. The
+first real keyless signing is the tag-triggered `publish` job, so check the first
+run of a new tag's `publish` job, and the bundle it produces, with the commands
+above.
 
 If the Portal ever starts *rejecting* rather than warning on an invalid
-Sigstore signature — Sonatype has said it intends to — this gate is what
-catches it a pull request early rather than at a tag.
+Sigstore signature — Sonatype has said it intends to — a bad bundle will only
+be caught at the tag, since no pull-request job signs keyless any more. Treat the
+first release after any Sigstore plugin or toolchain change as a dry run.
