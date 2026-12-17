@@ -8,11 +8,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.security.SecureRandom;
+import java.util.List;
 import java.util.HexFormat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -152,14 +155,87 @@ class OpaqueBindingTest {
     @ValueSource(strings = {"Mac OS X", "Darwin", "Windows 11", "Windows Server 2022"})
     @DisplayName("macOS and Windows have no base-name default")
     void noBaseNameDefaultOnMacOrWindows(String osName) {
-        assertNull(OpaqueLibrary.libraryTarget(osName, null));
-        assertNull(OpaqueLibrary.libraryTarget(osName, " "));
+        assertNull(OpaqueLibrary.libraryTarget(osName, null, null));
+        assertNull(OpaqueLibrary.libraryTarget(osName, " ", null));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"/usr/local/lib", "/usr/local/lib:/opt/axiam/lib", "/a:/b:/c"})
+    @DisplayName("Linux keeps the base name when LD_LIBRARY_PATH is unset or all absolute")
+    void linuxKeepsTheBaseNameWhenLdLibraryPathIsSafe(String ld) {
+        assertEquals("axiam_opaque_ffi", OpaqueLibrary.libraryTarget("Linux", null, ld));
+    }
+
+    // Review L1: an empty LD_LIBRARY_PATH element means "." and a relative one resolves against
+    // the working directory, so the base name could find a planted library there.
+    @ParameterizedTest
+    @ValueSource(strings = {"/usr/local/lib:", ":/usr/local/lib", "/a::/b", "lib", "/a:rel/dir", ".",
+        "/a:.", ":", "::"})
+    @DisplayName("Linux refuses the base name when LD_LIBRARY_PATH has an empty or relative element")
+    void linuxRefusesTheBaseNameOnAnUnsafeLdLibraryPath(String ld) {
+        assertNull(OpaqueLibrary.libraryTarget("Linux", null, ld));
+        // An explicit absolute override never goes through the search.
+        assertEquals("/srv/lib.so", OpaqueLibrary.libraryTarget("Linux", "/srv/lib.so", ld));
+    }
+
+    // Review L2: JNA keeps searching after an absolute path fails (classpath resource extraction,
+    // relative to the cwd). An absolute path that is not a file is never handed over.
+    @Test
+    @DisplayName("an absolute override that is not a file is never handed to JNA, even with a planted resource")
+    void anAbsentAbsoluteOverrideIsNeverHandedToJna(@TempDir java.nio.file.Path dir) throws Exception {
+        java.nio.file.Path planted = dir.resolve("opt/absent/libaxiam_opaque_ffi.so");
+        java.nio.file.Files.createDirectories(planted.getParent());
+        java.nio.file.Files.writeString(planted, "not a library");
+        java.util.List<String> handed = new java.util.ArrayList<>();
+        String absent = "/opt/absent/libaxiam_opaque_ffi.so";
+
+        assertNull(OpaqueLibrary.attemptLoad("Linux", absent, null, (t, o) -> {
+            handed.add(t);
+            return null;
+        }));
+        // A directory is not a file either.
+        assertNull(OpaqueLibrary.attemptLoad("Linux", dir.toString(), null, (t, o) -> {
+            handed.add(t);
+            return null;
+        }));
+        assertTrue(handed.isEmpty(), "JNA was handed " + handed);
+
+        // An existing absolute file is handed over, as given.
+        OpaqueLibrary.attemptLoad("Linux", planted.toString(), null, (t, o) -> {
+            handed.add(t);
+            return null;
+        });
+        assertEquals(List.of(planted.toString()), handed);
     }
 
     @Test
-    @DisplayName("Linux keeps the base name, whose search never reads the working directory")
-    void linuxKeepsTheBaseName() {
-        assertEquals("axiam_opaque_ffi", OpaqueLibrary.libraryTarget("Linux", null));
+    @DisplayName("the base name is handed to JNA only when LD_LIBRARY_PATH is safe")
+    void theBaseNameIsHandedToJnaOnlyWhenLdLibraryPathIsSafe() {
+        java.util.List<String> handed = new java.util.ArrayList<>();
+        assertNull(OpaqueLibrary.attemptLoad("Linux", null, "/a::/b", (t, o) -> {
+            handed.add(t);
+            return null;
+        }));
+        assertTrue(handed.isEmpty());
+        OpaqueLibrary.attemptLoad("Linux", null, "/a:/b", (t, o) -> {
+            handed.add(t);
+            return null;
+        });
+        assertEquals(List.of("axiam_opaque_ffi"), handed);
+    }
+
+    // Review L3: JNA 5 hands Library.OPTION_OPEN_FLAGS to LoadLibraryExW on Windows (its default,
+    // LOAD_WITH_ALTERED_SEARCH_PATH, is replaced, not combined).
+    @Test
+    @DisplayName("on Windows the JNA options carry LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | DEFAULT_DIRS")
+    void windowsOptionsCarryTheSearchFlags() {
+        assertEquals(0x1100, OpaqueLibrary.loadOptions("Windows 11").get("open-flags"));
+        assertEquals(0x1100, OpaqueLibrary.loadOptions("Windows Server 2022").get("open-flags"));
+        assertTrue(OpaqueLibrary.loadOptions("Linux").isEmpty());
+        assertTrue(OpaqueLibrary.loadOptions("Mac OS X").isEmpty());
+        // The key spelling must be JNA's own.
+        assertEquals(com.sun.jna.Library.OPTION_OPEN_FLAGS, OpaqueLibrary.OPTION_OPEN_FLAGS);
     }
 
     @ParameterizedTest
@@ -172,7 +248,7 @@ class OpaqueBindingTest {
     })
     @DisplayName("an absolute override is handed over as given")
     void absoluteOverrideIsUsed(String osName, String path) {
-        assertEquals(path, OpaqueLibrary.libraryTarget(osName, path));
+        assertEquals(path, OpaqueLibrary.libraryTarget(osName, path, null));
     }
 
     @ParameterizedTest
@@ -189,7 +265,7 @@ class OpaqueBindingTest {
     })
     @DisplayName("a relative override is refused on every platform")
     void relativeOverrideIsRefused(String osName, String path) {
-        assertNull(OpaqueLibrary.libraryTarget(osName, path));
+        assertNull(OpaqueLibrary.libraryTarget(osName, path, null));
     }
 
     @Test
