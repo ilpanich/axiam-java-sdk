@@ -377,8 +377,7 @@ public final class SsfReceiver {
             if (!response.isSuccessful()) {
                 throw ErrorMapper.fromHttpResponse(response.code(), what + " fetch failed", response);
             }
-            ResponseBody body = response.body();
-            return MAPPER.readTree(body == null ? "{}" : body.string());
+            return MAPPER.readTree(response.body().string());
         } catch (IOException e) {
             throw new NetworkError(what + " fetch failed: " + e.getMessage(), e);
         }

@@ -1686,9 +1686,6 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * the caller can still hand it to {@link ErrorMapper}.
      */
     private static @Nullable Sensitive readSetupToken(Response response) {
-        if (response.body() == null) {
-            return null;
-        }
         try {
             JsonNode wire = MAPPER.readTree(
                     response.peekBody(MAX_POLICY_MESSAGE_PEEK_BYTES).string());
@@ -3477,8 +3474,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             OidcConfiguration configuration,
             Function<MtlsEndpointAliases, @Nullable String> pick,
             String topLevel) {
-        String resolved = preferredEndpointOrNull(configuration, pick, topLevel);
-        return resolved == null ? topLevel : resolved;
+        return preferredEndpointOrNull(configuration, pick, topLevel);
     }
 
     /**
@@ -4589,11 +4585,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
 
     private static JsonNode readJson(Response response) {
         try {
-            ResponseBody responseBody = response.body();
-            if (responseBody == null) {
-                return MAPPER.createObjectNode();
-            }
-            return MAPPER.readTree(responseBody.byteStream());
+            return MAPPER.readTree(response.body().byteStream());
         } catch (IOException e) {
             throw new NetworkError("failed to parse response body: " + e.getMessage(), e);
         }
