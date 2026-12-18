@@ -70,35 +70,25 @@ import okhttp3.ResponseBody;
 import org.jspecify.annotations.Nullable;
 
 import javax.net.ssl.KeyManager;
-import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
-import java.security.KeyFactory;
 import java.security.KeyStore;
 import java.security.NoSuchAlgorithmException;
-import java.security.PrivateKey;
 import java.security.SecureRandom;
-import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
-import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
-import java.security.spec.InvalidKeySpecException;
-import java.security.spec.PKCS8EncodedKeySpec;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
-import java.util.Collection;
 import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -772,7 +762,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
 
         X509TrustManager trustManager = buildTrustManager(b.customCaPem);
         KeyManager[] keyManagers = (b.clientCertPem != null && b.clientKeyPem != null)
-                ? buildKeyManagers(b.clientCertPem, b.clientKeyPem)
+                ? io.axiam.sdk.internal.TlsSupport.keyManagers(b.clientCertPem, b.clientKeyPem)
                 : null;
         // §6.1 is all-or-nothing: the Builder has already refused a
         // half-configured pair, so a non-null keyManagers is the identity.
@@ -3024,9 +3014,14 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         return CompletableFuture.runAsync(() -> revoke(token));
     }
 
-    @Override
-    public SsoStartResult ssoStart(String federationConfigId, String redirectUri, @Nullable UUID tenantId,
-            @Nullable String tenantSlug, @Nullable UUID orgId, @Nullable String orgSlug) {
+    /**
+     * The JSON body shared by {@code ssoStart} and {@code ssoStartOauth2}: tenant and org forms
+     * resolved from the arguments or the client's construction-time context (§5.1). Throws
+     * {@link AuthError} client-side, with no wire call, when either cannot be resolved.
+     */
+    private ObjectNode ssoStartBody(String operation, String federationConfigId, String redirectUri,
+            @Nullable UUID tenantId, @Nullable String tenantSlug, @Nullable UUID orgId,
+            @Nullable String orgSlug) {
         UUID resolvedTenantId = tenantId;
         String resolvedTenantSlug = tenantSlug;
         if (resolvedTenantId == null && resolvedTenantSlug == null) {
@@ -3043,11 +3038,11 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         String resolvedOrgSlug = orgSlug != null ? orgSlug : session.configuredOrgSlug();
 
         if (resolvedTenantId == null && resolvedTenantSlug == null) {
-            throw new AuthError("ssoStart requires tenant context: pass tenantId or tenantSlug, or construct "
+            throw new AuthError(operation + " requires tenant context: pass tenantId or tenantSlug, or construct "
                     + "the client with one (CONTRACT.md §5.1).");
         }
         if (resolvedOrgId == null && resolvedOrgSlug == null) {
-            throw new AuthError("ssoStart requires organization context: pass orgId or orgSlug, or construct "
+            throw new AuthError(operation + " requires organization context: pass orgId or orgSlug, or construct "
                     + "the client with one (CONTRACT.md §5.1).");
         }
 
@@ -3064,6 +3059,14 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         } else {
             body.put("org_slug", resolvedOrgSlug);
         }
+
+        return body;
+    }
+
+    @Override
+    public SsoStartResult ssoStart(String federationConfigId, String redirectUri, @Nullable UUID tenantId,
+            @Nullable String tenantSlug, @Nullable UUID orgId, @Nullable String orgSlug) {
+        ObjectNode body = ssoStartBody("ssoStart", federationConfigId, redirectUri, tenantId, tenantSlug, orgId, orgSlug);
 
         // port-brief-addendum item 12: the federation start error body shape is
         // undocumented — this falls through to the generic §2 status mapping,
@@ -3216,40 +3219,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     @Override
     public SsoStartResult ssoStartOauth2(String federationConfigId, String redirectUri, @Nullable UUID tenantId,
             @Nullable String tenantSlug, @Nullable UUID orgId, @Nullable String orgSlug) {
-        UUID resolvedTenantId = tenantId;
-        String resolvedTenantSlug = tenantSlug;
-        if (resolvedTenantId == null && resolvedTenantSlug == null) {
-            if (UUID_PATTERN.matcher(this.tenantId).matches()) {
-                resolvedTenantId = UUID.fromString(this.tenantId);
-            } else {
-                resolvedTenantSlug = this.tenantId;
-            }
-        }
-        UUID resolvedOrgId = orgId != null ? orgId : session.configuredOrgId();
-        String resolvedOrgSlug = orgSlug != null ? orgSlug : session.configuredOrgSlug();
-
-        if (resolvedTenantId == null && resolvedTenantSlug == null) {
-            throw new AuthError("ssoStartOauth2 requires tenant context: pass tenantId or tenantSlug, or "
-                    + "construct the client with one (CONTRACT.md §5.1).");
-        }
-        if (resolvedOrgId == null && resolvedOrgSlug == null) {
-            throw new AuthError("ssoStartOauth2 requires organization context: pass orgId or orgSlug, or "
-                    + "construct the client with one (CONTRACT.md §5.1).");
-        }
-
-        ObjectNode body = MAPPER.createObjectNode();
-        body.put("federation_config_id", federationConfigId);
-        body.put("redirect_uri", redirectUri);
-        if (resolvedTenantId != null) {
-            body.put("tenant_id", resolvedTenantId.toString());
-        } else {
-            body.put("tenant_slug", resolvedTenantSlug);
-        }
-        if (resolvedOrgId != null) {
-            body.put("org_id", resolvedOrgId.toString());
-        } else {
-            body.put("org_slug", resolvedOrgSlug);
-        }
+        ObjectNode body = ssoStartBody("ssoStartOauth2", federationConfigId, redirectUri, tenantId, tenantSlug, orgId,
+                orgSlug);
         // No PKCE anywhere in this body, and there must not be: the verifier is
         // generated and held server-side (§12.1 note 11).
 
@@ -6562,75 +6533,6 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         } catch (GeneralSecurityException e) {
             throw new NetworkError("failed to initialize TLS context: " + e.getMessage(), e);
         }
-    }
-
-    // ------------------------------------------------------------------
-    // Client-identity (mTLS) KeyManager (§6.1) — kept deliberately separate
-    // from the server-verification code above so CI TLS-bypass gates are not
-    // tripped. The private key is consumed into an in-memory PKCS#12 store and
-    // never retained on the client (§7 key secrecy).
-    // ------------------------------------------------------------------
-
-    private static KeyManager[] buildKeyManagers(byte[] certPem, byte[] keyPem) {
-        try {
-            CertificateFactory cf = CertificateFactory.getInstance("X.509");
-            Collection<? extends Certificate> certs =
-                    cf.generateCertificates(new ByteArrayInputStream(certPem));
-            if (certs.isEmpty()) {
-                throw new NetworkError("client certificate PEM contained no certificates");
-            }
-            Certificate[] chain = certs.toArray(new Certificate[0]);
-            PrivateKey privateKey = parsePrivateKey(keyPem);
-
-            // Random, throwaway password for the in-memory store — it is never
-            // persisted or exposed.
-            byte[] pwBytes = new byte[32];
-            new SecureRandom().nextBytes(pwBytes);
-            char[] password = Base64.getEncoder().encodeToString(pwBytes).toCharArray();
-
-            KeyStore ks = KeyStore.getInstance("PKCS12");
-            ks.load(null, null);
-            ks.setKeyEntry("client", privateKey, password, chain);
-
-            KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-            kmf.init(ks, password);
-            Arrays.fill(password, '\0');
-            return kmf.getKeyManagers();
-        } catch (GeneralSecurityException | IOException e) {
-            // §6.1 rule 1: a non-PEM / malformed cert or key MUST surface as a
-            // clear error at construction time.
-            throw new NetworkError("invalid client certificate/key PEM: " + e.getMessage(), e);
-        }
-    }
-
-    /** Parses a PEM PKCS#8 private key ({@code -----BEGIN PRIVATE KEY-----}),
-     * detecting the algorithm by trying RSA, then EC, then Ed25519/EdDSA. */
-    private static PrivateKey parsePrivateKey(byte[] keyPem) throws GeneralSecurityException {
-        String pem = new String(keyPem, StandardCharsets.UTF_8);
-        String base64 = pem
-                .replaceAll("-----BEGIN (?:RSA |EC )?PRIVATE KEY-----", "")
-                .replaceAll("-----END (?:RSA |EC )?PRIVATE KEY-----", "")
-                .replaceAll("\\s", "");
-        if (base64.isEmpty()) {
-            throw new InvalidKeySpecException("no PEM private key body found "
-                    + "(expected -----BEGIN PRIVATE KEY----- PKCS#8)");
-        }
-        byte[] der;
-        try {
-            der = Base64.getDecoder().decode(base64);
-        } catch (IllegalArgumentException e) {
-            throw new InvalidKeySpecException("client private key PEM body is not valid base64");
-        }
-        PKCS8EncodedKeySpec spec = new PKCS8EncodedKeySpec(der);
-        for (String algorithm : List.of("RSA", "EC", "Ed25519")) {
-            try {
-                return KeyFactory.getInstance(algorithm).generatePrivate(spec);
-            } catch (InvalidKeySpecException | NoSuchAlgorithmException tryNext) {
-                // Not this algorithm (or unavailable) — try the next candidate.
-            }
-        }
-        throw new InvalidKeySpecException(
-                "unsupported or malformed PKCS#8 private key (tried RSA, EC, Ed25519)");
     }
 
     private static final class CompositeX509TrustManager implements X509TrustManager {
