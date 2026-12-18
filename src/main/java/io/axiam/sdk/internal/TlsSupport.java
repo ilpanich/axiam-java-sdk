@@ -51,7 +51,23 @@ import org.jspecify.annotations.Nullable;
  */
 public final class TlsSupport {
 
+    /**
+     * CONTRACT.md &sect;6.3 (contract 1.73): the only protocol version any TLS connection this SDK
+     * builds offers. There is no setting that adds an older one.
+     */
+    public static final String TLS_1_3 = "TLSv1.3";
+
     private TlsSupport() {
+    }
+
+    /**
+     * A fresh {@code {"TLSv1.3"}} for {@link javax.net.ssl.SSLParameters#setProtocols}: the &sect;6.3
+     * floor, set per socket, engine or client and never through a {@code jdk.tls.*} property.
+     *
+     * @return a new array holding {@link #TLS_1_3} alone
+     */
+    public static String[] tls13Only() {
+        return new String[] {TLS_1_3};
     }
 
     /**
@@ -186,11 +202,11 @@ public final class TlsSupport {
      * <p>A client certificate never relaxes server verification: the trust manager passed in is
      * used unchanged whether or not an identity is present.
      *
-     * @param trustManager server verification, from {@link #trustManager(byte[])}
-     * <p>The context offers the hybrid post-quantum group {@code X25519MLKEM768} first where the
-     * runtime supports it (CONTRACT.md &sect;6.2; see {@link PostQuantumTls}), and is classical,
-     * unchanged, where it does not.
+     * <p>The context speaks TLS 1.3 only (CONTRACT.md &sect;6.3), and offers the hybrid post-quantum
+     * group {@code X25519MLKEM768} first where the runtime supports it (&sect;6.2; see
+     * {@link PostQuantumTls}), classical where it does not.
      *
+     * @param trustManager server verification, from {@link #trustManager(byte[])}
      * @param keyManagers  client identity, or null for none
      * @return an initialized TLS context
      * @throws NetworkError when the context cannot be initialized

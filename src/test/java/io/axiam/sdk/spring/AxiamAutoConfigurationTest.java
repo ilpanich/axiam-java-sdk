@@ -6,6 +6,10 @@ import io.axiam.sdk.oidc.OidcStateStore;
 
 import org.junit.jupiter.api.Test;
 
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.function.RouterFunction;
@@ -76,10 +80,50 @@ class AxiamAutoConfigurationTest {
                 new AxiamAutoConfiguration.AxiamAuthorizationMvcConfiguration();
 
         try (AxiamClient client = mvcConfig.axiamClient("http://localhost:8080", "tenant-a", "")) {
-            WebMvcConfigurer configurer = mvcConfig.axiamAuthorizationWebMvcConfigurer(client);
+            WebMvcConfigurer configurer =
+                    AxiamAutoConfiguration.AxiamAuthorizationMvcConfiguration.authorizationWebMvcConfigurer(client);
             assertNotNull(configurer, "the auto-configuration must produce a WebMvcConfigurer bean");
             // Exercise the registration callback — must not throw.
             configurer.addInterceptors(new InterceptorRegistry());
+        }
+    }
+
+    /** Both clients the OIDC wiring can register: injection by type alone would be ambiguous (Sonar S9352). */
+    @Configuration(proxyBeanMethods = false)
+    static class TwoClients {
+        @Bean
+        AxiamClient axiamClient() {
+            return AxiamClient.builder("http://localhost:8080", "tenant-a").build();
+        }
+
+        @Bean
+        AxiamClient axiamOidcClient() {
+            return AxiamClient.builder("http://localhost:8080", "tenant-a").build();
+        }
+    }
+
+    /** A consumer's own client under a name of its choosing. */
+    @Configuration(proxyBeanMethods = false)
+    static class CustomNamedClient {
+        @Bean
+        AxiamClient myAxiamClient() {
+            return AxiamClient.builder("http://localhost:8080", "tenant-a").build();
+        }
+    }
+
+    @Test
+    void interceptorConfigurerStartsWithBothTheDefaultAndTheOidcClient() {
+        try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext(
+                TwoClients.class, AxiamAutoConfiguration.AxiamAuthorizationMvcConfiguration.class)) {
+            assertNotNull(ctx.getBean("axiamAuthorizationWebMvcConfigurer", WebMvcConfigurer.class));
+        }
+    }
+
+    @Test
+    void interceptorConfigurerUsesAConsumerClientOfAnyName() {
+        try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext(
+                CustomNamedClient.class, AxiamAutoConfiguration.AxiamAuthorizationMvcConfiguration.class)) {
+            assertNotNull(ctx.getBean("axiamAuthorizationWebMvcConfigurer", WebMvcConfigurer.class));
         }
     }
 

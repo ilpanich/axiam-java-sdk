@@ -3,6 +3,7 @@ name: Coverage
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
 
@@ -29,9 +30,30 @@ jobs:
       - name: mvn verify (runs tests under the JaCoCo agent)
         run: ./mvnw -B verify
 
+      # The JaCoCo XML report (axiam/v1/** already excluded by the pom), handed
+      # to sonarqube.yml. Sonar imports it natively; it holds package/class
+      # names, not absolute paths, so no rewriting is needed.
+      - name: Upload coverage for SonarQube
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sonar-coverage
+          path: target/site/jacoco/jacoco.xml
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Upload coverage to Coveralls
         uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329  # v2
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           format: jacoco
           file: target/site/jacoco/jacoco.xml
+
+  sonarqube:
+    name: SonarQube
+    needs: [coverage]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
+    uses: ./.github/workflows/sonarqube.yml

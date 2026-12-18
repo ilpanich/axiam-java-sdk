@@ -1216,7 +1216,9 @@ public final class JwksVerifier implements AutoCloseable {
         if (f != null) {
             try {
                 f.get(FETCH_DEADLINE.toMillis() + 2000, java.util.concurrent.TimeUnit.MILLISECONDS);
-            } catch (Exception ignored) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException ignored) {
                 // the fetch records its own outcome
             }
         }
@@ -1276,6 +1278,14 @@ public final class JwksVerifier implements AutoCloseable {
         }
     }
 
+    private static SSLContext defaultTlsContext() {
+        try {
+            return SSLContext.getDefault();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("no default TLS context in this runtime", e);
+        }
+    }
+
     private static java.net.http.HttpClient newFetchClient(@Nullable SSLContext sslContext) {
         java.net.http.HttpClient.Builder builder = java.net.http.HttpClient.newBuilder()
                 .version(java.net.http.HttpClient.Version.HTTP_1_1)
@@ -1284,6 +1294,12 @@ public final class JwksVerifier implements AutoCloseable {
         if (sslContext != null) {
             builder.sslContext(sslContext); // adds trust anchors / identity; the client's hostname check stays on
         }
+        // §6.3: TLS 1.3 only, on this client's own parameters, with or without an SDK-built context. The SDK
+        // context's defaults carry its §6.2 group order; the JVM default context's carry the runtime's.
+        javax.net.ssl.SSLParameters params = (sslContext != null ? sslContext : defaultTlsContext())
+                .getDefaultSSLParameters();
+        params.setProtocols(TlsSupport.tls13Only());
+        builder.sslParameters(params);
         if (java.net.ProxySelector.getDefault() != null) {
             builder.proxy(java.net.ProxySelector.getDefault()); // system proxy settings keep applying
         }

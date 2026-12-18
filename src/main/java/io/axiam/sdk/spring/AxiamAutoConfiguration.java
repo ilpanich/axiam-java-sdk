@@ -6,6 +6,7 @@ import io.axiam.sdk.oidc.MemoryOidcStateStore;
 import io.axiam.sdk.oidc.OidcStateStore;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -194,13 +195,27 @@ public class AxiamAutoConfiguration {
          * {@link WebMvcConfigurer}, unless the consuming application already
          * defines a bean named {@code axiamAuthorizationWebMvcConfigurer}.
          *
-         * @param client the {@link AxiamClient} the interceptor uses to evaluate
-         *               {@code @AxiamRequireAccess} checks
+         * <p>The interceptor uses the bean named {@code axiamClient} (this
+         * configuration's own, or the consumer's of that name). With
+         * {@code axiam.oidc.enabled=true} a second {@link AxiamClient},
+         * {@code axiamOidcClient}, exists as well, so injection by type alone
+         * would be ambiguous. Without an {@code axiamClient} bean the
+         * consumer's single {@link AxiamClient}, whatever its name, is used.
+         *
+         * @param axiamClient the bean named {@code axiamClient}, if any
+         * @param anyClient   every {@link AxiamClient} bean, for a consumer-defined one under another name
          * @return a {@link WebMvcConfigurer} that adds the &sect;11 interceptor
          */
         @Bean
         @ConditionalOnMissingBean(name = "axiamAuthorizationWebMvcConfigurer")
-        public WebMvcConfigurer axiamAuthorizationWebMvcConfigurer(AxiamClient client) {
+        public WebMvcConfigurer axiamAuthorizationWebMvcConfigurer(
+                @Qualifier("axiamClient") ObjectProvider<AxiamClient> axiamClient,
+                ObjectProvider<AxiamClient> anyClient) {
+            return authorizationWebMvcConfigurer(axiamClient.getIfAvailable(anyClient::getObject));
+        }
+
+        /** The &sect;11 interceptor registration over {@code client}. */
+        static WebMvcConfigurer authorizationWebMvcConfigurer(AxiamClient client) {
             AxiamAuthorizationInterceptor interceptor = new AxiamAuthorizationInterceptor(client);
             return new WebMvcConfigurer() {
                 @Override
