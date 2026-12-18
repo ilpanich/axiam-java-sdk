@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
-import okhttp3.ResponseBody;
 
 import org.jspecify.annotations.Nullable;
 
@@ -282,11 +281,7 @@ public final class RevocationFeed {
             if (!response.isSuccessful()) {
                 return null;
             }
-            ResponseBody body = response.body();
-            if (body == null) {
-                return null;
-            }
-            JsonNode document = MAPPER.readTree(body.string());
+            JsonNode document = MAPPER.readTree(response.body().string());
             if (document == null || !document.isObject()) {
                 return null;
             }

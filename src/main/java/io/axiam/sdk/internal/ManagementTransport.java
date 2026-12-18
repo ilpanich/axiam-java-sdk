@@ -394,11 +394,7 @@ public final class ManagementTransport {
             return null;
         }
         try {
-            ResponseBody responseBody = response.body();
-            if (responseBody == null) {
-                return null;
-            }
-            byte[] raw = responseBody.bytes();
+            byte[] raw = response.body().bytes();
             return raw.length == 0 ? null : READER.readTree(raw);
         } catch (IOException e) {
             throw new NetworkError(operation + ": could not parse the server's response: "
