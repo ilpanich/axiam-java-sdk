@@ -815,6 +815,8 @@ class ManagementSparseBodiesGeneratedTest {
     @Test
     void updateUserRequestSendsOnlyWhatWasSet() throws Exception {
         assertKeys(UpdateUserRequest.builder()
+                .currentPassword(Sensitive.of("example")).build(), "current_password");
+        assertKeys(UpdateUserRequest.builder()
                 .email("example").build(), "email");
         assertKeys(UpdateUserRequest.builder()
                 .metadata(JSON.createObjectNode()).build(), "metadata");
@@ -823,12 +825,13 @@ class ManagementSparseBodiesGeneratedTest {
         assertKeys(UpdateUserRequest.builder()
                 .username("example").build(), "username");
         assertKeys(UpdateUserRequest.builder()
+                .currentPassword(Sensitive.of("example"))
                 .email("example")
                 .metadata(JSON.createObjectNode())
                 .status(UserStatus.ACTIVE)
                 .username("example")
                 .build(),
-                "email", "metadata", "status", "username");
+                "current_password", "email", "metadata", "status", "username");
         assertKeys(UpdateUserRequest.builder().build());
     }
 

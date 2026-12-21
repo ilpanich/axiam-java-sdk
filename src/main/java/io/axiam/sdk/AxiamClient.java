@@ -46,10 +46,15 @@ import io.axiam.sdk.oidc.PushedAuthorizationRequest;
 import io.axiam.sdk.oidc.SsoCompleteResult;
 import io.axiam.sdk.oidc.SsoStartResult;
 import io.axiam.sdk.oidc.VerifiedLogoutToken;
+import io.axiam.sdk.account.LinkableProvider;
+import io.axiam.sdk.account.LinkedProvider;
 import io.axiam.sdk.account.MfaEnrollment;
+import io.axiam.sdk.account.MyProviderLinks;
 import io.axiam.sdk.account.PasswordResetConfirmation;
 import io.axiam.sdk.account.PasswordResetContext;
 import io.axiam.sdk.account.PasswordResetRequest;
+import io.axiam.sdk.account.ProviderLinkResult;
+import io.axiam.sdk.account.ProviderLinkStart;
 import io.axiam.sdk.opaque.KsfParams;
 import io.axiam.sdk.opaque.LoginExchange;
 import io.axiam.sdk.opaque.Opaque;
@@ -277,7 +282,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private final OkHttpClient pollHttpClient;
     /**
      * The client every {@code /oauth2/*} form POST rides: {@link #httpClient} with redirects off
-     * (CONTRACT.md &sect;12.1 rule 3 -- a {@code 3xx} is a {@link NetworkError}, never followed, so a
+     * (CONTRACT.md &sect;12.1 rule 3 -- a {@code 3xx} is a {@link io.axiam.sdk.errors.NetworkError}, never followed, so a
      * {@code refresh_token} or {@code client_secret} in the body cannot be replayed to another host).
      */
     private final OkHttpClient oauth2HttpClient;
@@ -1737,7 +1742,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     /**
      * {@code POST /api/v1/auth/refresh} (CONTRACT.md &sect;1), routed through
      * the single-flight {@link RefreshGuard} (&sect;9). A 401 on the refresh
-     * call itself is {@link AuthError} with no retry (&sect;9.3).
+     * call itself is {@link io.axiam.sdk.errors.AuthError} with no retry (&sect;9.3).
      */
     public void refresh() {
         ensureOpen();
@@ -1856,7 +1861,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      *       is the state {@code optional} exists to serve.</li>
      *   <li>{@link OpaqueMode#REQUIRED}, and <strong>any response with no
      *       {@code mode} field</strong> (a server older than it) — an
-     *       {@link AuthError}, and the exchange is over. No retry: under
+     *       {@link io.axiam.sdk.errors.AuthError}, and the exchange is over. No retry: under
      *       {@code required} the password endpoint answers {@code 403
      *       opaque_required} for every principal anyway, so trying would put a
      *       plaintext password on the wire for nothing.</li>
@@ -1879,7 +1884,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      *                      of any user), if {@code libaxiam_opaque_ffi} is not
      *                      installed, or if the server names a key-stretching
      *                      function this SDK cannot ask for. Deliberately not
-     *                      {@link AuthError}: reporting a configuration gap as
+     *                      {@link io.axiam.sdk.errors.AuthError}: reporting a configuration gap as
      *                      a credential failure would send a user off to reset
      *                      a password that works, and would stop a caller
      *                      falling back to {@link #login}
@@ -1941,7 +1946,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * union back.
      *
      * <p>Split out so the &sect;23.4 rule 7 fallback cannot catch an
-     * {@link AuthError} raised <em>here</em> — a 401 from the server after a
+     * {@link io.axiam.sdk.errors.AuthError} raised <em>here</em> — a 401 from the server after a
      * {@code KE2} that opened perfectly well is not a failed credential check
      * and must never trigger a plaintext retry.
      */
@@ -2085,8 +2090,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * <p>Shared by both OPAQUE paths so the meaning of a failure cannot drift
      * between them. A {@code 404} is a property of the tenant ("OPAQUE is off
      * here"), not of the user and not of the credentials — so it is a
-     * {@link NetworkError} a caller can fall back on, never an
-     * {@link AuthError} that would be shown as "invalid password".
+     * {@link io.axiam.sdk.errors.NetworkError} a caller can fall back on, never an
+     * {@link io.axiam.sdk.errors.AuthError} that would be shown as "invalid password".
      */
     private JsonNode opaqueStart(String path, ObjectNode body, String what) {
         try (Response response = executeJsonPost(path, body)) {
@@ -2198,7 +2203,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     /**
      * {@code POST /api/v1/authz/check} — evaluates a single authorization
      * check. Read-only/idempotent: eligible for {@link Retry}'s bounded
-     * backoff on a transient {@link NetworkError}.
+     * backoff on a transient {@link io.axiam.sdk.errors.NetworkError}.
      *
      * @param action     the action being checked
      * @param resourceId the resource identifier the action is checked against
@@ -2230,7 +2235,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * end user, not the application's service-account session.
      *
      * <p>Read-only/idempotent: eligible for {@link Retry}'s bounded backoff on
-     * a transient {@link NetworkError}.
+     * a transient {@link io.axiam.sdk.errors.NetworkError}.
      *
      * @param subjectId  the subject (user id) the check is evaluated for; sent
      *                   as {@code subject_id}
@@ -2762,7 +2767,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * retried</strong> &mdash; on any status or transport failure, here or by a wrapper. Every refusal
      * of the provider token is the one generic {@code invalid_grant}, which is not refined; recover
      * with a <em>fresh</em> provider ID token and a <em>fresh</em> nonce. A transport failure after
-     * the request left is a {@link NetworkError} and indeterminate (the token may be spent). A
+     * the request left is a {@link io.axiam.sdk.errors.NetworkError} and indeterminate (the token may be spent). A
      * {@code consent_required} answer has spent the token too; the SDK does not turn it into a
      * browser flow. Not a token exchange (&sect;15) and never routed through one.
      *
@@ -3017,7 +3022,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     /**
      * The JSON body shared by {@code ssoStart} and {@code ssoStartOauth2}: tenant and org forms
      * resolved from the arguments or the client's construction-time context (§5.1). Throws
-     * {@link AuthError} client-side, with no wire call, when either cannot be resolved.
+     * {@link io.axiam.sdk.errors.AuthError} client-side, with no wire call, when either cannot be resolved.
      */
     private ObjectNode ssoStartBody(String operation, String federationConfigId, String redirectUri,
             @Nullable UUID tenantId, @Nullable String tenantSlug, @Nullable UUID orgId,
@@ -3499,7 +3504,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      *       and this suite's harness is.</li>
      * </ul>
      *
-     * <p>The refusal is an {@link AuthError}, matching every other "the
+     * <p>The refusal is an {@link io.axiam.sdk.errors.AuthError}, matching every other "the
      * discovery document advertises something this client cannot use" in this
      * class. It also matters operationally: &sect;16.3 retries
      * {@link io.axiam.sdk.errors.NetworkError} and only that, so the other
@@ -3705,7 +3710,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * <p><strong>Rules 6 and 8 — never the refresh guard.</strong> There is no
      * refresh token for this credential. A {@code 401} on THIS call, and a
      * later {@code 401} on the token it returns, are both surfaced as
-     * {@link AuthError} verbatim, with no refresh attempt — the caller's
+     * {@link io.axiam.sdk.errors.AuthError} verbatim, with no refresh attempt — the caller's
      * recovery is calling this method again. A {@code 429} is not an
      * authentication failure (&sect;16).
      *
@@ -4537,6 +4542,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             builder.tag(io.axiam.sdk.internal.ActingTenantTag.class,
                     new io.axiam.sdk.internal.ActingTenantTag(actingTenant));
         }
+        if (body.has("current_password")) {
+            builder.tag(io.axiam.sdk.internal.NoReplayTag.class, new io.axiam.sdk.internal.NoReplayTag());
+        }
         Request request = builder.build();
         try {
             return httpClient.newCall(request).execute();
@@ -4545,7 +4553,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
     }
 
-    /** Execute a prepared request, mapping a transport failure to {@link NetworkError}. */
+    /** Execute a prepared request, mapping a transport failure to {@link io.axiam.sdk.errors.NetworkError}. */
     private Response executeRequest(Request request) {
         try {
             return httpClient.newCall(request).execute();
@@ -5083,7 +5091,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * A {@code ciba_poll} failure that outlived &sect;16 and is transient under
      * &sect;33.7 rule 5 (&sect;34.2 P9): a transport failure, a {@code 408}, a
      * bodiless {@code 429} or a {@code 5xx}. Never escapes this class:
-     * {@link #cibaPoll} throws the {@link NetworkError} inside it and
+     * {@link #cibaPoll} throws the {@link io.axiam.sdk.errors.NetworkError} inside it and
      * {@link #cibaAwait} polls again.
      */
     private static final class CibaTransientFailure extends RuntimeException {
@@ -5103,7 +5111,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      *
      * <p>A {@code 5xx} is retried whatever its body (&sect;34.2 P8: AXIAM's token
      * endpoint answers {@code 500 {"error":"server_error"}}) and maps by status, to
-     * {@link NetworkError}; a protocol answer at any other status is an
+     * {@link io.axiam.sdk.errors.NetworkError}; a protocol answer at any other status is an
      * {@link OAuthProtocolError}. A transient failure that outlived the retries
      * leaves as {@link CibaTransientFailure}; everything else, including a
      * {@code 200} whose body does not parse, leaves as itself.
@@ -5285,7 +5293,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      *   <li>Exactly one {@code Authorization} header (name matched in any case):
      *       {@code Bearer} (any case), one space, and {@code expectedToken} &mdash;
      *       compared in constant time ({@link java.security.MessageDigest#isEqual}).
-     *       Anything else is an {@link AuthError} whose message names no value.</li>
+     *       Anything else is an {@link io.axiam.sdk.errors.AuthError} whose message names no value.</li>
      *   <li>A JSON object with a non-empty string {@code auth_req_id}; any other
      *       member is ignored. Anything else is a local
      *       {@link io.axiam.sdk.errors.ValidationError}.</li>
@@ -5668,6 +5676,27 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public WebauthnCredential webauthnRegisterFinish(
             Sensitive stateToken, String credentialName, String response) {
+        return webauthnRegisterFinish(stateToken, credentialName, response, null);
+    }
+
+    /**
+     * {@link #webauthnRegisterFinish(Sensitive, String, String)} with the account's current
+     * password (CONTRACT.md &sect;5.2 rule 4, contract 1.74).
+     *
+     * <p>The server requires the password ({@code 400 validation_error} otherwise) when the
+     * account already has a confirmed second factor, and refuses a wrong one with {@code 401},
+     * which counts toward lockout. The SDK sends it only when given, omits the member otherwise,
+     * and does not re-send a request carrying it after a {@code 401}.
+     *
+     * @param stateToken      the token from {@link #webauthnRegisterStart}
+     * @param credentialName  the label to store the credential under
+     * @param response        the authenticator's response JSON, verbatim
+     * @param currentPassword the caller's current password, or {@code null} to omit it
+     * @return the credential just enrolled
+     */
+    public WebauthnCredential webauthnRegisterFinish(
+            Sensitive stateToken, String credentialName, String response,
+            @Nullable Sensitive currentPassword) {
         ensureOpen();
         requireWebauthnSession("webauthnRegisterFinish");
 
@@ -5675,6 +5704,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.put("state_token", stateToken.expose());
         body.put("credential_name", credentialName);
         body.set("response", parseAuthenticatorResponse(response, "webauthnRegisterFinish"));
+        if (currentPassword != null) {
+            body.put("current_password", currentPassword.expose());
+        }
 
         try (Response http = executeJsonPost(WEBAUTHN_REGISTER_FINISH_PATH, body, true)) {
             if (http.code() != 200 && http.code() != 201) {
@@ -5703,6 +5735,22 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             Sensitive stateToken, String credentialName, String response) {
         return CompletableFuture.supplyAsync(
                 () -> webauthnRegisterFinish(stateToken, credentialName, response));
+    }
+
+    /** {@code CompletableFuture} async twin of
+     * {@link #webauthnRegisterFinish(Sensitive, String, String, Sensitive)}.
+     *
+     * @param stateToken      the token from {@link #webauthnRegisterStart}
+     * @param credentialName  the label to store the credential under
+     * @param response        the authenticator's response JSON, verbatim
+     * @param currentPassword the caller's current password, or {@code null} to omit it
+     * @return a future resolving to the enrolled credential
+     */
+    public CompletableFuture<WebauthnCredential> webauthnRegisterFinishAsync(
+            Sensitive stateToken, String credentialName, String response,
+            @Nullable Sensitive currentPassword) {
+        return CompletableFuture.supplyAsync(
+                () -> webauthnRegisterFinish(stateToken, credentialName, response, currentPassword));
     }
 
     /**
@@ -5933,7 +5981,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * #webauthnRegisterFinish} and {@link #webauthnSetupRegisterFinish}, the
      * two completions this rule applies to.
      *
-     * <p>The generic &sect;2 mapping would raise an {@link AuthzError} reading
+     * <p>The generic &sect;2 mapping would raise an {@link io.axiam.sdk.errors.AuthzError} reading
      * "{@code <operation> failed}", which tells the person holding the key
      * nothing they can act on. The tenant's attestation policy rejected
      * <em>this</em> authenticator, and the server's message is the only place
@@ -6141,9 +6189,28 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * @return whether MFA is now enabled
      */
     public boolean mfaConfirm(String totpCode) {
+        return mfaConfirm(totpCode, null);
+    }
+
+    /**
+     * {@link #mfaConfirm(String)} with the account's current password (CONTRACT.md &sect;5.2
+     * rule 4, contract 1.74).
+     *
+     * <p>Required by the server ({@code 400 validation_error}) when the account already has a
+     * confirmed factor; a wrong one is {@code 401} and counts toward lockout. Sent only when
+     * given, and never re-sent after a {@code 401}.
+     *
+     * @param totpCode        a current code derived from the enrolment secret
+     * @param currentPassword the caller's current password, or {@code null} to omit it
+     * @return whether MFA is now enabled
+     */
+    public boolean mfaConfirm(String totpCode, @Nullable Sensitive currentPassword) {
         ensureOpen();
         ObjectNode body = MAPPER.createObjectNode();
         body.put("totp_code", totpCode);
+        if (currentPassword != null) {
+            body.put("current_password", currentPassword.expose());
+        }
         try (Response http = executeJsonPost(MFA_CONFIRM_PATH, body, true)) {
             if (http.code() != 200) {
                 throw ErrorMapper.fromHttpStatus(http.code(), "mfaConfirm failed", http);
@@ -6159,6 +6226,275 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public CompletableFuture<Boolean> mfaConfirmAsync(String totpCode) {
         return CompletableFuture.supplyAsync(() -> mfaConfirm(totpCode));
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #mfaConfirm(String, Sensitive)}.
+     *
+     * @param totpCode        a current code derived from the enrolment secret
+     * @param currentPassword the caller's current password, or {@code null} to omit it
+     * @return a future resolving to whether MFA is now enabled
+     */
+    public CompletableFuture<Boolean> mfaConfirmAsync(String totpCode, @Nullable Sensitive currentPassword) {
+        return CompletableFuture.supplyAsync(() -> mfaConfirm(totpCode, currentPassword));
+    }
+
+    // ------------------------------------------------------------------
+    // CONTRACT.md §38 — linking a sign-in provider to the signed-in account
+    // ------------------------------------------------------------------
+
+    private static final String FEDERATION_LINKS_PATH = "/api/v1/users/me/federation-links";
+
+    /**
+     * One §38 self-service call. No retry (rule 12): a single attempt, mapped per §38.2, with the
+     * {@code NoReplayTag} on anything carrying {@code current_password} so the §9 guard does not
+     * re-send it. Nothing about the body is ever put in an error message.
+     */
+    private @Nullable JsonNode linkCall(String operation, String method, String path,
+                                        @Nullable ObjectNode body) {
+        ensureOpen();
+        Request.Builder builder = new Request.Builder().url(baseUrl + path);
+        if (body == null) {
+            builder.method(method, null);
+        } else {
+            byte[] payload;
+            try {
+                payload = MAPPER.writeValueAsBytes(body);
+            } catch (IOException e) {
+                throw new NetworkError(operation + ": failed to encode request", e);
+            }
+            builder.method(method, RequestBody.create(payload, JSON));
+            if (body.has("current_password")) {
+                builder.tag(io.axiam.sdk.internal.NoReplayTag.class,
+                        new io.axiam.sdk.internal.NoReplayTag());
+            }
+        }
+        if (actingTenant != null) {
+            builder.tag(io.axiam.sdk.internal.ActingTenantTag.class,
+                    new io.axiam.sdk.internal.ActingTenantTag(actingTenant));
+        }
+        try (Response http = executeRequest(builder.build())) {
+            if (!http.isSuccessful()) {
+                if (http.code() == 404) {
+                    throw new io.axiam.sdk.errors.NotFoundError(operation,
+                            operation + ": not found (or not visible to this tenant)");
+                }
+                throw ErrorMapper.fromHttpStatus(http.code(), operation + " failed", http);
+            }
+            if (http.code() == 204 || http.body() == null || http.body().contentLength() == 0) {
+                return null;
+            }
+            return readJson(http);
+        }
+    }
+
+    private static LinkedProvider linkedProviderOf(JsonNode n) {
+        JsonNode email = n.get("external_email");
+        return new LinkedProvider(
+                UUID.fromString(n.path("id").asText()),
+                UUID.fromString(n.path("federation_config_id").asText()),
+                n.path("provider_name").asText(),
+                n.path("provider_kind").asText(),
+                n.path("external_account").asText(),
+                email == null || email.isNull() ? null : email.asText(),
+                n.path("created_at").asText());
+    }
+
+    private static ProviderLinkResult linkResultOf(@Nullable JsonNode wire) {
+        if (wire == null) {
+            throw new NetworkError("provider link: the server's answer was empty");
+        }
+        return new ProviderLinkResult(linkedProviderOf(wire.path("link")),
+                wire.path("already_linked").asBoolean(false));
+    }
+
+    /**
+     * {@code GET /api/v1/users/me/federation-links} (CONTRACT.md &sect;38, row 1): the links the
+     * signed-in account holds and the providers it could link.
+     *
+     * <p><strong>Console sign-in only</strong> (&sect;38.1 rule 9): a token minted for an OAuth2
+     * client &mdash; every token from the &sect;12, &sect;14, &sect;33 or &sect;37 flows &mdash; is
+     * refused {@code 403} ({@link io.axiam.sdk.errors.AuthzError}); the SDK does not try another credential. An app
+     * that signed its user in with &sect;37 sends them to the AXIAM console to link.
+     *
+     * @return the links and the linkable providers; unknown {@code protocol}/{@code provider_kind}
+     *         values are carried verbatim
+     */
+    public MyProviderLinks listMyProviderLinks() {
+        JsonNode wire = linkCall("listMyProviderLinks", "GET", FEDERATION_LINKS_PATH, null);
+        List<LinkedProvider> links = new ArrayList<>();
+        List<LinkableProvider> providers = new ArrayList<>();
+        if (wire != null) {
+            for (JsonNode n : wire.path("links")) {
+                links.add(linkedProviderOf(n));
+            }
+            for (JsonNode n : wire.path("providers")) {
+                providers.add(new LinkableProvider(
+                        UUID.fromString(n.path("id").asText()),
+                        n.path("provider_name").asText(),
+                        n.path("provider_kind").asText(),
+                        n.path("protocol").asText(),
+                        n.path("linkable_in_browser").asBoolean(false),
+                        n.path("linkable_with_native_token").asBoolean(false)));
+            }
+        }
+        return new MyProviderLinks(List.copyOf(links), List.copyOf(providers));
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #listMyProviderLinks}.
+     *
+     * @return a future resolving to the links and linkable providers
+     */
+    public CompletableFuture<MyProviderLinks> listMyProviderLinksAsync() {
+        return CompletableFuture.supplyAsync(this::listMyProviderLinks);
+    }
+
+    /**
+     * {@code POST /api/v1/users/me/federation-links/start} (CONTRACT.md &sect;38, row 1).
+     *
+     * <p>Step-up: the account's current password is required before any provider round-trip
+     * (&sect;38.1 rule 2). The answer carries the {@code authorizeUrl} the <em>application</em>
+     * sends the browser to; this SDK does not open it, follow redirects, or make PKCE or a nonce
+     * (rule 11). The server also sets the browser-binding cookie, kept in this client's cookie
+     * jar &mdash; complete the link through <strong>the same client</strong> (rule 10).
+     * {@code redirectUri} is passed verbatim and not validated. No retry (rule 12). Console
+     * sign-in only (rule 9).
+     *
+     * @param federationConfigId the provider to link
+     * @param redirectUri        the callback on the deployment's SPA origin list, verbatim
+     * @param currentPassword    the caller's current password
+     * @param invitationToken    an administrator's invitation token, or {@code null}
+     * @return the URL to send the browser to, the state, and its lifetime
+     */
+    public ProviderLinkStart startProviderLink(UUID federationConfigId, String redirectUri,
+                                               Sensitive currentPassword,
+                                               @Nullable Sensitive invitationToken) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("federation_config_id", federationConfigId.toString());
+        body.put("redirect_uri", redirectUri);
+        body.put("current_password", currentPassword.expose());
+        if (invitationToken != null) {
+            body.put("invitation_token", invitationToken.expose());
+        }
+        JsonNode wire = linkCall("startProviderLink", "POST", FEDERATION_LINKS_PATH + "/start", body);
+        if (wire == null) {
+            throw new NetworkError("startProviderLink: the server's answer was empty");
+        }
+        return new ProviderLinkStart(wire.path("authorize_url").asText(),
+                wire.path("state").asText(), wire.path("expires_in_secs").asLong());
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #startProviderLink}.
+     *
+     * @param federationConfigId the provider to link
+     * @param redirectUri        the callback, verbatim
+     * @param currentPassword    the caller's current password
+     * @param invitationToken    an invitation token, or {@code null}
+     * @return a future resolving to the start result
+     */
+    public CompletableFuture<ProviderLinkStart> startProviderLinkAsync(
+            UUID federationConfigId, String redirectUri, Sensitive currentPassword,
+            @Nullable Sensitive invitationToken) {
+        return CompletableFuture.supplyAsync(() -> startProviderLink(
+                federationConfigId, redirectUri, currentPassword, invitationToken));
+    }
+
+    /**
+     * {@code POST /api/v1/users/me/federation-links/complete} (CONTRACT.md &sect;38, row 1).
+     *
+     * <p>Pass the {@code state} {@link #startProviderLink} returned and the {@code code} the
+     * provider redirected back with. The request must reach the server on the same cookie jar as
+     * the start (rule 10); the server answers {@code 401} ({@link io.axiam.sdk.errors.AuthError}) without the binding
+     * cookie. {@code alreadyLinked == true} is a success (rule 13): show
+     * {@code link().externalAccount()}. A {@code 409} ({@link io.axiam.sdk.errors.AuthzError}) means the identity is
+     * linked to another account; the SDK does not unlink and re-link.
+     *
+     * @param state the state from {@link #startProviderLink}
+     * @param code  the provider's authorization code
+     * @return the link and whether it already existed
+     */
+    public ProviderLinkResult completeProviderLink(String state, Sensitive code) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("state", state);
+        body.put("code", code.expose());
+        return linkResultOf(linkCall("completeProviderLink", "POST",
+                FEDERATION_LINKS_PATH + "/complete", body));
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #completeProviderLink}.
+     *
+     * @param state the state from {@link #startProviderLink}
+     * @param code  the provider's authorization code
+     * @return a future resolving to the link result
+     */
+    public CompletableFuture<ProviderLinkResult> completeProviderLinkAsync(String state, Sensitive code) {
+        return CompletableFuture.supplyAsync(() -> completeProviderLink(state, code));
+    }
+
+    /**
+     * {@code DELETE /api/v1/users/me/federation-links/{link_id}} (CONTRACT.md &sect;38, row 1),
+     * with the JSON body {@code {"current_password": ...}} on the {@code DELETE}.
+     *
+     * <p>A {@code 409} ({@link io.axiam.sdk.errors.AuthzError}) means removing it would leave no way to sign in.
+     * The server mails the account holder. Console sign-in only (rule 9); no retry (rule 12).
+     *
+     * @param linkId          the link to remove (from {@link #listMyProviderLinks})
+     * @param currentPassword the caller's current password
+     */
+    public void unlinkProvider(UUID linkId, Sensitive currentPassword) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("current_password", currentPassword.expose());
+        linkCall("unlinkProvider", "DELETE", FEDERATION_LINKS_PATH + "/" + linkId, body);
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #unlinkProvider}.
+     *
+     * @param linkId          the link to remove
+     * @param currentPassword the caller's current password
+     * @return a future completing when the link is removed
+     */
+    public CompletableFuture<Void> unlinkProviderAsync(UUID linkId, Sensitive currentPassword) {
+        return CompletableFuture.runAsync(() -> unlinkProvider(linkId, currentPassword));
+    }
+
+    /**
+     * {@code POST /api/v1/users/me/federation-links/native} (CONTRACT.md &sect;38, row 3): link
+     * the identity of a provider ID token the app's own provider SDK produced.
+     *
+     * <p>{@code nonce} is the <strong>raw</strong> nonce, as for
+     * {@link #loginWithProviderIdToken}: generate it with {@link #nativeNonce()}, give the
+     * provider SDK {@link ProviderNonce#hashed()}, and pass {@link ProviderNonce#raw()} here.
+     * {@code provider} is the provider configuration UUID or its slug. A refused token is one
+     * generic {@code 400} ({@link io.axiam.sdk.errors.NetworkError}). Console sign-in only (rule 9). No retry.
+     *
+     * @param provider        the provider configuration UUID or {@code provider_slug}
+     * @param idToken         the provider's ID token
+     * @param nonce           the raw nonce
+     * @param currentPassword the caller's current password
+     * @return the link and whether it already existed
+     */
+    public ProviderLinkResult linkProviderIdToken(String provider, Sensitive idToken,
+                                                  Sensitive nonce, Sensitive currentPassword) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("provider", provider);
+        body.put("id_token", idToken.expose());
+        body.put("nonce", nonce.expose());
+        body.put("current_password", currentPassword.expose());
+        return linkResultOf(linkCall("linkProviderIdToken", "POST",
+                FEDERATION_LINKS_PATH + "/native", body));
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #linkProviderIdToken}.
+     *
+     * @param provider        the provider configuration UUID or slug
+     * @param idToken         the provider's ID token
+     * @param nonce           the raw nonce
+     * @param currentPassword the caller's current password
+     * @return a future resolving to the link result
+     */
+    public CompletableFuture<ProviderLinkResult> linkProviderIdTokenAsync(
+            String provider, Sensitive idToken, Sensitive nonce, Sensitive currentPassword) {
+        return CompletableFuture.supplyAsync(
+                () -> linkProviderIdToken(provider, idToken, nonce, currentPassword));
     }
 
     /**
@@ -6316,7 +6652,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      *   <li>{@link io.axiam.sdk.errors.AuthzError} (from {@code 409}) — already
      *       verified, or the account is in a state that must not be sent a live
      *       token.</li>
-     *   <li>{@link NetworkError} (from {@code 429}) — the daily resend limit.</li>
+     *   <li>{@link io.axiam.sdk.errors.NetworkError} (from {@code 429}) — the daily resend limit.</li>
      * </ul>
      *
      * <p>&sect;25.7 rule 2 forbids falling back to the unauthenticated endpoint

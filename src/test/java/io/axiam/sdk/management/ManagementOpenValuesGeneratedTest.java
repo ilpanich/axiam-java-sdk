@@ -6,6 +6,7 @@ package io.axiam.sdk.management;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.axiam.sdk.errors.NetworkError;
 import io.axiam.sdk.internal.ManagementTransport;
+import io.axiam.sdk.management.models.AccountLockReportStatus;
 import io.axiam.sdk.management.models.ActorType;
 import io.axiam.sdk.management.models.AttestationMode;
 import io.axiam.sdk.management.models.AttributeSource;
@@ -51,7 +52,9 @@ import io.axiam.sdk.management.models.SsfSubjectFormat;
 import io.axiam.sdk.management.models.TenantKind;
 import io.axiam.sdk.management.models.TenantStatus;
 import io.axiam.sdk.management.models.UnknownAaguidAction;
+import io.axiam.sdk.management.models.UnlockOutcome;
 import io.axiam.sdk.management.models.UserNameSource;
+import io.axiam.sdk.management.models.UserRoleSource;
 import io.axiam.sdk.management.models.UserStatus;
 import org.junit.jupiter.api.Test;
 
@@ -73,6 +76,13 @@ class ManagementOpenValuesGeneratedTest {
 
     /** No server sends this spelling, for any field. */
     private static final String UNLISTED = "\"not-a-value-the-spec-lists\"";
+
+    /** §27.11 rule 1 for AccountLockReportStatus. */
+    @Test
+    void accountLockReportStatusIsOpen() throws Exception {
+        assertEquals(AccountLockReportStatus.OPEN, JSON.readValue("\"open\"", AccountLockReportStatus.class));
+        assertEquals(AccountLockReportStatus.UNKNOWN, JSON.readValue(UNLISTED, AccountLockReportStatus.class));
+    }
 
     /** §27.11 rule 1 for ActorType. */
     @Test
@@ -361,11 +371,25 @@ class ManagementOpenValuesGeneratedTest {
         assertEquals(UnknownAaguidAction.UNKNOWN, JSON.readValue(UNLISTED, UnknownAaguidAction.class));
     }
 
+    /** §27.11 rule 1 for UnlockOutcome. */
+    @Test
+    void unlockOutcomeIsOpen() throws Exception {
+        assertEquals(UnlockOutcome.RESTORE_PREVIOUS, JSON.readValue("\"restore_previous\"", UnlockOutcome.class));
+        assertEquals(UnlockOutcome.UNKNOWN, JSON.readValue(UNLISTED, UnlockOutcome.class));
+    }
+
     /** §27.11 rule 1 for UserNameSource. */
     @Test
     void userNameSourceIsOpen() throws Exception {
         assertEquals(UserNameSource.USERNAME, JSON.readValue("\"username\"", UserNameSource.class));
         assertEquals(UserNameSource.UNKNOWN, JSON.readValue(UNLISTED, UserNameSource.class));
+    }
+
+    /** §27.11 rule 1 for UserRoleSource. */
+    @Test
+    void userRoleSourceIsOpen() throws Exception {
+        assertEquals(UserRoleSource.DIRECT, JSON.readValue("\"direct\"", UserRoleSource.class));
+        assertEquals(UserRoleSource.UNKNOWN, JSON.readValue(UNLISTED, UserRoleSource.class));
     }
 
     /** §27.11 rule 1 for UserStatus. */

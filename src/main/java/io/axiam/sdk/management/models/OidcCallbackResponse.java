@@ -12,13 +12,17 @@ import java.util.UUID;
 /**
  * The OidcCallbackResponse schema from the server's OpenAPI document.
  *
+ * @param externalAccount The provider account that was linked, as its owner can recognise it: the
+ *     email the provider reported, or its subject masked to the last four characters (U-bundle review
+ *     M2).
  * @param federationLinkId the server's federation_link_id field
  * @param newlyProvisioned the server's newly_provisioned field
- * @param userId the server's user_id field
+ * @param userId The caller, to whose account the identity is linked (U-2b).
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record OidcCallbackResponse(
+        @JsonProperty("external_account") String externalAccount,
         @JsonProperty("federation_link_id") UUID federationLinkId,
         @JsonProperty("newly_provisioned") Boolean newlyProvisioned,
         @JsonProperty("user_id") UUID userId

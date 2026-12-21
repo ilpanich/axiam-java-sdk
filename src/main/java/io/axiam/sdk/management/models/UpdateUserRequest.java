@@ -9,6 +9,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import org.jspecify.annotations.Nullable;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.axiam.sdk.Sensitive;
 
 /**
  * The UpdateUserRequest schema from the server's OpenAPI document.
@@ -17,6 +18,11 @@ import com.fasterxml.jackson.databind.JsonNode;
  * and is omitted from the wire request entirely rather than sent as null (§27.4 rule 5). Use the
  * builder — a canonical constructor call full of nulls is not something a reader can check.
  *
+ * @param currentPassword The caller's current password. Required when a user changes their OWN
+ *     email address — the address a password reset is mailed to — as {@code POST
+ *     /api/v1/auth/password/change} requires it (SB-08). Ignored on every other update, and on an
+ *     administrator's update of another user. -- SECRET: redacted from toString and from every JSON
+ *     rendering except the one request body it is sent in
  * @param email the server's email field
  * @param metadata the server's metadata field
  * @param status the server's status field
@@ -25,6 +31,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record UpdateUserRequest(
+        @JsonProperty("current_password") @Nullable Sensitive currentPassword,
         @JsonProperty("email") @Nullable String email,
         @JsonProperty("metadata") @Nullable JsonNode metadata,
         @JsonProperty("status") @Nullable UserStatus status,
@@ -54,10 +61,22 @@ public record UpdateUserRequest(
         private Builder() {
         }
 
+        private @Nullable Sensitive currentPassword;
         private @Nullable String email;
         private @Nullable JsonNode metadata;
         private @Nullable UserStatus status;
         private @Nullable String username;
+
+        /**
+         * Sets current_password.
+         *
+         * @param currentPassword the value to send
+         * @return this builder
+         */
+        public Builder currentPassword(Sensitive currentPassword) {
+            this.currentPassword = currentPassword;
+            return this;
+        }
 
         /**
          * Sets email.
@@ -109,7 +128,7 @@ public record UpdateUserRequest(
          * @return a UpdateUserRequest carrying exactly the fields that were set
          */
         public UpdateUserRequest build() {
-            return new UpdateUserRequest(email, metadata, status, username);
+            return new UpdateUserRequest(currentPassword, email, metadata, status, username);
         }
     }
 }

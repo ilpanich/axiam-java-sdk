@@ -4,6 +4,7 @@
 package io.axiam.sdk.management;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.axiam.sdk.Sensitive;
 import io.axiam.sdk.internal.ManagementTransport;
 import org.jspecify.annotations.Nullable;
 

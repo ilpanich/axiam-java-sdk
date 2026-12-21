@@ -90,7 +90,7 @@ class NetworkManagementTest extends ManagementTestBase {
 
         JsonNode registry = JSON.readTree(java.nio.file.Files.readString(
                 java.nio.file.Path.of("management-registry.json")));
-        assertEquals(202, registry.path("operation_count").asInt());
+        assertEquals(206, registry.path("operation_count").asInt());
         assertEquals(29, registry.path("namespace_count").asInt());
         assertTrue(registry.path("excluded_operations").has("POST /api/v1/network/decide"),
                 "the decision route is excluded by name (§27.0, §36.11)");

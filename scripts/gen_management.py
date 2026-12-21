@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the CONTRACT §27 management surface for the Java SDK.
 
-Reads ``management-registry.json`` (202 operations across 29 namespaces as of
+Reads ``management-registry.json`` (206 operations across 29 namespaces as of
 contract 1.62, maintained in ``ilpanich/axiam`` and vendored here) plus ``openapi.json`` for the
 schemas those operations carry, and writes:
 
@@ -97,6 +97,13 @@ EXPLICIT_NULL_FIELDS = {
     ("SamlIdpInfo", "active_credential_id"),
     ("SamlIdpInfo", "next_credential_id"),
 }
+
+# Operations whose optional body is the §5.2 rule 4 / §27.16 (d) step-up
+# `{"current_password": ...}` (spec: a nullable `StepUpRequest`). The registry
+# says `untyped`; the generator replaces the raw `JsonNode body` with an optional
+# `Sensitive currentPassword` and sends no body at all (and so no Content-Type)
+# when it is null. The old arity stays as an overload so no caller breaks.
+STEP_UP_OPS = {"users.delete_mfa_method", "users.reset_mfa"}
 
 # Call-site documentation the contract makes an SDK repeat (§29.3, §30.3,
 # §31.3, §32.2). Generated rather than hand-written because the methods are
@@ -1618,7 +1625,8 @@ def split_query(op: dict[str, Any]) -> tuple[list[Any], list[Any]]:
     return [q for q in extra if q["required"]], [q for q in extra if not q["required"]]
 
 
-def operation_params(namespace: str, opname: str, op: dict[str, Any]) -> list[dict[str, str]]:
+def operation_params(namespace: str, opname: str, op: dict[str, Any],
+                     step_up: bool = True) -> list[dict[str, str]]:
     """This operation's caller-facing parameters, in signature order."""
     implicit = implicit_params(namespace, op)
     params: list[dict[str, str]] = []
@@ -1639,6 +1647,11 @@ def operation_params(namespace: str, opname: str, op: dict[str, Any]) -> list[di
     if op["request_body"] == "schema":
         params.append({"name": "body", "type": f"{MODELS_PACKAGE}.{pascal(op['request_schema'])}",
                        "wire": "", "doc": "the request body"})
+    elif op["request_body"] == "untyped" and f"{namespace}.{opname}" in STEP_UP_OPS:
+        if step_up:
+            params.append({"name": "currentPassword", "type": "@Nullable Sensitive", "wire": "",
+                           "doc": "the caller's current password (step-up, §5.2 rule 4), or "
+                                  "null to send no body"})
     elif op["request_body"] == "untyped":
         params.append({"name": "body", "type": "com.fasterxml.jackson.databind.JsonNode",
                        "wire": "", "doc": "the request body, as raw JSON"})
@@ -1710,6 +1723,7 @@ def emit_namespace(namespace: str, nsdef: dict[str, Any]) -> str:
 
     lines = [BANNER.rstrip("\n"), f"package {API_PACKAGE};", "",
              "import com.fasterxml.jackson.databind.JsonNode;",
+             "import io.axiam.sdk.Sensitive;",
              "import io.axiam.sdk.internal.ManagementTransport;",
              "import org.jspecify.annotations.Nullable;", "",
              "import java.util.LinkedHashMap;", "import java.util.Map;", "import java.util.UUID;", ""]
@@ -1816,6 +1830,8 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
         lines.append("        ManagementSupport.pageQuery(query, page);")
 
     body_expr = "body" if op["request_body"] != "none" else "null"
+    if canonical in STEP_UP_OPS:
+        body_expr = "ManagementSupport.stepUpBody(currentPassword)"
     assign = "" if ret == "void" else "JsonNode node = "
     lines.append(f'        {assign}transport.send(operation, "{op["method"]}",')
     lines.append(f'                "{op["path"]}", "{route}", query, {body_expr});')
@@ -1823,6 +1839,23 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
         lines.append(f"        return {expr};")
     lines.append("    }")
     lines.append("")
+
+    if canonical in STEP_UP_OPS:
+        # The pre-1.74 arity: no step-up, no body.
+        bare = operation_params(namespace, opname, op, step_up=False)
+        b_sig = ", ".join(f"{p['type']} {p['name']}" for p in bare)
+        b_tags = [f"@param {p['name']} {p['doc']}" for p in bare]
+        if ret != "void":
+            b_tags.append("@return the server's response")
+        lines.extend(javadoc(
+            f"{canonical} without a step-up password: sends no request body.\n\n"
+            f"The server answers 400 when the caller's own account requires the password "
+            f"(§5.2 rule 4); use the overload taking a currentPassword.", "    ", b_tags))
+        fwd = ", ".join([p["name"] for p in bare] + ["null"])
+        lines.append(f"    public {ret} {method_name}({b_sig}) {{")
+        lines.append(f"        {'return ' if ret != 'void' else ''}{method_name}({fwd});")
+        lines.append("    }")
+        lines.append("")
 
     if canonical in DRAFT_OVERLOADS:
         twin = f"{MODELS_PACKAGE}.{DRAFT_TWINS[op['request_schema']]}"
@@ -2095,6 +2128,8 @@ def call_arguments(namespace: str, opname: str, op: dict[str, Any],
             args.append(PRECHECK_TEST_BODIES[canonical])
         else:
             args.append(literal_for(op["request_schema"], secrets.get(op["request_schema"], set())))
+    elif op["request_body"] == "untyped" and f"{namespace}.{opname}" in STEP_UP_OPS:
+        args.append("null")
     elif op["request_body"] == "untyped":
         args.append("io.axiam.sdk.internal.ManagementTransport.reader().createObjectNode()")
     args.extend("null" for _ in optional_q)

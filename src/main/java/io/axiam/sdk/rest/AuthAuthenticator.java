@@ -71,6 +71,9 @@ public final class AuthAuthenticator implements Authenticator {
                 // so a retry after a refresh must not attach one either (a 401 on a
                 // registration call that carried its own explicit token is that token's).
                 || SessionState.isOauth2Endpoint(encodedPath)
+                // §5.2 rule 4 / §38.1 rule 12: a request carrying current_password is never
+                // re-sent — its 401 is a wrong password, and a refresh does not cure that.
+                || response.request().tag(io.axiam.sdk.internal.NoReplayTag.class) != null
                 || responseCount(response) >= 2) {
             return null;
         }

@@ -4,6 +4,7 @@
 package io.axiam.sdk.management;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.axiam.sdk.Sensitive;
 import io.axiam.sdk.internal.ManagementTransport;
 import org.jspecify.annotations.Nullable;
 
@@ -184,6 +185,8 @@ public final class UsersApi {
      *
      * @param userId the user_id path parameter
      * @param methodId the method_id path parameter
+     * @param currentPassword the caller's current password (step-up, §5.2 rule 4), or null to send
+     *     no body
      * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
      * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
      * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
@@ -191,11 +194,24 @@ public final class UsersApi {
      * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
      *     status
      */
-    public void deleteMfaMethod(java.util.UUID userId, String methodId) {
+    public void deleteMfaMethod(java.util.UUID userId, String methodId, @Nullable Sensitive currentPassword) {
         final String operation = "users.delete_mfa_method";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         transport.send(operation, "DELETE",
-                "/api/v1/users/{user_id}/mfa-methods/{method_id}", "/api/v1/users/" + userId + "/mfa-methods/" + java.net.URLEncoder.encode(methodId, java.nio.charset.StandardCharsets.UTF_8) + "", query, null);
+                "/api/v1/users/{user_id}/mfa-methods/{method_id}", "/api/v1/users/" + userId + "/mfa-methods/" + java.net.URLEncoder.encode(methodId, java.nio.charset.StandardCharsets.UTF_8) + "", query, ManagementSupport.stepUpBody(currentPassword));
+    }
+
+    /**
+     * users.delete_mfa_method without a step-up password: sends no request body.
+     *
+     * <p>The server answers 400 when the caller's own account requires the password (§5.2 rule 4);
+     * use the overload taking a currentPassword.
+     *
+     * @param userId the user_id path parameter
+     * @param methodId the method_id path parameter
+     */
+    public void deleteMfaMethod(java.util.UUID userId, String methodId) {
+        deleteMfaMethod(userId, methodId, null);
     }
 
     /**
@@ -205,6 +221,8 @@ public final class UsersApi {
      * once, including the ones that look idempotent.
      *
      * @param userId the user_id path parameter
+     * @param currentPassword the caller's current password (step-up, §5.2 rule 4), or null to send
+     *     no body
      * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
      * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
      * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
@@ -212,11 +230,23 @@ public final class UsersApi {
      * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
      *     status
      */
-    public void resetMfa(java.util.UUID userId) {
+    public void resetMfa(java.util.UUID userId, @Nullable Sensitive currentPassword) {
         final String operation = "users.reset_mfa";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         transport.send(operation, "POST",
-                "/api/v1/users/{user_id}/reset-mfa", "/api/v1/users/" + userId + "/reset-mfa", query, null);
+                "/api/v1/users/{user_id}/reset-mfa", "/api/v1/users/" + userId + "/reset-mfa", query, ManagementSupport.stepUpBody(currentPassword));
+    }
+
+    /**
+     * users.reset_mfa without a step-up password: sends no request body.
+     *
+     * <p>The server answers 400 when the caller's own account requires the password (§5.2 rule 4);
+     * use the overload taking a currentPassword.
+     *
+     * @param userId the user_id path parameter
+     */
+    public void resetMfa(java.util.UUID userId) {
+        resetMfa(userId, null);
     }
 
     /**
@@ -254,12 +284,12 @@ public final class UsersApi {
      * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
      *     status
      */
-    public java.util.List<io.axiam.sdk.management.models.RoleAssignment> listRoles(java.util.UUID userId) {
+    public java.util.List<io.axiam.sdk.management.models.UserRoleAssignment> listRoles(java.util.UUID userId) {
         final String operation = "users.list_roles";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         JsonNode node = transport.send(operation, "GET",
                 "/api/v1/users/{user_id}/roles", "/api/v1/users/" + userId + "/roles", query, null);
-        return ManagementSupport.convertList(node, io.axiam.sdk.management.models.RoleAssignment.class, operation);
+        return ManagementSupport.convertList(node, io.axiam.sdk.management.models.UserRoleAssignment.class, operation);
     }
 
     /**
@@ -280,6 +310,111 @@ public final class UsersApi {
         JsonNode node = transport.send(operation, "GET",
                 "/api/v1/users/{user_id}/sessions", "/api/v1/users/" + userId + "/sessions", query, null);
         return ManagementSupport.convertList(node, io.axiam.sdk.management.models.SessionResponse.class, operation);
+    }
+
+    /**
+     * Issues GET /api/v1/account-lock-reports.
+     *
+     * @param status the optional status query filter, or null to omit it
+     * @param page where the page starts and how big it is, or null for the server's default
+     * @return the server's response
+     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
+     * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
+     * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
+     * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
+     *     status
+     */
+    public Page<io.axiam.sdk.management.models.AccountLockReport> listLockReports(@Nullable String status, @Nullable PageRequest page) {
+        final String operation = "users.list_lock_reports";
+        Map<String, @Nullable String> query = new LinkedHashMap<>();
+        query.put("status", status);
+        ManagementSupport.pageQuery(query, page);
+        JsonNode node = transport.send(operation, "GET",
+                "/api/v1/account-lock-reports", "/api/v1/account-lock-reports", query, null);
+        return ManagementSupport.convertPage(node, io.axiam.sdk.management.models.AccountLockReport.class, operation);
+    }
+
+    /**
+     * Walks users.list_lock_reports to exhaustion, concatenating every page.
+     *
+     * <p>The auto-paging form §27.4 rule 4 requires. It stops on an empty page even if the total
+     * disagrees, so a misreporting server costs one wasted request rather than an unbounded loop.
+     *
+     * @param status the optional status query filter, or null to omit it
+     * @param start where the walk begins, or null to start at the top
+     * @return every item in the set, across as many requests as it takes
+     */
+    public java.util.List<io.axiam.sdk.management.models.AccountLockReport> listLockReportsAll(@Nullable String status, @Nullable PageRequest start) {
+        return ManagementSupport.collectPages(start, p -> listLockReports(status, p));
+    }
+
+    /**
+     * Issues GET /api/v1/account-lock-reports/{report_id}.
+     *
+     * @param reportId the report_id path parameter
+     * @return the server's response
+     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
+     * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
+     * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
+     * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
+     *     status
+     */
+    public io.axiam.sdk.management.models.AccountLockReport getLockReport(java.util.UUID reportId) {
+        final String operation = "users.get_lock_report";
+        Map<String, @Nullable String> query = new LinkedHashMap<>();
+        JsonNode node = transport.send(operation, "GET",
+                "/api/v1/account-lock-reports/{report_id}", "/api/v1/account-lock-reports/" + reportId + "", query, null);
+        return ManagementSupport.convert(node, io.axiam.sdk.management.models.AccountLockReport.class, operation);
+    }
+
+    /**
+     * Issues POST /api/v1/account-lock-reports/{report_id}/unlock.
+     *
+     * <p>Not retried on failure (§27.4 rule 8): every write on this surface is issued exactly
+     * once, including the ones that look idempotent.
+     *
+     * @param reportId the report_id path parameter
+     * @param body the request body
+     * @return the server's response
+     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
+     * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
+     * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
+     * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
+     *     status
+     */
+    public io.axiam.sdk.management.models.UnlockResponse resolveLockReport(java.util.UUID reportId, io.axiam.sdk.management.models.UnlockRequest body) {
+        final String operation = "users.resolve_lock_report";
+        Map<String, @Nullable String> query = new LinkedHashMap<>();
+        JsonNode node = transport.send(operation, "POST",
+                "/api/v1/account-lock-reports/{report_id}/unlock", "/api/v1/account-lock-reports/" + reportId + "/unlock", query, body);
+        return ManagementSupport.convert(node, io.axiam.sdk.management.models.UnlockResponse.class, operation);
+    }
+
+    /**
+     * Issues POST /api/v1/users/{user_id}/federation-link-invitations.
+     *
+     * <p>Not retried on failure (§27.4 rule 8): every write on this surface is issued exactly
+     * once, including the ones that look idempotent.
+     *
+     * @param userId the user_id path parameter
+     * @param body the request body
+     * @return the server's response
+     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
+     * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
+     * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
+     * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
+     *     status
+     */
+    public io.axiam.sdk.management.models.FederationLinkInvitationResponse inviteProviderLink(java.util.UUID userId, io.axiam.sdk.management.models.CreateFederationLinkInvitationRequest body) {
+        final String operation = "users.invite_provider_link";
+        Map<String, @Nullable String> query = new LinkedHashMap<>();
+        JsonNode node = transport.send(operation, "POST",
+                "/api/v1/users/{user_id}/federation-link-invitations", "/api/v1/users/" + userId + "/federation-link-invitations", query, body);
+        return ManagementSupport.convert(node, io.axiam.sdk.management.models.FederationLinkInvitationResponse.class, operation);
     }
 
 }

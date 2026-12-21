@@ -7,8 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Contract 1.74 (CONTRACT §34.18, §38).** `CONTRACT.md`, `openapi.json`, `management-registry.json`
+  re-vendored (206 operations). New `users` operations: `listLockReports`, `getLockReport`,
+  `resolveLockReport`, `inviteProviderLink` with their models (open enums). New on `AxiamClient`
+  (§38): `listMyProviderLinks`, `startProviderLink`, `completeProviderLink`, `unlinkProvider` and
+  `linkProviderIdToken` (+ `Async` twins), result types `MyProviderLinks`, `LinkedProvider`,
+  `LinkableProvider`, `ProviderLinkStart`, `ProviderLinkResult`. Optional `currentPassword`
+  (`Sensitive`) on `mfaConfirm`, `webauthnRegisterFinish`, `users().deleteMfaMethod` and
+  `users().resetMfa`; such a request is not re-sent by the §9 guard after a 401.
+
 ### Changed
 
+- **Source-breaking (1.74):** `users().listRoles` returns `List<UserRoleAssignment>` (was
+  `List<RoleAssignment>`; adds `source`, `groupId`, `groupName`). `OidcAuthorizeRequest` gains
+  `currentPassword` and `state` becomes optional (the server ignores it), so its canonical
+  constructor changed; `OidcAuthorizeResponse` gains `state` and `OidcCallbackResponse` gains
+  `externalAccount`. `UpdateUserRequest` gains `currentPassword`. `deleteMfaMethod` / `resetMfa`
+  keep their old arity and gain an overload with `Sensitive currentPassword`; a request without one
+  now carries no body and no `Content-Type` (every body-less write omits `Content-Type`).
+- Contract 1.74 §34.18 (h): a refused sign-in for account status is the uniform `401`
+  "invalid credentials"; do not infer an account's status from a sign-in error.
 - **Contract 1.73 (CONTRACT §6.3, §34.17): TLS 1.3 minimum on every transport.** REST, the JWKS
   fetch, gRPC and the `ReactorConnections` AMQP factory offer TLS 1.3 only, set on the SDK's own
   `SSLContext`/`HttpClient`/Netty `SslContext` (never a JVM property), with no opt-out. **Breaking**

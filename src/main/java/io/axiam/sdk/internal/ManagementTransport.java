@@ -350,7 +350,7 @@ public final class ManagementTransport {
         Request.Builder request = new Request.Builder().url(url.build());
         if (body == null) {
             request.method(method, "GET".equals(method) || "DELETE".equals(method)
-                    ? null : RequestBody.create(new byte[0], JSON_MEDIA));
+                    ? null : RequestBody.create(new byte[0], (okhttp3.MediaType) null));
         } else {
             request.method(method, RequestBody.create(encodeBody(operation, body), JSON_MEDIA));
         }
