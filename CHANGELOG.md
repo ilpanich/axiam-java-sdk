@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-21
+
 ### Added
 
 - **Contract 1.74 (CONTRACT §34.18, §38).** `CONTRACT.md`, `openapi.json`, `management-registry.json`
@@ -17,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `LinkableProvider`, `ProviderLinkStart`, `ProviderLinkResult`. Optional `currentPassword`
   (`Sensitive`) on `mfaConfirm`, `webauthnRegisterFinish`, `users().deleteMfaMethod` and
   `users().resetMfa`; such a request is not re-sent by the §9 guard after a 401.
+
+- Implement contract 1.74 — provider linking, lock reports, role sources, step-up
+
+- TLS 1.3 minimum on every transport (contract 1.73, §6.3); fix Sonar findings
 
 ### Changed
 
@@ -37,12 +43,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Contract 1.72: re-vendored `CONTRACT.md`. §12.8 now binds the Go SDK's login glue; no new rule, no
   new operation.
 
+- Bump the minor-patch group with 5 updates
+
+- Bump org.springframework.boot:spring-boot-starter-parent
+
+- Share sso-start body builder and reuse TlsSupport.keyManagers
+
+- Leave generated code out of duplication detection
+
+- Import coverage into SonarQube analysis
+
+- Add SonarQube Cloud analysis with secretless (OIDC) authentication
+
+- re-sync CONTRACT.md to 1.72 (SB-05)
+
+- sigstore.skip is flipped only by the publish job (O-4)
+
+- The PR signing gate checks PGP only (O-4, SB-26 follow-up)
+
 ### Fixed
 
 - Spring auto-configuration: the §11 interceptor's `WebMvcConfigurer` takes the `axiamClient` bean
   by name when `axiam.oidc.enabled=true` also registers `axiamOidcClient`, instead of failing
   startup on two `AxiamClient` candidates; a single consumer-defined client of any name still works.
 - `JwksVerifier`'s test seam `awaitInFlightForTesting` no longer swallows a thread interrupt.
+
+- Drop dead null checks on OkHttp 5 response bodies
+
+- wave-7 review follow-ups (SB-31, N26/N27)
+
+- Load the OPAQUE library by absolute path (SB-31, N26/N27)
+
+- Pin attestation verification to the release workflow and tag (SB-26 review, N11)
+
+- Exact signer identity; no keyless signing on pull requests (SB-26, N11)
+
+- Resolve origin/main unambiguously in the tag-on-main gate (SB-23, N9)
 
 ### Security
 
