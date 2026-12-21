@@ -6,7 +6,7 @@ package io.axiam.sdk.management;
 import io.axiam.sdk.internal.ManagementTransport;
 
 /**
- * The CONTRACT §27 management surface: 202 operations across 29 namespaces.
+ * The CONTRACT §27 management surface: 206 operations across 29 namespaces.
  *
  * <p>§27.2 makes this namespacing normative rather than stylistic: twenty namespaces have a list
  * and fourteen a get, so flattening 147 operations onto the client would need a disambiguating

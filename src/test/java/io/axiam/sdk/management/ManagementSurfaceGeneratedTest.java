@@ -108,7 +108,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     @Test
     void usersUpdate() throws Exception {
         mount("PUT", "/api/v1/users/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"email\": \"example\", \"email_verified\": true, \"failed_login_attempts\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_locked\": true, \"metadata\": null, \"mfa_enabled\": true, \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"username\": \"example\"}");
-        client.management().users().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateUserRequest(null, null, null, null));
+        client.management().users().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateUserRequest(io.axiam.sdk.Sensitive.of("example"), null, null, null, null));
     }
 
     /** Exercises users.delete. */
@@ -129,14 +129,14 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     @Test
     void usersDeleteMfaMethod() throws Exception {
         mount("DELETE", "/api/v1/users/" + EXAMPLE_ID + "/mfa-methods/example", 204, "");
-        client.management().users().deleteMfaMethod(EXAMPLE_ID, "example");
+        client.management().users().deleteMfaMethod(EXAMPLE_ID, "example", null);
     }
 
     /** Exercises users.reset_mfa. */
     @Test
     void usersResetMfa() throws Exception {
         mount("POST", "/api/v1/users/" + EXAMPLE_ID + "/reset-mfa", 204, "");
-        client.management().users().resetMfa(EXAMPLE_ID);
+        client.management().users().resetMfa(EXAMPLE_ID, null);
     }
 
     /** Exercises users.unlock. */
@@ -149,7 +149,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     /** Exercises users.list_roles. */
     @Test
     void usersListRoles() throws Exception {
-        mount("GET", "/api/v1/users/" + EXAMPLE_ID + "/roles", 200, "[{\"role\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}}]");
+        mount("GET", "/api/v1/users/" + EXAMPLE_ID + "/roles", 200, "[{\"role\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}, \"source\": \"direct\"}]");
         client.management().users().listRoles(EXAMPLE_ID);
     }
 
@@ -158,6 +158,35 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     void usersListSessions() throws Exception {
         mount("GET", "/api/v1/users/" + EXAMPLE_ID + "/sessions", 200, "[{\"amr\": [], \"authenticated_at\": \"example\", \"created_at\": \"example\", \"expires_at\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"refresh_replay_grace_accepted\": 1, \"refresh_replay_refused\": 1, \"refresh_replay_verdict\": \"example\"}]");
         client.management().users().listSessions(EXAMPLE_ID);
+    }
+
+    /** Exercises users.list_lock_reports. */
+    @Test
+    void usersListLockReports() throws Exception {
+        mount("GET", "/api/v1/account-lock-reports", 200, "{\"items\": [{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
+        client.management().users().listLockReports(null, PageRequest.of(50));
+        client.management().users().listLockReportsAll(null, PageRequest.of(50));
+    }
+
+    /** Exercises users.get_lock_report. */
+    @Test
+    void usersGetLockReport() throws Exception {
+        mount("GET", "/api/v1/account-lock-reports/" + EXAMPLE_ID + "", 200, "{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}");
+        client.management().users().getLockReport(EXAMPLE_ID);
+    }
+
+    /** Exercises users.resolve_lock_report. */
+    @Test
+    void usersResolveLockReport() throws Exception {
+        mount("POST", "/api/v1/account-lock-reports/" + EXAMPLE_ID + "/unlock", 200, "{\"account_status\": \"Active\", \"password_reset_sent\": true, \"report\": {\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}}");
+        client.management().users().resolveLockReport(EXAMPLE_ID, new io.axiam.sdk.management.models.UnlockRequest(io.axiam.sdk.management.models.UnlockOutcome.RESTORE_PREVIOUS, null));
+    }
+
+    /** Exercises users.invite_provider_link. */
+    @Test
+    void usersInviteProviderLink() throws Exception {
+        mount("POST", "/api/v1/users/" + EXAMPLE_ID + "/federation-link-invitations", 201, "{\"expires_at\": \"2026-08-26T00:00:00Z\", \"federation_config_id\": \"11111111-1111-4111-8111-111111111111\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"mail_sent\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}");
+        client.management().users().inviteProviderLink(EXAMPLE_ID, new io.axiam.sdk.management.models.CreateFederationLinkInvitationRequest(EXAMPLE_ID));
     }
 
     /** Exercises groups.list. */
@@ -842,14 +871,14 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     /** Exercises federation.oidc_authorize. */
     @Test
     void federationOidcAuthorize() throws Exception {
-        mount("POST", "/api/v1/federation/oidc/authorize", 200, "{\"url\": \"example\"}");
-        client.management().federation().oidcAuthorize(new io.axiam.sdk.management.models.OidcAuthorizeRequest(EXAMPLE_ID, "example", "example", "example"));
+        mount("POST", "/api/v1/federation/oidc/authorize", 200, "{\"state\": \"example\", \"url\": \"example\"}");
+        client.management().federation().oidcAuthorize(new io.axiam.sdk.management.models.OidcAuthorizeRequest(EXAMPLE_ID, io.axiam.sdk.Sensitive.of("example"), "example", "example", null));
     }
 
     /** Exercises federation.oidc_callback. */
     @Test
     void federationOidcCallback() throws Exception {
-        mount("POST", "/api/v1/federation/oidc/callback", 200, "{\"federation_link_id\": \"11111111-1111-4111-8111-111111111111\", \"newly_provisioned\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}");
+        mount("POST", "/api/v1/federation/oidc/callback", 200, "{\"external_account\": \"example\", \"federation_link_id\": \"11111111-1111-4111-8111-111111111111\", \"newly_provisioned\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}");
         client.management().federation().oidcCallback(new io.axiam.sdk.management.models.OidcCallbackRequest("example", EXAMPLE_ID, "example", "example", "example"));
     }
 
@@ -1655,11 +1684,15 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
                 "users.delete",
                 "users.delete_mfa_method",
                 "users.get",
+                "users.get_lock_report",
+                "users.invite_provider_link",
                 "users.list",
+                "users.list_lock_reports",
                 "users.list_mfa_methods",
                 "users.list_roles",
                 "users.list_sessions",
                 "users.reset_mfa",
+                "users.resolve_lock_report",
                 "users.unlock",
                 "users.update",
                 "webauthn_policy.compliance_report",
@@ -1670,7 +1703,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
                 "webhooks.get",
                 "webhooks.list",
                 "webhooks.update");
-        assertEquals(202, exercised.size(),
+        assertEquals(206, exercised.size(),
                 "the generated surface must reach every operation the registry declares");
         assertEquals(expectedSurface(), exercised,
                 "the generated surface and the registry must name the same operations");

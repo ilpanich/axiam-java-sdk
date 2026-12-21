@@ -10,11 +10,14 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 /**
  * The OidcAuthorizeResponse schema from the server's OpenAPI document.
  *
+ * @param state The {@code state} the server generated and put in {@code url} (U-bundle review L4).
+ *     The provider returns it; pass it to {@code oidc/callback}.
  * @param url The full authorization URL to redirect the user to.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record OidcAuthorizeResponse(
+        @JsonProperty("state") String state,
         @JsonProperty("url") String url
 ) {
 }

@@ -23,6 +23,21 @@ final class ManagementSupport {
     }
 
     /**
+     * The §5.2 rule 4 step-up body for {@code users.delete_mfa_method} and
+     * {@code users.reset_mfa}: {@code {"current_password": ...}} when a password is given and
+     * <em>no body at all</em> otherwise (§27.16 (d)).
+     *
+     * @param currentPassword the caller's current password, or {@code null}
+     * @return the body, or {@code null} to send none
+     */
+    static @Nullable Object stepUpBody(io.axiam.sdk.@Nullable Sensitive currentPassword) {
+        if (currentPassword == null) {
+            return null;
+        }
+        return java.util.Map.of("current_password", currentPassword);
+    }
+
+    /**
      * Resolves {@code {org_id}}: the handle's override, else the client's.
      *
      * <p>A client that was built with an organization <em>slug</em> and has not
