@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-22
+
 ### Changed
 
 - Monthly dependency refresh (2026-12): RabbitMQ `amqp-client` 5.39.0 (was 5.38.0). JDK support window unchanged.
+
+- Monthly dependency and toolchain update (2026-12)
 
 ## [1.7.0] - 2026-12-21
 
