@@ -36,6 +36,8 @@ public final class RegistrationExchange extends OpaqueExchange {
      *                      library refuses the response
      */
     public String finish(char[] password, String registrationResponse, KsfParams ksf) {
+        // Refused before anything is allocated or spent.
+        Opaque.requireNoNul(password);
         // The key-stretching handle is built BEFORE the state is spent, and the
         // order is load-bearing. build() refuses an unrecognised function or an
         // out-of-band cost, and if the state had already been taken out of its

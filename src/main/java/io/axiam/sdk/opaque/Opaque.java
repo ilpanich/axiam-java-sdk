@@ -122,6 +122,19 @@ public final class Opaque {
     }
 
     /**
+     * Refuses a password the C ABI would cut short: it takes NUL-terminated strings, so
+     * everything after an embedded NUL would be dropped. The message never echoes it.
+     */
+    static void requireNoNul(char[] password) {
+        for (char c : password) {
+            if (c == '\0') {
+                throw new NetworkError("OPAQUE: the password contains a NUL character, which "
+                        + "libaxiam_opaque_ffi cannot carry");
+            }
+        }
+    }
+
+    /**
      * Encodes a password as NUL-terminated UTF-8, without an intermediate
      * {@code String}.
      *
@@ -135,6 +148,7 @@ public final class Opaque {
      * caller clears the returned array.
      */
     static byte[] nulTerminatedUtf8(char[] password) {
+        requireNoNul(password);
         CharBuffer chars = CharBuffer.wrap(password);
         ByteBuffer encoded = StandardCharsets.UTF_8.encode(chars);
         byte[] out = new byte[encoded.remaining() + 1];

@@ -50,6 +50,8 @@ public final class LoginExchange extends OpaqueExchange {
      *                      key-stretching function is one this SDK cannot ask for
      */
     public String finish(char[] password, String ke2, KsfParams ksf) {
+        // Refused before anything is allocated or spent.
+        Opaque.requireNoNul(password);
         // The key-stretching handle is built BEFORE the state is spent, and the
         // order is load-bearing. build() refuses an unrecognised function or an
         // out-of-band cost, and if the state had already been taken out of its

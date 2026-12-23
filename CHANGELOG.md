@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   application's own session, now needs Spring Security's CSRF token on state-changing methods, and
   `/logout` answers `POST` only. Applications that define their own `SecurityFilterChain` are
   unaffected.
+- OPAQUE: a password containing a NUL character is refused with a `NetworkError` before the native
+  call, instead of being cut at the NUL by the C ABI (H-054).
 
 ## [1.7.1] - 2026-12-22
 
