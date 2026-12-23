@@ -16,7 +16,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -122,6 +121,8 @@ public class AxiamAutoConfiguration {
      * Builds a default {@link SecurityFilterChain} requiring authentication for every
      * request via {@code filter}, unless the consuming application already defines its own.
      *
+     * <p>Spring Security's CSRF protection stays on for every request that presents no AXIAM
+     * credential (no {@code Authorization: Bearer} header and no {@code axiam_access} cookie).
      * @param http   the {@code HttpSecurity} builder to configure
      * @param filter the {@link AxiamAuthenticationFilter} bean to register
      * @return the default {@link SecurityFilterChain}
@@ -132,15 +133,13 @@ public class AxiamAutoConfiguration {
     public SecurityFilterChain axiamSecurityFilterChain(HttpSecurity http, AxiamAuthenticationFilter filter)
             throws Exception {
         http
-                // Spring's own CSRF token protects Spring's session-cookie auth,
-                // which this app does not use. AxiamAuthenticationFilter enforces
-                // its OWN cookie double-submit check (X-CSRF-Token vs axiam_csrf,
-                // CONTRACT.md §3) for any request authenticated via the
-                // axiam_access cookie — see the filter's class Javadoc. Enabling
-                // Spring's CSRF filter here would 403 legitimate Bearer-token
-                // requests (which never carry a Spring CSRF token) without adding
-                // any protection the filter doesn't already provide.
-                .csrf(AbstractHttpConfigurer::disable)
+                // CONTRACT.md §3a: a request carrying an AXIAM credential is this
+                // filter's to protect — a Bearer header cannot be set cross-site,
+                // and an axiam_access cookie is held to the X-CSRF-Token /
+                // axiam_csrf double-submit check — so Spring's CSRF token is not
+                // asked of it. Every other request (the application's own session,
+                // for one) keeps Spring Security's CSRF protection.
+                .csrf(csrf -> csrf.ignoringRequestMatchers(AxiamAuthenticationFilter::presentsCredential))
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
                 .addFilterBefore(filter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

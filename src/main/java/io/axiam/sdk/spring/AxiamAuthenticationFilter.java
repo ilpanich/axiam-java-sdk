@@ -85,9 +85,9 @@ import java.util.Set;
  * same-site deployment where {@code axiam_access} reaches this app, the
  * non-{@code httpOnly} {@code axiam_csrf} cookie does too. This mirrors,
  * locally, the same double-submit check the AXIAM server performs on its
- * own endpoints (&sect;3) — {@code AxiamAutoConfiguration} disables Spring
- * Security's own CSRF filter specifically because this filter now covers
- * that ground for cookie-sourced requests.
+ * own endpoints (&sect;3) — {@code AxiamAutoConfiguration} therefore exempts
+ * requests carrying a Bearer header or an {@code axiam_access} cookie, and only
+ * those, from Spring Security's own CSRF filter.
  *
  * <p><strong>MCP resource-server challenge (CONTRACT.md &sect;28, opt-in):</strong>
  * pass {@code resourceMetadataUrl} to {@link #AxiamAuthenticationFilter(JwksVerifier, String, String)}
@@ -320,6 +320,15 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             }
         }
         return null;
+    }
+
+    /**
+     * Whether {@code request} carries a credential this filter reads, and therefore one whose
+     * cross-site protection this filter provides itself (&sect;3a). The same extraction as
+     * {@link #doFilterInternal}, so the two cannot disagree.
+     */
+    static boolean presentsCredential(HttpServletRequest request) {
+        return extractToken(request) != null;
     }
 
     /** A verified-candidate token plus whether it was sourced from the {@code axiam_access} cookie. */

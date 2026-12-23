@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The zero-config Spring `SecurityFilterChain` no longer disables CSRF protection for the whole
+  application (H-079). Requests carrying `Authorization: Bearer` or the `axiam_access` cookie are
+  exempt as before (§3a covers them); any other request, such as one authenticated by the
+  application's own session, now needs Spring Security's CSRF token on state-changing methods, and
+  `/logout` answers `POST` only. Applications that define their own `SecurityFilterChain` are
+  unaffected.
+
 ## [1.7.1] - 2026-12-22
 
 ### Changed
