@@ -240,6 +240,36 @@ class GrpcAuthzClientExtraTest {
         assertInstanceOf(NetworkError.class, mapped);
     }
 
+    /** CONTRACT.md &sect;9 rule 8: a request belongs to the session it was sent under. */
+    @Test
+    void aLateUnauthenticatedIsNotReplayedUnderTheNextSession() throws Exception {
+        okhttp3.mockwebserver.MockWebServer restServer = startRestRefreshServer();
+        RefreshGuard guard = new RefreshGuard();
+        SessionState session = newSessionSeededByLoginResponse(restServer);
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        AuthorizationServiceGrpc.AuthorizationServiceImplBase service =
+                new AuthorizationServiceGrpc.AuthorizationServiceImplBase() {
+                    @Override
+                    public void checkAccess(axiam.v1.Authorization.CheckAccessRequest request,
+                            io.grpc.stub.StreamObserver<axiam.v1.Authorization.CheckAccessResponse> observer) {
+                        calls.incrementAndGet();
+                        session.beginNewSession(); // somebody logs in while the call is on the wire
+                        observer.onError(io.grpc.Status.UNAUTHENTICATED.asRuntimeException());
+                    }
+                };
+        GrpcAuthzClient client = buildClient(service, guard, session);
+
+        org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.AuthError.class,
+                () -> client.checkAccess(null, "users:get", RESOURCE_ID, null));
+        java.util.concurrent.CompletionException async = org.junit.jupiter.api.Assertions.assertThrows(
+                java.util.concurrent.CompletionException.class,
+                () -> client.checkAccessAsync(null, "users:get", RESOURCE_ID, null).join());
+        org.junit.jupiter.api.Assertions.assertInstanceOf(io.axiam.sdk.errors.AuthError.class, async.getCause());
+        org.junit.jupiter.api.Assertions.assertEquals(2, calls.get(), "a late 401 must not be replayed");
+        org.junit.jupiter.api.Assertions.assertEquals(1, restServer.getRequestCount(), "no refresh either");
+        restServer.close();
+    }
+
     // ------------------------------------------------------------------
     // Fixtures (mirrors GrpcAuthzClientTest's, package-visible there)
     // ------------------------------------------------------------------

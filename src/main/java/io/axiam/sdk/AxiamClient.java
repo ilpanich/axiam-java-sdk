@@ -764,6 +764,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         this.oidcRefreshExecutor = newOidcRefreshExecutor();
         this.session = new SessionState(cookieManager, this.baseUrl, this.tenantId, b.orgSlug, b.orgId);
         this.refreshGuard = new RefreshGuard(this.session::sessionGeneration);
+        if (b.clientCertPem != null && b.clientKeyPem != null) {
+            this.session.useClientCertificate();
+        }
 
         X509TrustManager trustManager = buildTrustManager(b.customCaPem);
         KeyManager[] keyManagers = (b.clientCertPem != null && b.clientKeyPem != null)
@@ -944,7 +947,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // Every handle owns its own lazily-built OIDC jwks_uri verifiers; each holds an HTTP client with a thread.
         oidcJwksVerifiers.values().forEach(JwksVerifier::close);
         if (isPrimaryHandle) {
-            session.beginNewSession(); // §9 rule 8: a refresh still in flight restores nothing
+            session.signOut(); // §9 rules 8 and 9: nothing is kept, and nothing in flight restores it
         } else {
             // A rebound handle (actingTenant(UUID)/clearActingTenant()) does not own
             // httpClient — every other handle over this same session is still using
@@ -1754,7 +1757,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // credential this session already holds, it never establishes a
         // different one, so an adopted device token must survive this call.
         resetDecisionMemoAndScope();
-        String observedAccess = session.cachedAccessToken();
+        String observedAccess = session.refreshableAccessToken();
         if (observedAccess == null) {
             throw new AuthError("no access token to refresh — call login() first");
         }
@@ -1780,6 +1783,14 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     public void logout() {
         ensureOpen();
         onCredentialChange();
+        try {
+            sendLogout();
+        } finally {
+            session.signOut(); // §9 rule 9: whatever the server answered
+        }
+    }
+
+    private void sendLogout() {
         String access = session.cachedAccessToken();
         if (access == null) {
             throw new AuthError("no active session to log out");
@@ -1797,7 +1808,6 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 throw ErrorMapper.fromHttpStatus(response.code(), "logout failed", response);
             }
             consumeBody(response);
-            session.clear();
         }
     }
 

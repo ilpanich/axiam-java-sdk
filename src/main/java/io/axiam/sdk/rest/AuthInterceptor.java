@@ -1,6 +1,8 @@
 package io.axiam.sdk.rest;
 
+import io.axiam.sdk.errors.AuthError;
 import io.axiam.sdk.internal.ActingTenantTag;
+import io.axiam.sdk.internal.SessionTag;
 import io.axiam.sdk.internal.RefreshGuard;
 import io.axiam.sdk.internal.SessionState;
 
@@ -75,6 +77,13 @@ public final class AuthInterceptor implements Interceptor {
     public Response intercept(Chain chain) throws IOException {
         Request original = chain.request();
         String encodedPath = original.url().encodedPath();
+        // §9 rule 8: the session this request belongs to, read before anything is sent.
+        long sentUnder = session.sessionGeneration();
+        // §9 rule 9: after logout or close an authenticated call fails here, with no wire call.
+        if (session.isBaseHost(original.url().host()) && original.header("Authorization") == null
+                && needsSession(encodedPath) && session.isSignedOut()) {
+            throw new AuthError("no active session: logged out or closed — call login() again");
+        }
         // §12.3 rule 3: an /oauth2/* call must never trigger a proactive
         // refresh either — grouped with the refresh-path exclusion above it,
         // for the same "never recursively/incidentally refresh" reason.
@@ -149,7 +158,8 @@ public final class AuthInterceptor implements Interceptor {
                     .access();
         }
 
-        Request.Builder builder = original.newBuilder();
+        Request.Builder builder = original.newBuilder()
+                .tag(SessionTag.class, new SessionTag(sentUnder));
         if (tenantHeaderEligible) {
             builder.header("X-Tenant-Id", session.tenantId());
         }
@@ -200,6 +210,22 @@ public final class AuthInterceptor implements Interceptor {
             session.setCsrfToken(newCsrf);
         }
         return response;
+    }
+
+    /** Whether {@code path} is an operation that acts for the signed-in caller. */
+    private static boolean needsSession(String path) {
+        int at = path.indexOf("/api/v1/");
+        if (at < 0) {
+            return false;
+        }
+        String operation = path.substring(at + "/api/v1/".length());
+        if (!operation.startsWith("auth/")) {
+            return true;
+        }
+        return operation.equals("auth/logout") || operation.equals("auth/me")
+                || operation.equals("auth/mfa/enroll") || operation.equals("auth/mfa/confirm")
+                || operation.startsWith("auth/webauthn/register/")
+                || operation.startsWith("auth/webauthn/credentials");
     }
 
     /**

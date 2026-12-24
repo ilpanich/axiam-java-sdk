@@ -86,6 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A request belongs to the session it was sent under: a `401` (gRPC `UNAUTHENTICATED`) handled after a login, logout or close is neither refreshed nor replayed (contract 9 rule 8).
+- `logout()` and `close()` clear every cookie at every path, the CSRF token and any adopted token, whatever the server answers; afterwards an authenticated call fails with `AuthError` before it is sent (contract 9 rule 9).
+- Automatic refresh still works once the access cookie has expired out of the cookie jar.
 - A settled refresh result is handed only to a caller that still holds the token it replaced; anyone else refreshes anew (contract 9 rule 6(d)).
 - A replay entry outlasts the window it guards: an AMQP or reactor nonce is still known at the last instant its message is accepted, and a DPoP `jti` is kept 5 s beyond its `iat` window.
 - Spring: the `@AxiamRequire*` annotations accept only the identity `AxiamAuthenticationFilter` verified. Before, any authenticated `Authentication` passed, and `@AxiamRequireAccess` sent its name as `subject_id`. **Upgrade:** put the filter in front of every annotated route.

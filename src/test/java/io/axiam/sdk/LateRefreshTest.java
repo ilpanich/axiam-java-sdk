@@ -133,7 +133,7 @@ class LateRefreshTest {
         withHeldRefresh((client, server, http, late) -> {
             client.close();
             assertDiscarded(server, late);
-            assertEquals(server.first, client.session().cachedAccessToken());
+            assertNull(client.session().cachedAccessToken());
         });
     }
 }

@@ -86,7 +86,13 @@ public final class AuthAuthenticator implements Authenticator {
             return null;
         }
 
-        String staleAccess = session.cachedAccessToken();
+        // §9 rule 8: a login, logout or close since the first send means this request belongs to a
+        // session that is gone: no refresh and no replay, the 401 reaches its caller.
+        if (sessionReplaced(response)) {
+            return null;
+        }
+
+        String staleAccess = session.refreshableAccessToken();
         if (staleAccess == null) {
             return null; // never authenticated — nothing to refresh
         }
@@ -106,6 +112,11 @@ public final class AuthAuthenticator implements Authenticator {
             return null;
         }
 
+        // Compared again after any wait for the refresh, immediately before the replay.
+        if (sessionReplaced(response)) {
+            return null;
+        }
+
         okhttp3.Request.Builder replay = response.request().newBuilder()
                 .header("Authorization", "Bearer " + refreshed.access());
         // This replay is built below the application interceptors, so AuthInterceptor does not run
@@ -116,6 +127,12 @@ public final class AuthAuthenticator implements Authenticator {
             replay.header("X-CSRF-Token", csrf);
         }
         return replay.build();
+    }
+
+    private boolean sessionReplaced(Response response) {
+        io.axiam.sdk.internal.SessionTag sentUnder =
+                response.request().tag(io.axiam.sdk.internal.SessionTag.class);
+        return sentUnder != null && sentUnder.generation() != session.sessionGeneration();
     }
 
     private static int responseCount(Response response) {

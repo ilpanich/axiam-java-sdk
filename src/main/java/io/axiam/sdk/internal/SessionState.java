@@ -90,6 +90,14 @@ public final class SessionState {
     // CONTRACT.md §9 rule 8: guards generation, and the storing of a refresh response's cookies.
     private final Object commitLock = new Object();
     private long generation;
+    // §9 rule 9: the last access token seen in the jar, for a refresh after the cookie expired.
+    private volatile @Nullable Seen lastAccess;
+    // Set by logout and close, until a credential arrives.
+    private volatile boolean signedOut;
+    private volatile boolean clientCertificate;
+
+    private record Seen(long generation, String token) {
+    }
     // CONTRACT.md §6.1 rules 6-10 (contract 1.51): the mTLS device login's
     // token. Unlike every other credential this session holds, it never
     // arrives as a Set-Cookie — adopting it means AuthInterceptor sends it as
@@ -345,7 +353,62 @@ public final class SessionState {
      */
     public @Nullable String cachedAccessToken() {
         String adopted = adoptedAccessToken.get();
-        return adopted != null ? adopted : cookieValue(ACCESS_COOKIE);
+        if (adopted != null) {
+            signedOut = false;
+            return adopted;
+        }
+        long seenUnder = sessionGeneration();
+        String cookie = cookieValue(ACCESS_COOKIE);
+        if (cookie != null) {
+            signedOut = false;
+            lastAccess = new Seen(seenUnder, cookie);
+        }
+        return cookie;
+    }
+
+    /**
+     * The access token a refresh starts from: the current one, or, when its cookie has expired out
+     * of the jar (its {@code Max-Age} is the token's lifetime), the last one seen in this session.
+     *
+     * @return {@code null} when this session never held one, or was replaced, logged out or closed
+     */
+    public @Nullable String refreshableAccessToken() {
+        String current = cachedAccessToken();
+        if (current != null) {
+            return current;
+        }
+        Seen seen = lastAccess;
+        return seen == null || seen.generation() != sessionGeneration() ? null : seen.token();
+    }
+
+    /**
+     * Forgets every credential of this session (CONTRACT.md &sect;9 rule 9): the cookies at every
+     * path, the CSRF token and an adopted device token. Called by logout, whatever the server
+     * answered, and by close.
+     */
+    public void signOut() {
+        clear();
+        // A client that never held a session has nothing to be signed out of.
+        if (lastAccess != null || !cookieManager.getCookieStore().getCookies().isEmpty()) {
+            signedOut = true;
+        }
+        cookieManager.getCookieStore().removeAll();
+        lastAccess = null;
+    }
+
+    /**
+     * Whether a logout or close left this session with no credential of its own. A client
+     * certificate is one.
+     *
+     * @return {@code true} when an authenticated call has nothing to authenticate with
+     */
+    public boolean isSignedOut() {
+        return !clientCertificate && cachedAccessToken() == null && signedOut;
+    }
+
+    /** Records that this client authenticates its connections with a client certificate. */
+    public void useClientCertificate() {
+        clientCertificate = true;
     }
 
     /**
@@ -526,7 +589,7 @@ public final class SessionState {
      */
     public TokenPair doHttpRefresh(@Nullable UUID actingTenant) {
         RefreshAttempt attempt = new RefreshAttempt(sessionGeneration());
-        String observedAccess = cachedAccessToken();
+        String observedAccess = refreshableAccessToken();
         if (observedAccess == null) {
             throw new AuthError("no access token to refresh — call login() first");
         }
@@ -792,7 +855,7 @@ public final class SessionState {
 
     /** Reads the org or tenant UUID out of the live access token's claims. */
     private @Nullable UUID claim(boolean org) {
-        String token = cachedAccessToken();
+        String token = refreshableAccessToken();
         if (token == null) {
             return null;
         }

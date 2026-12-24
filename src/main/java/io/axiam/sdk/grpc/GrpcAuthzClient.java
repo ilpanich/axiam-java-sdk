@@ -768,6 +768,7 @@ public final class GrpcAuthzClient implements AutoCloseable {
     // ------------------------------------------------------------------
 
     private <T> T callWithRefreshRetry(Supplier<T> call) {
+        long sentUnder = session.sessionGeneration(); // §9 rule 8
         try {
             return call.get();
         } catch (StatusRuntimeException e) {
@@ -777,7 +778,9 @@ public final class GrpcAuthzClient implements AutoCloseable {
             // credential. There is no refresh token for it (§6.1 rule 6), so
             // entering the guard would only spend a wire call on nothing.
             if (isUnauthenticated(e) && !session.hasAdoptedAccessToken()) {
+                requireSameSession(sentUnder);
                 doRefresh();
+                requireSameSession(sentUnder);
                 try {
                     return call.get();
                 } catch (StatusRuntimeException retryException) {
@@ -789,6 +792,7 @@ public final class GrpcAuthzClient implements AutoCloseable {
     }
 
     private <T> CompletableFuture<T> callAsyncWithRefreshRetry(Supplier<ListenableFuture<T>> call) {
+        long sentUnder = session.sessionGeneration(); // §9 rule 8
         return toCompletableFuture(call.get())
                 .handle((result, error) -> {
                     if (error == null) {
@@ -797,8 +801,14 @@ public final class GrpcAuthzClient implements AutoCloseable {
                     Throwable cause = unwrap(error);
                     // N4.5 (C-12): same rule as the blocking path above.
                     if (isUnauthenticated(cause) && !session.hasAdoptedAccessToken()) {
-                        return CompletableFuture.runAsync(this::doRefresh)
-                                .thenCompose(unused -> toCompletableFuture(call.get()))
+                        return CompletableFuture.runAsync(() -> {
+                                    requireSameSession(sentUnder);
+                                    doRefresh();
+                                })
+                                .thenCompose(unused -> {
+                                    requireSameSession(sentUnder);
+                                    return toCompletableFuture(call.get());
+                                })
                                 .handle((retryResult, retryError) -> {
                                     if (retryError != null) {
                                         throw mapToRuntime(unwrap(retryError));
@@ -811,6 +821,13 @@ public final class GrpcAuthzClient implements AutoCloseable {
                     return failed;
                 })
                 .thenCompose(Function.identity());
+    }
+
+    private void requireSameSession(long sentUnder) {
+        if (session.sessionGeneration() != sentUnder) {
+            throw new AuthError("the session changed while the call was in flight (login, logout or close); "
+                    + "it is not repeated under the new one");
+        }
     }
 
     /** Drives the SAME {@link RefreshGuard} instance REST uses (D-07/D-11) — never a second
@@ -844,7 +861,7 @@ public final class GrpcAuthzClient implements AutoCloseable {
             return session.cachedAccessToken();
         }
         String cached = refreshGuard.cachedAccessToken();
-        return cached != null ? cached : session.cachedAccessToken();
+        return cached != null ? cached : session.refreshableAccessToken();
     }
 
     // ------------------------------------------------------------------
