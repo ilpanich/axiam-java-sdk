@@ -11,6 +11,8 @@ import io.axiam.sdk.spring.AxiamAuthenticationFilter;
 import io.axiam.sdk.spring.AxiamAuthorizationInterceptor;
 import io.axiam.sdk.spring.UmaChallenger;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
@@ -20,9 +22,15 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * UMA 2.0 (CONTRACT.md &sect;20) &mdash; the <strong>resource-server</strong>
@@ -48,19 +56,35 @@ import java.util.UUID;
  *       {@code WWW-Authenticate: UMA} with a fresh ticket.</li>
  * </ol>
  *
+ * <p><strong>Two identities.</strong> The protection API is called with the PAT, the token of an
+ * OAuth2 client. The decisions are asked by a <em>service account</em> whose role grants
+ * {@code authz:check_as}: an OAuth2 client's own token is not admitted on the authorization check.
+ * This SDK does not adopt a client-credentials token, so the service account signs in with its
+ * certificate ({@code authenticateDevice()}), over the server's mTLS endpoint. A failed sign-in
+ * stops the start-up, and a token that cannot be renewed runs out, after which requests are refused.
+ *
  * <p>Its counterpart is {@code examples/uma-client/UmaClientExample.java},
  * which consumes that header.
  *
- * <p>Run: {@code AXIAM_BASE_URL=... AXIAM_OIDC_CLIENT_ID=... AXIAM_OIDC_CLIENT_SECRET=... AXIAM_TENANT_ID=... mvn spring-boot:run}
+ * <p>Run: {@code AXIAM_BASE_URL=... AXIAM_OIDC_CLIENT_ID=... AXIAM_OIDC_CLIENT_SECRET=... AXIAM_TENANT_ID=...
+ * AXIAM_SERVICE_ACCOUNT_CERT_PATH=... AXIAM_SERVICE_ACCOUNT_KEY_PATH=... mvn spring-boot:run}
  * &mdash; {@code GET /invoices/{invoiceId}} is the guarded route.
  */
 @SpringBootApplication
-public class UmaResourceServerExample implements WebMvcConfigurer {
+public class UmaResourceServerExample {
+
+    private static final Logger LOG = LoggerFactory.getLogger(UmaResourceServerExample.class);
 
     private final AxiamClient client;
+    private final AxiamClient decisions;
+    private final ScheduledExecutorService renewal = Executors.newSingleThreadScheduledExecutor(task -> {
+        Thread thread = new Thread(task, "axiam-sign-in");
+        thread.setDaemon(true);
+        return thread;
+    });
     private final UmaChallenger challenger;
 
-    /** Builds the client, mints the PAT, registers the resource. */
+    /** Signs in, mints the PAT, registers the resource. Any failure here stops the start-up. */
     public UmaResourceServerExample() {
         this.client = AxiamClient.builder(
                         getenv("AXIAM_BASE_URL", "https://localhost:8443"),
@@ -69,6 +93,14 @@ public class UmaResourceServerExample implements WebMvcConfigurer {
                 .oidcClientId(getenv("AXIAM_OIDC_CLIENT_ID", "invoices-resource-server"))
                 .oidcClientSecret(getenv("AXIAM_OIDC_CLIENT_SECRET", "resource-server-secret"))
                 .build();
+
+        // ---- 0. The service account that asks for decisions ----
+        this.decisions = AxiamClient.builder(
+                        getenv("AXIAM_BASE_URL", "https://localhost:8443"),
+                        getenv("AXIAM_TENANT_ID", "00000000-0000-0000-0000-000000000000"))
+                .clientCertificate(pem("AXIAM_SERVICE_ACCOUNT_CERT_PATH"), pem("AXIAM_SERVICE_ACCOUNT_KEY_PATH"))
+                .build();
+        renewIn(decisions.authenticateDevice().expiresIn() * 4 / 5);
 
         // ---- 1. The PAT ----
         //
@@ -104,16 +136,35 @@ public class UmaResourceServerExample implements WebMvcConfigurer {
         this.challenger = new UmaChallenger("invoices", configuration.issuer(), pat, client);
     }
 
+    /** A device token has no refresh token: sign in again before it expires. */
+    private void renewIn(long seconds) {
+        renewal.schedule(() -> {
+            long next = 30; // retry soon; the held token stays until it expires
+            try {
+                next = decisions.authenticateDevice().expiresIn() * 4 / 5;
+            } catch (RuntimeException e) {
+                LOG.warn("service account sign-in failed: {}", e.getClass().getSimpleName());
+            }
+            renewIn(next);
+        }, Math.max(seconds, 1), TimeUnit.SECONDS);
+    }
+
     /**
-     * Registers the interceptor.
+     * Registers the interceptor, <em>instead of</em> the auto-configured one: the bean name is
+     * what makes {@code AxiamAutoConfiguration} back off, so each request is checked once.
      *
      * <p>The load-bearing argument is the second one. Without it this is the
      * ordinary &sect;11 interceptor and a denial is a bare 403; with it, the
      * denial carries a ticket and the caller can act on it.
      */
-    @Override
-    public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(new AxiamAuthorizationInterceptor(client, challenger));
+    @Bean
+    WebMvcConfigurer axiamAuthorizationWebMvcConfigurer() {
+        return new WebMvcConfigurer() {
+            @Override
+            public void addInterceptors(InterceptorRegistry registry) {
+                registry.addInterceptor(new AxiamAuthorizationInterceptor(decisions, challenger));
+            }
+        };
     }
 
     /**
@@ -162,6 +213,18 @@ public class UmaResourceServerExample implements WebMvcConfigurer {
         SpringApplication app = new SpringApplication(UmaResourceServerExample.class);
         app.setDefaultProperties(Map.of("server.port", "8081")); // where the client example looks
         app.run(args);
+    }
+
+    private static byte[] pem(String variable) {
+        String path = System.getenv(variable);
+        if (path == null || path.isBlank()) {
+            throw new IllegalStateException("set " + variable + " to the service account's PEM file");
+        }
+        try {
+            return Files.readAllBytes(Path.of(path));
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot read " + variable + ": " + path, e);
+        }
     }
 
     private static String getenv(String key, String fallback) {

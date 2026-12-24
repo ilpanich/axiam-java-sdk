@@ -12,7 +12,9 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
 import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -53,15 +55,19 @@ class SpringBootExampleIT {
     static void axiamProperties(DynamicPropertyRegistry registry) throws Exception {
         keyPair = new OctetKeyPairGenerator(Curve.Ed25519).keyID("key-1").generate();
         jwksServer = new MockWebServer();
-        // Enqueue generously — RemoteJWKSet may re-fetch across the
-        // multiple HTTP requests this test class issues.
-        for (int i = 0; i < 8; i++) {
-            jwksServer.enqueue(jwksResponse(keyPair.toPublicJWK()));
-        }
+        jwksServer.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) {
+                String path = request.getPath() == null ? "" : request.getPath();
+                return path.startsWith("/api/v1/auth/device")
+                        ? ServiceAccountStub.signedIn() : jwksResponse(keyPair.toPublicJWK());
+            }
+        });
         jwksServer.start();
 
         registry.add("axiam.base-url", () -> jwksServer.url("/").toString());
         registry.add("axiam.tenant-id", () -> CONFIGURED_TENANT);
+        ServiceAccountStub.register(registry);
     }
 
     @AfterAll

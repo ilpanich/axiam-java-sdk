@@ -1009,6 +1009,13 @@ registry.addInterceptor(new AxiamAuthorizationInterceptor(client, challenger));
 //   WWW-Authenticate: UMA realm="invoices", as_uri="…", ticket="…"
 ```
 
+In a Spring Boot application the auto-configuration already registers an
+interceptor without a challenger. Declare yours as a `WebMvcConfigurer` bean named
+`axiamAuthorizationWebMvcConfigurer` so that it replaces that one; registering it
+beside it checks every request twice, and in one order the 403 carries no ticket.
+The client given to the interceptor must be signed in as a principal allowed
+`authz:check_as` (a service account; an OAuth2 client's token is not admitted).
+
 Opt-in, deliberately: minting on every denial by default would put a Protection
 API call — and a live credential — behind every unauthorized request. And a
 minting failure still denies plainly, never a 500 and never an allow.

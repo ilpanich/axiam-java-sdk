@@ -1,5 +1,9 @@
 package io.axiam.example.springboot;
 
+import io.axiam.sdk.errors.AuthError;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import java.nio.file.Path;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -68,7 +72,14 @@ class DocumentAuthorizationIT {
                 if (path.startsWith("/oauth2/jwks")) {
                     return jwksResponse(keyPair.toPublicJWK());
                 }
+                if (path.startsWith("/api/v1/auth/device")) {
+                    return ServiceAccountStub.signedIn();
+                }
                 if (path.startsWith("/api/v1/authz/check")) {
+                    // Only the signed-in service account is answered.
+                    if (!("Bearer " + ServiceAccountStub.TOKEN).equals(request.getHeader("Authorization"))) {
+                        return new MockResponse().setResponseCode(401);
+                    }
                     String body = request.getBody().readUtf8();
                     boolean allowed = body.contains("\"resource_id\":\"" + ALLOWED_DOC + "\"");
                     return new MockResponse().setResponseCode(200)
@@ -82,6 +93,7 @@ class DocumentAuthorizationIT {
 
         registry.add("axiam.base-url", () -> axiamServer.url("/").toString());
         registry.add("axiam.tenant-id", () -> CONFIGURED_TENANT);
+        ServiceAccountStub.register(registry);
     }
 
     @AfterAll
@@ -129,6 +141,27 @@ class DocumentAuthorizationIT {
                 .header("Authorization", "Bearer " + token)
                 .exchange()
                 .expectStatus().isBadRequest();
+    }
+
+    @Test
+    void aRefusedSignInStopsTheStartUp() throws Exception {
+        Path[] pem = ServiceAccountStub.certificateAndKey();
+        try (MockWebServer refusing = new MockWebServer()) {
+            refusing.setDispatcher(new Dispatcher() {
+                @Override
+                public MockResponse dispatch(RecordedRequest request) {
+                    return new MockResponse().setResponseCode(401);
+                }
+            });
+            refusing.start();
+            assertThatThrownBy(() -> new SpringApplicationBuilder(SpringBootExampleApplication.class).run(
+                    "--server.port=0",
+                    "--axiam.base-url=" + refusing.url("/"),
+                    "--axiam.tenant-id=" + CONFIGURED_TENANT,
+                    "--axiam.service-account.cert-path=" + pem[0],
+                    "--axiam.service-account.key-path=" + pem[1]))
+                    .hasRootCauseInstanceOf(AuthError.class);
+        }
     }
 
     private static JWTClaimsSet claims(String tenantId) {
