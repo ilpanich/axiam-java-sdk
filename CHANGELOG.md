@@ -104,6 +104,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refresh means it already has. A refresh already in flight is waited for, not repeated. Before, an
   expired access cookie made `logout()` throw and left the server session alive.
 - A refresh of an earlier session that fails gives its callers `AuthError`, as a successful one does.
+- Interrupting the thread that happened to start a refresh no longer aborts it for every caller
+  waiting on it; the refresh runs on a thread of its own.
 - A management call made after the access cookie expired is sent and refreshed instead of failing
   with "no active session".
 - A replay entry outlasts the window it guards: an AMQP or reactor nonce is still known at the last instant its message is accepted, and a DPoP `jti` is kept 5 s beyond its `iat` window.

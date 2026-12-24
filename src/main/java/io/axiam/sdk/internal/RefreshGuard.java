@@ -180,7 +180,7 @@ public final class RefreshGuard {
             inFlight.set(flight);
             lock.unlock(); // perform the actual HTTP call OUTSIDE the lock
             try {
-                TokenPair result = doRefresh.get(); // POST /api/v1/auth/refresh
+                TokenPair result = onItsOwnThread(doRefresh); // POST /api/v1/auth/refresh
                 current = new Cached(generation, observedAccessToken, result); // cached BEFORE the slot is vacated (see above)
                 future.complete(result);
                 return result;
@@ -201,6 +201,35 @@ public final class RefreshGuard {
             }
         } finally {
             lock.unlock();
+        }
+    }
+
+    /**
+     * Runs the shared refresh on a thread no caller can interrupt (CONTRACT.md &sect;9 rule 8):
+     * run on the thread that happened to ask first, cancelling that one caller would abort the
+     * request and fail everyone waiting for it. The caller's interrupt status is kept.
+     */
+    private static TokenPair onItsOwnThread(Supplier<TokenPair> doRefresh) {
+        CompletableFuture<TokenPair> outcome = new CompletableFuture<>();
+        Thread thread = new Thread(() -> {
+            try {
+                outcome.complete(doRefresh.get());
+            } catch (Throwable t) {
+                outcome.completeExceptionally(t);
+            }
+        }, "axiam-refresh");
+        thread.setDaemon(true);
+        thread.start();
+        try {
+            return outcome.join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RuntimeException re) {
+                throw re;
+            }
+            if (e.getCause() instanceof Error err) {
+                throw err;
+            }
+            throw e;
         }
     }
 

@@ -1,5 +1,6 @@
 package io.axiam.sdk;
 
+import io.axiam.sdk.testutil.OidcTestSupport;
 import io.axiam.sdk.errors.AuthError;
 import io.axiam.sdk.management.ManagementManifest;
 import io.axiam.sdk.opaque.OpaqueTestSupport;
@@ -49,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * rule 3: one client, users A then B, and a server the test holds and releases. Each test names its
  * row.
  */
+@org.junit.jupiter.api.Timeout(value = 60, threadMode = org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD)
 class SessionMatrixTest {
 
     private static final String TENANT = "33333333-3333-3333-3333-333333333333";
@@ -786,6 +788,37 @@ class SessionMatrixTest {
         }
     }
 
+    // ---- row 18 --------------------------------------------------------------------------------
+
+    private void meanwhile(AxiamClient client, String change) {
+        CompletableFuture.runAsync(() -> {
+            switch (change) {
+                case "login" -> signInAsB(client, Kind.PASSWORD);
+                case "logout" -> client.logout();
+                default -> client.close();
+            }
+        }).orTimeout(10, TimeUnit.SECONDS).join();
+    }
+
+    /** A clock that closes the client during its {@code nth} wait, and never really waits. */
+    private static io.axiam.sdk.oidc.CibaClock closingOn(int nth, AtomicReference<AxiamClient> client) {
+        java.util.concurrent.atomic.AtomicInteger waits = new java.util.concurrent.atomic.AtomicInteger();
+        return new io.axiam.sdk.oidc.CibaClock() {
+            @Override
+            public java.time.Instant now() {
+                return java.time.Instant.now();
+            }
+
+            @Override
+            public void sleep(Duration duration) {
+                if (waits.incrementAndGet() == nth) {
+                    client.get().close();
+                }
+            }
+        };
+    }
+
+    /** The device grant and CIBA hold no session, but a closed client's loop sends nothing more. */
     // ---- row 8 ---------------------------------------------------------------------------------
 
     @ParameterizedTest
@@ -1038,6 +1071,55 @@ class SessionMatrixTest {
 
     // ---- row 15 (and section 9 rule 8's cancelled caller) ---------------------------------------
 
+    /**
+     * The refresh is held on the wire, or ({@code beforeSend}) just before it goes out, and one of
+     * its callers is cancelled there.
+     */
+    @Test
+    void row15_aCancelledRefreshCallerDoesNotDecideTheOutcomeForTheOthers() throws Exception {
+        for (int variant = 0; variant < 4; variant++) {
+            boolean cancelTheLeader = variant % 2 == 0;
+            boolean beforeSend = variant >= 2;
+            HeldSend held = new HeldSend();
+            try (AxiamClient client = signedInAsA(held, true)) {
+                long sent = server.count(REFRESH);
+                Gate gate = beforeSend ? null : server.hold(REFRESH);
+                if (beforeSend) {
+                    held.path.set(REFRESH);
+                }
+                AtomicReference<Throwable> leaderFailure = new AtomicReference<>();
+                AtomicReference<Throwable> waiterFailure = new AtomicReference<>();
+                Thread leader = caller(client, leaderFailure);
+                if (beforeSend) {
+                    assertTrue(held.created.await(10, TimeUnit.SECONDS));
+                } else {
+                    gate.await();
+                }
+                Thread waiter = caller(client, waiterFailure);
+                Thread other = caller(client, new AtomicReference<>());
+                while (waiter.getState() != Thread.State.WAITING || other.getState() != Thread.State.WAITING) {
+                    Thread.onSpinWait();
+                }
+                Thread cancelled = cancelTheLeader ? leader : waiter;
+                cancelled.interrupt();
+                if (beforeSend) {
+                    held.release.countDown();
+                } else {
+                    gate.release();
+                }
+                leader.join(10_000);
+                waiter.join(10_000);
+                other.join(10_000);
+
+                assertFalse(leader.isAlive() || waiter.isAlive() || other.isAlive(), "a caller hangs");
+                assertNull((cancelTheLeader ? waiterFailure : leaderFailure).get(), "the others failed");
+                assertEquals(sent + 1, server.count(REFRESH), "one wire call");
+                client.refresh(); // a later caller gets a fresh one
+                assertEquals(sent + 2, server.count(REFRESH));
+            }
+        }
+    }
+
     private static Thread caller(AxiamClient client, AtomicReference<Throwable> failure) {
         Thread thread = new Thread(() -> {
             try {
@@ -1048,6 +1130,39 @@ class SessionMatrixTest {
         });
         thread.start();
         return thread;
+    }
+
+    @Test
+    void row15_aCancelledSignInOrLogoutLeavesOneSessionOrNone() throws Exception {
+        for (boolean logout : new boolean[] {false, true}) {
+            try (AxiamClient client = signedInAsA()) {
+                Gate gate = server.hold(logout ? LOGOUT : LOGIN);
+                server.who = "b";
+                Thread thread = new Thread(() -> {
+                    try {
+                        if (logout) {
+                            client.logout();
+                        } else {
+                            client.login("b@example.com", "pw");
+                        }
+                    } catch (RuntimeException cancelled) {
+                        // either outcome is fine; the state is what matters
+                    }
+                });
+                thread.start();
+                gate.await();
+                thread.interrupt();
+                gate.release();
+                thread.join(10_000);
+
+                if (logout) {
+                    assertNoCredential(client);
+                } else {
+                    String held = client.session().cachedAccessToken();
+                    assertSignedInAs(client, Kind.PASSWORD, server.b.equals(held) ? "b" : "a");
+                }
+            }
+        }
     }
 
     // ---- row 16 --------------------------------------------------------------------------------
