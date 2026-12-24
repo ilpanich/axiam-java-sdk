@@ -18,7 +18,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -220,19 +219,25 @@ class AudienceAndPermissionTokenTest {
         return new AxiamAuthenticationFilter(new JwksVerifier(tokens.baseUrl(), policy), GuardTokens.TENANT);
     }
 
+    /** The identity the application saw on the last {@link #send}. */
+    private org.springframework.security.core.Authentication seen;
+
     private int send(LocalVerificationPolicy policy, Map<String, Object> claims) throws Exception {
         SecurityContextHolder.clearContext();
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
         request.addHeader("Authorization", "Bearer " + tokens.sign(claims));
         MockHttpServletResponse response = new MockHttpServletResponse();
-        filter(policy).doFilter(request, response, new MockFilterChain());
+        seen = null;
+        filter(policy).doFilter(request, response,
+                (req, res) -> seen = SecurityContextHolder.getContext().getAuthentication());
         return response.getStatus();
     }
 
     private AxiamAuthentication identity(LocalVerificationPolicy policy, Map<String, Object> claims)
             throws Exception {
         assertEquals(200, send(policy, claims));
-        return (AxiamAuthentication) SecurityContextHolder.getContext().getAuthentication();
+        SecurityContextHolder.getContext().setAuthentication(seen); // for the interceptor tests
+        return (AxiamAuthentication) seen;
     }
 
     /** Runs the interceptor, with a challenger, for the current identity. */

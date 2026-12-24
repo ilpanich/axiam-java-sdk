@@ -68,7 +68,7 @@ class AxiamAuthenticationFilterTest {
             filter.doFilter(request, response, chain);
 
             assertTrue(chain.invoked, "the protected endpoint (downstream filter chain) must be reached");
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            Authentication auth = chain.authentication;
             assertEquals("user-1", auth.getName());
             assertEquals(200, response.getStatus());
         }
@@ -319,7 +319,7 @@ class AxiamAuthenticationFilterTest {
             filter.doFilter(request, response, chain);
 
             assertTrue(chain.invoked, "a matching double-submit CSRF token must let the request through");
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            Authentication auth = chain.authentication;
             assertEquals("user-1", auth.getName());
             assertEquals(200, response.getStatus());
         }
@@ -343,7 +343,7 @@ class AxiamAuthenticationFilterTest {
             filter.doFilter(request, response, chain);
 
             assertTrue(chain.invoked, "Bearer-header auth must never require a CSRF token");
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            Authentication auth = chain.authentication;
             assertEquals("user-1", auth.getName());
             assertEquals(200, response.getStatus());
         }
@@ -366,7 +366,7 @@ class AxiamAuthenticationFilterTest {
             filter.doFilter(request, response, chain);
 
             assertTrue(chain.invoked, "a GET must never require a CSRF token, even when cookie-authenticated");
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            Authentication auth = chain.authentication;
             assertEquals("user-1", auth.getName());
             assertEquals(200, response.getStatus());
         }
@@ -462,10 +462,13 @@ class AxiamAuthenticationFilterTest {
     /** Records whether the downstream chain (the protected endpoint) was reached. */
     private static final class RecordingFilterChain implements FilterChain {
         private boolean invoked = false;
+        /** The identity the application saw: the filter restores the holder after the chain. */
+        private Authentication authentication;
 
         @Override
         public void doFilter(jakarta.servlet.ServletRequest request, jakarta.servlet.ServletResponse response) {
             invoked = true;
+            authentication = SecurityContextHolder.getContext().getAuthentication();
         }
     }
 }

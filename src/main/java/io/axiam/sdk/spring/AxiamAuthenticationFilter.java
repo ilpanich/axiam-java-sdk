@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -33,6 +34,7 @@ import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Spring Security {@code OncePerRequestFilter} that locally verifies the
@@ -68,7 +70,12 @@ import java.util.Set;
  * weaker guard, it is not a guard. On success, an {@code Authentication} is
  * built from the verified subject, with roles from the {@code roles} claim and scopes
  * (under {@code SCOPE_}) from the {@code scope} claim, and set on
- * {@code SecurityContextHolder}.
+ * a {@code SecurityContext} of this request's own.
+ *
+ * <p><strong>That identity belongs to the request, never to the session.</strong> The filter
+ * neither changes the context it finds (which may be the HTTP session's) nor saves one, and
+ * restores what it found after the chain. Async and error dispatches of the same request verify
+ * the token again. Send the token on every request.
  *
  * <p>{@link AuthError} maps to HTTP 401, {@link AuthzError} maps to HTTP
  * 403, both via a standardized JSON error body ({@link #writeJsonError}) —
@@ -169,6 +176,21 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
                 resourceMetadataUrl, jwksVerifier.policy().expectedAudience(), "AxiamAuthenticationFilter");
     }
 
+    /**
+     * {@code false}: an async dispatch is authenticated from the request's token again. Spring
+     * Security would otherwise load the HTTP session's own identity for it.
+     */
+    @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return false;
+    }
+
+    /** {@code false}, for the same reason as {@link #shouldNotFilterAsyncDispatch()}. */
+    @Override
+    protected boolean shouldNotFilterErrorDispatch() {
+        return false;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
@@ -226,9 +248,18 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             JWTClaimsSet claims = jwksVerifier.verifySenderConstrained(
                     token, configuredTenantId, peerCertificateThumbprint(request));
 
-            SecurityContextHolder.getContext()
-                    .setAuthentication(authenticationFor(claims, jwksVerifier.permissions(claims)));
-            chain.doFilter(request, response);
+            // A context of this request's own. The one in the holder may be the very object the
+            // application's HTTP session holds: setting the authentication on it would put the
+            // token's identity into the session, past the token's expiry and into other requests.
+            Supplier<SecurityContext> previous = SecurityContextHolder.getDeferredContext();
+            SecurityContext context = SecurityContextHolder.createEmptyContext();
+            context.setAuthentication(authenticationFor(claims, jwksVerifier.permissions(claims)));
+            SecurityContextHolder.setContext(context);
+            try {
+                chain.doFilter(request, response);
+            } finally {
+                SecurityContextHolder.setDeferredContext(previous);
+            }
         } catch (AuthzError e) {
             // §28.5 rule 5: this 403 is not a §11 no_grant scope denial — no header.
             writeJsonError(response, HttpServletResponse.SC_FORBIDDEN, e.getMessage());

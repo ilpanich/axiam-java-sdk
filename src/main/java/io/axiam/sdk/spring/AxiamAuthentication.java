@@ -6,6 +6,7 @@ import org.jspecify.annotations.Nullable;
 
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.Transient;
 
 import java.util.Collection;
 import java.util.List;
@@ -33,6 +34,7 @@ import java.util.List;
  * <p>A permission token (RPT, admitted only with {@code acceptPermissionTokens}) has no authority
  * at all, and {@link #permissions()} is not {@code null}.
  */
+@Transient // never saved to the HTTP session: the identity is only as good as the request's token
 public final class AxiamAuthentication extends UsernamePasswordAuthenticationToken {
 
     private static final long serialVersionUID = 1L;

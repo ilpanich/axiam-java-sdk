@@ -102,10 +102,12 @@ class AxiamRequireRoleClaimTest {
             org.springframework.mock.web.MockHttpServletRequest request =
                     new org.springframework.mock.web.MockHttpServletRequest();
             request.addHeader("Authorization", "Bearer " + token);
+            java.util.concurrent.atomic.AtomicReference<Authentication> seen =
+                    new java.util.concurrent.atomic.AtomicReference<>();
             filter.doFilter(request, new org.springframework.mock.web.MockHttpServletResponse(),
-                    (req, res) -> { });
+                    (req, res) -> seen.set(SecurityContextHolder.getContext().getAuthentication()));
 
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            Authentication auth = seen.get();
             List<String> names = auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList();
             assertTrue(names.contains("ROLE_admin"), names.toString());
             assertTrue(names.contains("SCOPE_openid"), names.toString());
@@ -175,10 +177,11 @@ class AxiamRequireRoleClaimTest {
                 org.springframework.mock.web.MockHttpServletRequest request =
                         new org.springframework.mock.web.MockHttpServletRequest();
                 request.addHeader("Authorization", "Bearer " + sign(key, cb));
+                java.util.concurrent.atomic.AtomicReference<Authentication> seen =
+                        new java.util.concurrent.atomic.AtomicReference<>();
                 filter.doFilter(request, new org.springframework.mock.web.MockHttpServletResponse(),
-                        (req, res) -> { });
-                AxiamAuthentication auth = (AxiamAuthentication)
-                        SecurityContextHolder.getContext().getAuthentication();
+                        (req, res) -> seen.set(SecurityContextHolder.getContext().getAuthentication()));
+                AxiamAuthentication auth = (AxiamAuthentication) seen.get();
                 org.junit.jupiter.api.Assertions.assertEquals(c[1], auth.roles(), String.valueOf(c[0]));
             }
         }

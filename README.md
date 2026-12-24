@@ -210,6 +210,10 @@ above):
 | 13 | `sub` | **Required**, a non-empty string |
 | 14 | `permissions` | A token with a `permissions` member (an RPT) is refused unless `acceptPermissionTokens` is set, see below |
 
+**The identity is the request's, never the session's.** The Spring filter sets it on a
+`SecurityContext` of its own, restores the previous one after the request, saves nothing to the HTTP
+session and verifies the token again on async and error dispatches. Send the token on every request.
+
 These are configured through `JwksVerifier.LocalVerificationPolicy`, or via
 Spring properties read by the auto-configuration:
 

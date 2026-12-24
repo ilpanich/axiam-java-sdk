@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **Spring: the AXIAM identity is no longer remembered by the HTTP session.** A request
+  authenticated by `AxiamAuthenticationFilter` has that identity for that request only. Send the
+  token (`Authorization: Bearer` or the `axiam_access` cookie) on every request; a request that
+  carries only the session cookie is the session's own login, or anonymous.
 - **`manifest().apply` now removes role assignments.** For each subject and role a manifest names,
   the scopes listed are the complete list: an assignment of that role on a scope the manifest does
   not list is unassigned (`Change.REMOVE`). Before, it was left alone or, for a moved binding,
@@ -59,6 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Spring filter (#160): a token's identity is set on a new `SecurityContext`, not on the one the
+  HTTP session holds. Before, it replaced the application's own login in the session, stayed there
+  after the token had expired or been revoked, and was visible to parallel requests of the session.
 - A token whose `exp`, `nbf` or `iat` is too large to be a time is refused. A huge `nbf` wrapped
   into the past and the token was admitted.
 - A DPoP proof with an out-of-range `iat` is refused with an `AuthError`; it raised a

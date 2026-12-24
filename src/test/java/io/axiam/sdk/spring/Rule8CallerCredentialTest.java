@@ -159,7 +159,7 @@ class Rule8CallerCredentialTest {
             filter.doFilter(request, response, chain);
 
             assertTrue(chain.invoked, "a valid caller token must be admitted");
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            Authentication auth = chain.authentication;
             assertEquals("caller-1", auth.getName(), "the authenticated identity must be the caller's");
             assertFalse(
                     APP_PRINCIPAL.equals(auth.getName()),
@@ -277,10 +277,13 @@ class Rule8CallerCredentialTest {
 
     private static final class RecordingChain implements FilterChain {
         private boolean invoked;
+        /** The identity the application saw: the filter restores the holder after the chain. */
+        private Authentication authentication;
 
         @Override
         public void doFilter(ServletRequest request, ServletResponse response) {
             this.invoked = true;
+            this.authentication = SecurityContextHolder.getContext().getAuthentication();
         }
     }
 
