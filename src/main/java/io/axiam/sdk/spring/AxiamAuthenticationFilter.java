@@ -9,6 +9,7 @@ import io.axiam.sdk.errors.AuthError;
 import io.axiam.sdk.errors.AuthzError;
 import io.axiam.sdk.internal.JwksVerifier;
 import io.axiam.sdk.mcp.Mcp;
+import io.axiam.sdk.oidc.RptPermission;
 import io.axiam.sdk.mcp.McpGuardChallenges;
 
 import jakarta.servlet.FilterChain;
@@ -162,6 +163,8 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             JwksVerifier jwksVerifier, String configuredTenantId, @Nullable String resourceMetadataUrl) {
         this.jwksVerifier = jwksVerifier;
         this.configuredTenantId = configuredTenantId;
+        // §10.1 (contract 1.75): no audience decision is a start-up failure, not a per-request 401.
+        jwksVerifier.policy().requireAudienceDecision("AxiamAuthenticationFilter");
         this.mcpChallenges = Mcp.mcpGuardChallenges(
                 resourceMetadataUrl, jwksVerifier.policy().expectedAudience(), "AxiamAuthenticationFilter");
     }
@@ -223,7 +226,8 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             JWTClaimsSet claims = jwksVerifier.verifySenderConstrained(
                     token, configuredTenantId, peerCertificateThumbprint(request));
 
-            SecurityContextHolder.getContext().setAuthentication(authenticationFor(claims));
+            SecurityContextHolder.getContext()
+                    .setAuthentication(authenticationFor(claims, jwksVerifier.permissions(claims)));
             chain.doFilter(request, response);
         } catch (AuthzError e) {
             // §28.5 rule 5: this 403 is not a §11 no_grant scope denial — no header.
@@ -257,7 +261,13 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
      * derived from {@code scope} into a role, and a {@code roles} claim that is not a JSON array
      * of strings is treated as absent.
      */
-    private static AxiamAuthentication authenticationFor(JWTClaimsSet claims) {
+    private static AxiamAuthentication authenticationFor(
+            JWTClaimsSet claims, @Nullable List<RptPermission> permissions) {
+        if (permissions != null) {
+            // §11.2 rule 12: a permission token carries no role or scope, so nothing that reads
+            // authorities (hasRole, @PreAuthorize) can be satisfied by one.
+            return new AxiamAuthentication(claims.getSubject(), List.of(), null, List.of(), permissions);
+        }
         List<String> roles = rolesClaim(claims);
         List<String> scopes = scopeClaim(claims);
         List<GrantedAuthority> authorities = new ArrayList<>();
@@ -269,7 +279,7 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
         for (String scope : scopes) {
             authorities.add(new SimpleGrantedAuthority("SCOPE_" + scope));
         }
-        return new AxiamAuthentication(claims.getSubject(), authorities, roles, scopes);
+        return new AxiamAuthentication(claims.getSubject(), authorities, roles, scopes, null);
     }
 
     /** The {@code roles} claim, or {@code null} when absent or not a JSON array of non-blank strings. */

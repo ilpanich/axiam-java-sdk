@@ -140,8 +140,11 @@ class AxiamClientLogoutServerShapedTest {
             assertEquals("user-1", verifier.verifyForOidc(logout).getSubject());
             assertEquals("user-1", verifier.verifyForOidc(id).getSubject());
             // The access-token guard refuses both (rule 10), a valid kid notwithstanding.
-            AuthError e1 = assertThrows(AuthError.class, () -> verifier.verifyAccessToken(logout, TENANT_ID));
-            AuthError e2 = assertThrows(AuthError.class, () -> verifier.verifyAccessToken(id, TENANT_ID));
+            // It needs an audience decision, which the OIDC verifier above states none of.
+            JwksVerifier guard = new JwksVerifier(server.url("/").toString(),
+                    JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
+            AuthError e1 = assertThrows(AuthError.class, () -> guard.verifyAccessToken(logout, TENANT_ID));
+            AuthError e2 = assertThrows(AuthError.class, () -> guard.verifyAccessToken(id, TENANT_ID));
             assertTrue(e1.getMessage().contains("typ"), e1.getMessage());
             assertTrue(e2.getMessage().contains("typ"), e2.getMessage());
             // Rule 11 is off the OIDC path as well: a purpose claim does not stop an ID token verifying there.

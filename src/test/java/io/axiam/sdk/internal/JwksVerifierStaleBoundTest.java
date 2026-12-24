@@ -72,7 +72,7 @@ class JwksVerifierStaleBoundTest {
                 }
             });
             server.start();
-            verifier = new JwksVerifier(server.url("/").toString());
+            verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             verifier.setClockForTesting(now::get);
             // Fill the cache at t0.
             assertEquals("user-1", verifier.verifyAccessToken(token("held"), TENANT).getSubject());

@@ -77,7 +77,7 @@ class JwksVerifierAccessTokenRulesTest {
         for (String typ : new String[] {"at+jwt", "AT+JWT", "application/at+jwt", "Application/AT+JWT"}) {
             OctetKeyPair key = key();
             try (MockWebServer server = jwksServer(key, new AtomicInteger())) {
-                JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+                JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
                 JWTClaimsSet claims = verifier.verifyAccessToken(sign(key, typ, KID, claims().build()), TENANT);
                 assertEquals("user-1", claims.getSubject(), typ);
             }
@@ -88,7 +88,7 @@ class JwksVerifierAccessTokenRulesTest {
     void rule10_noTypIsNotRejectedByThisRule() throws Exception {
         OctetKeyPair key = key();
         try (MockWebServer server = jwksServer(key, new AtomicInteger())) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             assertEquals("user-1", verifier.verifyAccessToken(sign(key, null, KID, claims().build()), TENANT)
                     .getSubject());
         }
@@ -100,7 +100,7 @@ class JwksVerifierAccessTokenRulesTest {
     void rule11_purposeClaimIsRefusedEvenWithAtJwtTypAndValidKid() throws Exception {
         OctetKeyPair key = key();
         try (MockWebServer server = jwksServer(key, new AtomicInteger())) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = sign(key, "at+jwt", KID, claims().claim("purpose", "mfa_challenge").build());
 
             AuthError e = assertThrows(AuthError.class, () -> verifier.verifyAccessToken(token, TENANT));
@@ -112,7 +112,7 @@ class JwksVerifierAccessTokenRulesTest {
     void rule11_webauthnDiscoverableShapeIsRefused() throws Exception {
         OctetKeyPair key = key();
         try (MockWebServer server = jwksServer(key, new AtomicInteger())) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = sign(key, "at+jwt", KID, claims().subject(NIL_UUID)
                     .claim("purpose", "webauthn_authenticate_discoverable").build());
 
@@ -124,7 +124,7 @@ class JwksVerifierAccessTokenRulesTest {
     void rule11_purposeWithNullValueIsRefused() throws Exception {
         OctetKeyPair key = key();
         try (MockWebServer server = jwksServer(key, new AtomicInteger())) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             // JWTClaimsSet.Builder drops a null claim unless asked to keep it; build the payload by hand.
             String payload = "{\"sub\":\"user-1\",\"tenant_id\":\"" + TENANT + "\",\"purpose\":null,\"exp\":"
                     + (System.currentTimeMillis() / 1000 + 900) + "}";
@@ -138,7 +138,7 @@ class JwksVerifierAccessTokenRulesTest {
     void rule11_purposeIsRefusedOnTheSenderConstrainedEntryPointToo() throws Exception {
         OctetKeyPair key = key();
         try (MockWebServer server = jwksServer(key, new AtomicInteger())) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = sign(key, null, KID, claims().claim("purpose", "mfa_setup").build());
 
             assertThrows(AuthError.class, () -> verifier.verifySenderConstrained(token, TENANT, null));
@@ -151,7 +151,7 @@ class JwksVerifierAccessTokenRulesTest {
     void rule12_kidlessTokenIsRefusedAgainstAOneKeyJwks() throws Exception {
         OctetKeyPair key = key();
         try (MockWebServer server = jwksServer(key, new AtomicInteger())) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = sign(key, "at+jwt", null, claims().build());
 
             AuthError e = assertThrows(AuthError.class, () -> verifier.verifyAccessToken(token, TENANT));
@@ -163,7 +163,7 @@ class JwksVerifierAccessTokenRulesTest {
     void rule12_kidlessTokenWithNoTypIsRefusedToo() throws Exception {
         OctetKeyPair key = key();
         try (MockWebServer server = jwksServer(key, new AtomicInteger())) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = sign(key, null, null, claims().build());
 
             assertThrows(AuthError.class, () -> verifier.verifySenderConstrained(token, TENANT, null));
@@ -174,7 +174,7 @@ class JwksVerifierAccessTokenRulesTest {
     void rule12_kidlessSignatureOnlyPrimitiveDoesNotFallBackToTheOnlyKeyEither() throws Exception {
         OctetKeyPair key = key();
         try (MockWebServer server = jwksServer(key, new AtomicInteger())) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = sign(key, "at+jwt", null, claims().build());
 
             assertThrows(AuthError.class, () -> verifier.verifySignatureOnlyUnchecked(token));
@@ -187,7 +187,7 @@ class JwksVerifierAccessTokenRulesTest {
     void normalAccessTokenPasses() throws Exception {
         OctetKeyPair key = key();
         try (MockWebServer server = jwksServer(key, new AtomicInteger())) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             JWTClaimsSet claims = verifier.verifyAccessToken(sign(key, "at+jwt", KID, claims().build()), TENANT);
             assertEquals("user-1", claims.getSubject());
         }
@@ -200,7 +200,7 @@ class JwksVerifierAccessTokenRulesTest {
         OctetKeyPair key = key();
         AtomicInteger fetches = new AtomicInteger();
         try (MockWebServer server = jwksServer(key, fetches)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             // Warm the cache with one genuine token: one fetch.
             verifier.verifyAccessToken(sign(key, "at+jwt", KID, claims().build()), TENANT);
             assertEquals(1, fetches.get());
@@ -223,7 +223,7 @@ class JwksVerifierAccessTokenRulesTest {
         OctetKeyPair key = key();
         AtomicInteger fetches = new AtomicInteger();
         try (MockWebServer server = jwksServer(key, fetches)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String first = sign(key, "at+jwt", "forged-first", claims().build());
             assertThrows(AuthError.class, () -> verifier.verifyAccessToken(first, TENANT));
             // The first token loads the cold cache and starts the window: one fetch, not two
@@ -257,7 +257,7 @@ class JwksVerifierAccessTokenRulesTest {
         });
         server.start();
         try (server) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong(1_000_000_000L);
             verifier.setClockForTesting(now::get);
             verifier.verifyAccessToken(sign(oldKey, "at+jwt", KID, claims().build()), TENANT);
@@ -280,7 +280,7 @@ class JwksVerifierAccessTokenRulesTest {
     private static void assertRefusedWithTyp(String typ) throws Exception {
         OctetKeyPair key = key();
         try (MockWebServer server = jwksServer(key, new AtomicInteger())) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = sign(key, typ, KID, claims().build());
 
             AuthError e = assertThrows(AuthError.class, () -> verifier.verifyAccessToken(token, TENANT), typ);

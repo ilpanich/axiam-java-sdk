@@ -1,5 +1,7 @@
 package io.axiam.sdk.spring;
 
+import io.axiam.sdk.oidc.RptPermission;
+
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -27,6 +29,9 @@ import java.util.List;
  * empty array both carry no {@code ROLE_} authority, but they are different statements: the first
  * means the application did not request the {@code roles} scope, the second that the user holds
  * none. {@link #roles()} is {@code null} for the first and an empty list for the second.
+ *
+ * <p>A permission token (RPT, admitted only with {@code acceptPermissionTokens}) has no authority
+ * at all, and {@link #permissions()} is not {@code null}.
  */
 public final class AxiamAuthentication extends UsernamePasswordAuthenticationToken {
 
@@ -38,14 +43,29 @@ public final class AxiamAuthentication extends UsernamePasswordAuthenticationTok
     /** The {@code scope} claim, split on single spaces. */
     private final List<String> scopes;
 
+    /** The unexpired permissions of an RPT; {@code null} for any other token. */
+    private final @Nullable List<RptPermission> permissions;
+
     AxiamAuthentication(
             String subject,
             Collection<? extends GrantedAuthority> authorities,
             @Nullable List<String> roles,
-            List<String> scopes) {
+            List<String> scopes,
+            @Nullable List<RptPermission> permissions) {
         super(subject, null, authorities);
         this.roles = roles == null ? null : List.copyOf(roles);
         this.scopes = List.copyOf(scopes);
+        this.permissions = permissions == null ? null : List.copyOf(permissions);
+    }
+
+    /**
+     * The permissions of a permission token (RPT, CONTRACT.md &sect;10.1 rule 14).
+     *
+     * @return {@code null} when the token is not an RPT; otherwise its unexpired entries, which
+     *         may be empty
+     */
+    public @Nullable List<RptPermission> permissions() {
+        return permissions;
     }
 
     /**

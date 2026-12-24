@@ -123,6 +123,7 @@ class SpringBootExampleIT {
         return new JWTClaimsSet.Builder()
                 .subject("user-1")
                 .claim("tenant_id", tenantId)
+                .audience("axiam:user")
                 .claim("scope", "users:read users:write")
                 .expirationTime(new Date(System.currentTimeMillis() + expiresInMillis))
                 .build();

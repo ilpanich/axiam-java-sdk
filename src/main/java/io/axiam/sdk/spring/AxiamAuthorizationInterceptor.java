@@ -15,6 +15,7 @@ import io.axiam.sdk.errors.NetworkError;
 import io.axiam.sdk.mcp.Mcp;
 import io.axiam.sdk.mcp.McpGuardChallenges;
 import io.axiam.sdk.oidc.RequestedPermission;
+import io.axiam.sdk.oidc.RptPermission;
 import io.axiam.sdk.oidc.UmaChallenge;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -199,6 +200,16 @@ public final class AxiamAuthorizationInterceptor implements HandlerInterceptor {
             return false;
         }
         String subjectId = authentication.getName();
+        // §11.2 rule 12: non-null means a permission token, which holds no role and no scope and
+        // reaches only the (resource, action) pairs it names.
+        List<RptPermission> permissions = authentication instanceof AxiamAuthentication axiam
+                ? axiam.permissions() : null;
+
+        if (permissions != null && (requireRole != null || requireScope != null)) {
+            writeError(response, HttpServletResponse.SC_FORBIDDEN,
+                    "authorization_denied", "a permission token carries no role or scope");
+            return false;
+        }
 
         if (requireRole != null && !hasAnyRole(authentication, requireRole.value())) {
             writeError(response, HttpServletResponse.SC_FORBIDDEN,
@@ -213,7 +224,7 @@ public final class AxiamAuthorizationInterceptor implements HandlerInterceptor {
         }
 
         if (requireAccess != null) {
-            return enforceAccess(request, response, requireAccess, subjectId);
+            return enforceAccess(request, response, requireAccess, subjectId, permissions);
         }
 
         return true;
@@ -221,7 +232,8 @@ public final class AxiamAuthorizationInterceptor implements HandlerInterceptor {
 
     /** Runs the resource-level authorization check for an {@link AxiamRequireAccess} handler. */
     private boolean enforceAccess(HttpServletRequest request, HttpServletResponse response,
-            AxiamRequireAccess requireAccess, String subjectId) throws IOException {
+            AxiamRequireAccess requireAccess, String subjectId, @Nullable List<RptPermission> permissions)
+            throws IOException {
         String resourceId = resolveResourceId(request, requireAccess);
         if (resourceId == null || !isUuid(resourceId)) {
             writeError(response, HttpServletResponse.SC_BAD_REQUEST,
@@ -231,6 +243,14 @@ public final class AxiamAuthorizationInterceptor implements HandlerInterceptor {
 
         String scope = requireAccess.scope().isEmpty() ? null : requireAccess.scope();
         String action = requireAccess.action();
+        if (permissions != null) {
+            UUID resource = UUID.fromString(resourceId);
+            if (permissions.stream().noneMatch(permission -> permission.resourceId().equals(resource)
+                    && permission.resourceScopes().contains(action))) {
+                deny(response, action, resourceId, null, scope);
+                return false;
+            }
+        }
         try {
             AxiamClient.AccessResult result = client.checkAccess(subjectId, action, resourceId, scope);
             if (!result.allowed()) {

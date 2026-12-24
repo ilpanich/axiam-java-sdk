@@ -135,6 +135,7 @@ class DocumentAuthorizationIT {
         return new JWTClaimsSet.Builder()
                 .subject("user-1")
                 .claim("tenant_id", tenantId)
+                .audience("axiam:user")
                 .claim("scope", "documents:read")
                 .expirationTime(new Date(System.currentTimeMillis() + 900_000))
                 .build();

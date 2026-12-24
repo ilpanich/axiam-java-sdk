@@ -28,7 +28,7 @@ class JwksVerifierCloseTest {
     void aVerifierThatNeverFetchedStartsNoThread() {
         List<JwksVerifier> verifiers = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
-            verifiers.add(new JwksVerifier("http://localhost:1"));
+            verifiers.add(new JwksVerifier("http://localhost:1", JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience()));
         }
         for (JwksVerifier v : verifiers) {
             assertNull(v.fetchClientForTesting(), "a verifier that never fetched must not own a client");
@@ -47,7 +47,7 @@ class JwksVerifierCloseTest {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(OidcTestSupport.jwksResponse(key.toPublicJWK()));
             server.start();
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             verifier.verifySignatureOnlyUnchecked(token(key));
             java.net.http.HttpClient client = verifier.fetchClientForTesting();
             assertNotNull(client, "the first fetch builds the client");
@@ -58,7 +58,7 @@ class JwksVerifierCloseTest {
             assertTrue(client.awaitTermination(java.time.Duration.ofSeconds(5)), "close() must terminate the client");
             assertNull(verifier.fetchClientForTesting());
 
-            JwksVerifier closedBeforeFetch = new JwksVerifier(server.url("/").toString());
+            JwksVerifier closedBeforeFetch = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             closedBeforeFetch.close();
             assertThrows(AuthError.class, () -> closedBeforeFetch.verifySignatureOnlyUnchecked(token(key)));
             assertNull(closedBeforeFetch.fetchClientForTesting(), "a closed verifier never builds a client");

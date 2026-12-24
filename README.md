@@ -204,19 +204,26 @@ above):
 | 3 | `nbf` | Honoured when present; absent is valid |
 | 4 | `tenant_id` | **Required** and asserted against the configured tenant; a null/blank configured tenant fails closed |
 | 5 | `iss` | Checked **only** when an expected issuer is configured (optional, unset by default — no issuer is ever assumed) |
-| 6 | `aud` | Checked **only** when an expected audience is configured; a user-facing resource server should use `JwksVerifier.RECOMMENDED_RESOURCE_SERVER_AUDIENCE` (`"axiam:user"`) |
+| 6 | `aud` | **A decision every guard makes** (contract 1.75): name the expected audience(s), of which `aud` must contain one, or set `acceptAnyTenantAudience`. With neither, or both, the guard does not start. A user-facing resource server uses `JwksVerifier.RECOMMENDED_RESOURCE_SERVER_AUDIENCE` (`"axiam:user"`), one serving machines `axiam:m2m`; no audience is ever filled in |
 | 7 | clock skew | `JwksVerifier.DEFAULT_CLOCK_SKEW_SECONDS` (60 s), bounded by `MAX_CLOCK_SKEW_SECONDS` (300 s) — an out-of-range value is refused, never silently applied |
 | 9 | `cnf` | A token carrying `cnf` is refused unless the connection's own evidence (the presented client certificate) matches it; `verifyAccessToken` — the signature-only primitive, exempt by name and doc (CONTRACT 1.52 N1, C-12) — refuses any `cnf`-bound token unconditionally instead, having no evidence to check it against |
+| 13 | `sub` | **Required**, a non-empty string |
+| 14 | `permissions` | A token with a `permissions` member (an RPT) is refused unless `acceptPermissionTokens` is set, see below |
 
-Rules 5–7 are configured through `JwksVerifier.LocalVerificationPolicy`, or via
-three **optional** Spring properties read by the auto-configuration:
+These are configured through `JwksVerifier.LocalVerificationPolicy`, or via
+Spring properties read by the auto-configuration:
 
 ```properties
 axiam.base-url=https://axiam.example.com
 axiam.tenant-id=acme-tenant
-# Optional §10.1 rule 5-7 settings; blank/absent means the claim is not checked.
-axiam.expected-issuer=https://axiam.example.com
+# Required: the audience(s) your tokens carry, one value or a comma-separated list (not a YAML list) ...
 axiam.expected-audience=axiam:user
+# ... or, instead, accept any audience of the tenant. Exactly one of the two.
+#axiam.accept-any-tenant-audience=true
+# Only for a resource server that enforces RPT permissions (default false).
+#axiam.accept-permission-tokens=true
+# Optional.
+axiam.expected-issuer=https://axiam.example.com
 axiam.clock-skew-seconds=60
 # Optional: PEM CA bundle trusted (in addition to the system roots) for the JWKS fetch and the default clients.
 axiam.custom-ca-path=/etc/axiam/ca.pem
@@ -227,9 +234,24 @@ JwksVerifier verifier = new JwksVerifier(
         baseUrl,
         new JwksVerifier.LocalVerificationPolicy(
                 "https://axiam.example.com",                        // or null: no iss check
-                JwksVerifier.RECOMMENDED_RESOURCE_SERVER_AUDIENCE,  // or null: no aud check
+                JwksVerifier.RECOMMENDED_RESOURCE_SERVER_AUDIENCE,  // or .withExpectedAudiences(..)
                 JwksVerifier.DEFAULT_CLOCK_SKEW_SECONDS));
+// Alternatives: LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience(),
+// and, on a resource server that enforces RPT permissions, .withAcceptPermissionTokens().
 ```
+
+`verifyAccessToken` and `verifySenderConstrained` with no audience decision throw a
+`ValidationError` naming both options; an `AxiamClient` with no guard needs none.
+
+**Permission tokens (RPTs, §10.1 rule 14, §11.2 rule 12).** An RPT carries only what a resource
+owner or policy granted on particular resources, so a guard that does not read those permissions
+must not take it for a sign-in: it is refused with `401` by default. With
+`acceptPermissionTokens`, a well-formed one is admitted, `AxiamAuthentication.permissions()` lists
+its unexpired entries (`null` for any other token), and it has **no authorities**:
+`@AxiamRequireAuth` passes, `@AxiamRequireRole`, `@AxiamRequireScope` and `hasRole` do not, and
+`@AxiamRequireAccess` passes only for a (resource, action) pair the RPT names, after which the
+server still decides. A guard of your own that does not use `AxiamAuthorizationInterceptor` must
+check `permissions()` itself.
 
 `JwksVerifier.verifySignatureOnlyUnchecked(...)` is the raw signature-only
 primitive §10.1 permits for integrators implementing their own policy. Its name

@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **A guard now needs an audience, or says it accepts any.** `AxiamAuthenticationFilter` refuses to
+  be constructed (a Spring context fails to start), and `JwksVerifier.verifyAccessToken` and
+  `verifySenderConstrained` throw a `ValidationError`, unless exactly one of these is set: the
+  expected audience (`axiam.expected-audience`, usually `axiam:user` or `axiam:m2m`; a
+  comma-separated list, not a YAML list) or `axiam.accept-any-tenant-audience=true`. Before, a
+  guard with no audience admitted a token issued for any service of the tenant.
+- **Permission tokens (RPTs) are refused by default.** A resource server that accepted them,
+  including a UMA resource server that challenges with tickets, sets
+  `axiam.accept-permission-tokens=true` (`withAcceptPermissionTokens()`) as well as its audience.
+  An admitted RPT grants no role or scope.
+- Source changes: `LocalVerificationPolicy` has five components (the three-argument constructor and
+  `expectedAudience()` remain; record patterns change), and
+  `AxiamAutoConfiguration.axiamAuthenticationFilter` takes two more arguments and a `String[]`
+  audience.
 - An access token with no `sub`, or a `sub` that is empty or not a string, is now refused.
 - An empty AMQP signing key now fails `AmqpConsumer.consume` and `ReactorServeOptions.build()`
   with a `ValidationError`; `Hmac.verify`, `ReactorProtocol.verifyEvent` and `signedReply` throw it
@@ -19,9 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `NonceStore.release(nonce)`.
+- `LocalVerificationPolicy.expectedAudiences`, `acceptAnyTenantAudience`, `acceptPermissionTokens`,
+  `withExpectedAudiences`, `withAcceptAnyTenantAudience`, `withAcceptPermissionTokens`,
+  `requireAudienceDecision`; the two Spring properties; `JwksVerifier.permissions(claims)`;
+  `AxiamAuthentication.permissions()`. `RptPermission` is `Serializable`.
 
 ### Security
 
+- Route guards admitted any same-tenant audience when none was configured (H-059), and accepted a
+  permission token as a full sign-in.
 - A message the AMQP consumer requeued after a handler failure was discarded on redelivery as a
   replay; its nonce is now released before the requeue (H-058).
 - The token verifier requires `sub` to be a non-empty string (§10.1 rule 13).

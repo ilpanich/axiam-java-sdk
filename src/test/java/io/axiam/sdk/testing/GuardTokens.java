@@ -57,7 +57,15 @@ public final class GuardTokens implements AutoCloseable {
     }
 
     public String sign(Map<String, Object> claims) throws Exception {
-        JWSObject jws = new JWSObject(new JWSHeader.Builder(JWSAlgorithm.EdDSA).keyID(KID).build(),
+        return sign(claims, null);
+    }
+
+    public String sign(Map<String, Object> claims, String typ) throws Exception {
+        JWSHeader.Builder header = new JWSHeader.Builder(JWSAlgorithm.EdDSA).keyID(KID);
+        if (typ != null) {
+            header.type(new com.nimbusds.jose.JOSEObjectType(typ));
+        }
+        JWSObject jws = new JWSObject(header.build(),
                 new Payload(MAPPER.writeValueAsString(claims)));
         jws.sign(new Ed25519Signer(key));
         return jws.serialize();

@@ -3,9 +3,11 @@ package io.axiam.sdk.examples.umaresourceserver;
 import io.axiam.sdk.AxiamClient;
 import io.axiam.sdk.Sensitive;
 import io.axiam.sdk.annotations.AxiamRequireAccess;
+import io.axiam.sdk.internal.JwksVerifier;
 import io.axiam.sdk.oidc.OidcConfiguration;
 import io.axiam.sdk.oidc.OidcTokenSet;
 import io.axiam.sdk.oidc.ResourceSet;
+import io.axiam.sdk.spring.AxiamAuthenticationFilter;
 import io.axiam.sdk.spring.AxiamAuthorizationInterceptor;
 import io.axiam.sdk.spring.UmaChallenger;
 
@@ -49,7 +51,7 @@ import java.util.UUID;
  * <p>Its counterpart is {@code examples/uma-client/UmaClientExample.java},
  * which consumes that header.
  *
- * <p>Run: {@code AXIAM_BASE_URL=... AXIAM_OIDC_CLIENT_ID=... AXIAM_OIDC_CLIENT_SECRET=... mvn spring-boot:run}
+ * <p>Run: {@code AXIAM_BASE_URL=... AXIAM_OIDC_CLIENT_ID=... AXIAM_OIDC_CLIENT_SECRET=... AXIAM_TENANT_ID=... mvn spring-boot:run}
  * &mdash; {@code GET /invoices/{invoiceId}} is the guarded route.
  */
 @SpringBootApplication
@@ -111,6 +113,22 @@ public class UmaResourceServerExample implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new AxiamAuthorizationInterceptor(client, challenger));
+    }
+
+    /**
+     * Authentication. An RPT is refused by default (CONTRACT.md §10.1 rule 14): this service
+     * opts in because its interceptor enforces the permissions, so a caller that exchanged the
+     * ticket is admitted on exactly the (resource, action) pairs its RPT names. Audience and
+     * opt-in are separate decisions; a resource server states both.
+     */
+    @Bean
+    AxiamAuthenticationFilter axiamAuthenticationFilter() {
+        JwksVerifier.LocalVerificationPolicy policy = JwksVerifier.LocalVerificationPolicy.defaults()
+                .withExpectedAudiences(getenv("AXIAM_EXPECTED_AUDIENCE", "axiam:user"))
+                .withAcceptPermissionTokens();
+        return new AxiamAuthenticationFilter(
+                new JwksVerifier(getenv("AXIAM_BASE_URL", "https://localhost:8443"), policy),
+                getenv("AXIAM_TENANT_ID", "00000000-0000-0000-0000-000000000000"));
     }
 
     /** The guarded resource. */

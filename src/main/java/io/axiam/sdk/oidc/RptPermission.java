@@ -16,5 +16,5 @@ import java.util.UUID;
  * @param resourceScopes the scopes it allowed on that resource
  * @param exp            absolute expiry, seconds since the epoch
  */
-public record RptPermission(UUID resourceId, List<String> resourceScopes, long exp) {
+public record RptPermission(UUID resourceId, List<String> resourceScopes, long exp) implements java.io.Serializable {
 }

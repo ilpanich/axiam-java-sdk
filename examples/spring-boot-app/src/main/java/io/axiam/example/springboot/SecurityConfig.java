@@ -39,8 +39,12 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     @Bean
-    public JwksVerifier jwksVerifier(@Value("${axiam.base-url}") String axiamBaseUrl) {
-        return new JwksVerifier(axiamBaseUrl);
+    public JwksVerifier jwksVerifier(
+            @Value("${axiam.base-url}") String axiamBaseUrl,
+            @Value("${axiam.expected-audience}") String axiamAudience) {
+        // CONTRACT.md §10.1: a guard names the audience it answers to, or it does not start.
+        return new JwksVerifier(axiamBaseUrl,
+                JwksVerifier.LocalVerificationPolicy.defaults().withExpectedAudiences(axiamAudience));
     }
 
     @Bean

@@ -373,7 +373,7 @@ class AxiamAuthenticationFilterTest {
     }
 
     private static AxiamAuthenticationFilter filterFor(MockWebServer server, String configuredTenantId) {
-        JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+        JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
         return new AxiamAuthenticationFilter(verifier, configuredTenantId);
     }
 

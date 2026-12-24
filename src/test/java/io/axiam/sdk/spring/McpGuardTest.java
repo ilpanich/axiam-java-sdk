@@ -413,7 +413,7 @@ class McpGuardTest {
     void constructingTheFilterWithResourceMetadataUrlAndNoExpectedAudienceFailsAtConstructionNamingBoth() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier noAudienceVerifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier noAudienceVerifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             ValidationError e = assertThrows(ValidationError.class,
                     () -> new AxiamAuthenticationFilter(noAudienceVerifier, CONFIGURED_TENANT, METADATA_URL));
             assertTrue(e.getMessage().contains("resourceMetadataUrl"));
@@ -437,7 +437,7 @@ class McpGuardTest {
     void withResourceMetadataUrlUnsetNoResponseEverGainsAHeader() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             AxiamAuthenticationFilter filter = new AxiamAuthenticationFilter(verifier, CONFIGURED_TENANT);
 
             MockHttpServletRequest noCredRequest = new MockHttpServletRequest();

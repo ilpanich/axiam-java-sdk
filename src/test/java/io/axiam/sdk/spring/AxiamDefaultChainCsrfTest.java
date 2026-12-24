@@ -86,7 +86,7 @@ class AxiamDefaultChainCsrfTest {
     static class App {
         @Bean
         AxiamAuthenticationFilter filter() {
-            return new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString()), CONFIGURED_TENANT);
+            return new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience()), CONFIGURED_TENANT);
         }
 
         @Bean

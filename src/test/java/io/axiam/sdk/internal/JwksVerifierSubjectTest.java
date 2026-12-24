@@ -16,7 +16,7 @@ class JwksVerifierSubjectTest {
     @Test
     void aTokenWithNoUsableSubjectIsRefusedByEveryEntryPoint() throws Exception {
         try (GuardTokens tokens = new GuardTokens();
-                JwksVerifier verifier = new JwksVerifier(tokens.baseUrl())) {
+                JwksVerifier verifier = new JwksVerifier(tokens.baseUrl(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience())) {
             for (Object sub : new Object[] {null, "", 7}) {
                 Map<String, Object> claims = GuardTokens.claims();
                 claims.remove("sub");

@@ -62,24 +62,23 @@ public class AxiamAutoConfiguration {
      * Builds the default {@link AxiamAuthenticationFilter} bean from {@code axiam.base-url}/
      * {@code axiam.tenant-id}, unless the consuming application already defines its own.
      *
-     * <p>The CONTRACT.md &sect;10.1 rule 5&ndash;7 settings are read from three
-     * <strong>optional</strong> properties. Rules 5 and 6 are conditional
-     * ("checked when the SDK is configured with an expected value; absent
-     * configuration means no check"), so {@code axiam.expected-issuer} and
-     * {@code axiam.expected-audience} default to blank &rarr; unset, and no
-     * issuer or audience is ever assumed. {@code axiam.clock-skew-seconds}
-     * defaults to the RECOMMENDED
+     * <p>The CONTRACT.md &sect;10.1 settings are read from properties. <strong>Exactly one</strong>
+     * of {@code axiam.expected-audience} (one value or a comma-separated list; a YAML list is not
+     * read) and {@code axiam.accept-any-tenant-audience=true} is required, or the context fails to
+     * start (contract 1.75); no audience is ever assumed. {@code axiam.accept-permission-tokens}
+     * (default {@code false}) admits permission tokens (RPTs), for a resource server that enforces
+     * their permissions. {@code axiam.expected-issuer} is optional.
+     * {@code axiam.clock-skew-seconds} defaults to
      * {@link JwksVerifier#DEFAULT_CLOCK_SKEW_SECONDS} and is bounded by
-     * {@link JwksVerifier#MAX_CLOCK_SKEW_SECONDS} (rule 7 forbids an
-     * operator-settable unbounded leeway), so an out-of-range value fails
-     * context startup rather than silently widening acceptance.
+     * {@link JwksVerifier#MAX_CLOCK_SKEW_SECONDS}, so an out-of-range value fails context startup.
      *
      * @param baseUrl          the AXIAM server base URL ({@code axiam.base-url} property)
      * @param tenantId         the configured tenant identifier ({@code axiam.tenant-id} property)
      * @param expectedIssuer   the expected {@code iss} ({@code axiam.expected-issuer} property);
      *                         blank means the {@code iss} claim is not checked
-     * @param expectedAudience the expected {@code aud} ({@code axiam.expected-audience} property);
-     *                         blank means the {@code aud} claim is not checked
+     * @param expectedAudience the expected audiences ({@code axiam.expected-audience} property)
+     * @param acceptAnyTenantAudience the audience opt-out ({@code axiam.accept-any-tenant-audience})
+     * @param acceptPermissionTokens  the RPT opt-in ({@code axiam.accept-permission-tokens})
      * @param clockSkewSeconds the &sect;10.1 rule 7 leeway in seconds
      *                         ({@code axiam.clock-skew-seconds} property)
      * @param customCaPath     path of a PEM CA bundle the JWKS fetch also trusts
@@ -93,13 +92,17 @@ public class AxiamAutoConfiguration {
             @Value("${axiam.base-url}") String baseUrl,
             @Value("${axiam.tenant-id}") String tenantId,
             @Value("${axiam.expected-issuer:}") String expectedIssuer,
-            @Value("${axiam.expected-audience:}") String expectedAudience,
+            @Value("${axiam.expected-audience:}") String[] expectedAudience,
+            @Value("${axiam.accept-any-tenant-audience:false}") boolean acceptAnyTenantAudience,
+            @Value("${axiam.accept-permission-tokens:false}") boolean acceptPermissionTokens,
             @Value("${axiam.clock-skew-seconds:60}") long clockSkewSeconds,
             @Value("${axiam.custom-ca-path:}") String customCaPath) {
         JwksVerifier.LocalVerificationPolicy policy = new JwksVerifier.LocalVerificationPolicy(
                 expectedIssuer.isBlank() ? null : expectedIssuer,
-                expectedAudience.isBlank() ? null : expectedAudience,
-                clockSkewSeconds);
+                java.util.Arrays.stream(expectedAudience).map(String::trim).toList(),
+                clockSkewSeconds,
+                acceptAnyTenantAudience,
+                acceptPermissionTokens);
         byte[] customCaPem = readCustomCa(customCaPath);
         return new AxiamAuthenticationFilter(
                 new JwksVerifier(baseUrl, policy, null, customCaPem, null, null), tenantId);

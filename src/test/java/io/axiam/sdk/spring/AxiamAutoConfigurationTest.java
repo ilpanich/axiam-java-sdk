@@ -37,7 +37,7 @@ class AxiamAutoConfigurationTest {
         AxiamAutoConfiguration config = new AxiamAutoConfiguration();
 
         AxiamAuthenticationFilter filter =
-                config.axiamAuthenticationFilter("http://localhost:8080", "tenant-a", "", "", 60L, "");
+                config.axiamAuthenticationFilter("http://localhost:8080", "tenant-a", "", new String[0], true, false, 60L, "");
 
         assertNotNull(filter, "the auto-configuration must produce a default authentication filter bean");
     }
@@ -47,7 +47,7 @@ class AxiamAutoConfigurationTest {
         AxiamAutoConfiguration config = new AxiamAutoConfiguration();
 
         AxiamAuthenticationFilter filter = config.axiamAuthenticationFilter(
-                "http://localhost:8080", "tenant-a", "https://axiam.example", "axiam:user", 30L, "");
+                "http://localhost:8080", "tenant-a", "https://axiam.example", new String[] {"axiam:user"}, false, false, 30L, "");
 
         assertNotNull(filter, "the §10.1 rule 5-7 properties must be accepted by the auto-configuration");
     }
@@ -61,7 +61,7 @@ class AxiamAutoConfigurationTest {
         // startup rather than silently widening acceptance.
         assertThrows(
                 IllegalArgumentException.class,
-                () -> config.axiamAuthenticationFilter("http://localhost:8080", "tenant-a", "", "", 86_400L, ""));
+                () -> config.axiamAuthenticationFilter("http://localhost:8080", "tenant-a", "", new String[0], true, false, 86_400L, ""));
     }
 
     @Test
@@ -177,7 +177,7 @@ class AxiamAutoConfigurationTest {
         AxiamAutoConfiguration config = new AxiamAutoConfiguration();
 
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> config.axiamAuthenticationFilter(
-                "http://localhost:8080", "tenant-a", "", "", 60L, "/nonexistent/axiam-ca.pem"));
+                "http://localhost:8080", "tenant-a", "", new String[0], true, false, 60L, "/nonexistent/axiam-ca.pem"));
 
         assertTrue(e.getMessage().contains("/nonexistent/axiam-ca.pem"));
     }
@@ -190,7 +190,7 @@ class AxiamAutoConfigurationTest {
         AxiamAutoConfiguration config = new AxiamAutoConfiguration();
 
         assertNotNull(config.axiamAuthenticationFilter(
-                "https://localhost:8443", "tenant-a", "", "", 60L, ca.toString()));
+                "https://localhost:8443", "tenant-a", "", new String[0], true, false, 60L, ca.toString()));
         try (AxiamClient c = new AxiamAutoConfiguration.AxiamAuthorizationMvcConfiguration()
                 .axiamClient("https://localhost:8443", "tenant-a", ca.toString())) {
             assertNotNull(c);

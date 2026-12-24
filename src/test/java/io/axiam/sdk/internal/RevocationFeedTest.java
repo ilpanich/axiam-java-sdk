@@ -332,7 +332,7 @@ class RevocationFeedTest {
     void noFeedAttachedIsUnchangedBehaviour() throws Exception {
         OctetKeyPair key = generateEd25519KeyPair("key-1");
         try (MockWebServer jwks = jwksServer(key)) {
-            JwksVerifier verifier = new JwksVerifier(jwks.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(jwks.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
 
             assertDoesNotThrow(() -> verifier.verifyAccessToken(signEdDsa(key, claims(REVOKED_SID)), TENANT));
         }
@@ -417,7 +417,7 @@ class RevocationFeedTest {
     }
 
     private static JwksVerifier verifierWith(MockWebServer jwks, RevocationFeed feed) {
-        return new JwksVerifier(jwks.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults(), feed);
+        return new JwksVerifier(jwks.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience(), feed);
     }
 
     private static OctetKeyPair generateEd25519KeyPair(String kid) throws Exception {

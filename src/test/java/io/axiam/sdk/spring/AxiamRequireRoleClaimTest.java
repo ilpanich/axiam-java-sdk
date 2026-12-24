@@ -97,7 +97,7 @@ class AxiamRequireRoleClaimTest {
         OctetKeyPair key = new OctetKeyPairGenerator(Curve.Ed25519).keyID("key-1").generate();
         try (MockWebServer server = jwks(key)) {
             AxiamAuthenticationFilter filter =
-                    new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString()), TENANT);
+                    new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience()), TENANT);
             String token = sign(key, claims().claim("scope", "openid ROLE_root").claim("roles", List.of("admin")));
             org.springframework.mock.web.MockHttpServletRequest request =
                     new org.springframework.mock.web.MockHttpServletRequest();
@@ -164,7 +164,7 @@ class AxiamRequireRoleClaimTest {
         OctetKeyPair key = new OctetKeyPairGenerator(Curve.Ed25519).keyID("key-1").generate();
         try (MockWebServer server = jwks(key)) {
             AxiamAuthenticationFilter filter =
-                    new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString()), TENANT);
+                    new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience()), TENANT);
             for (Object[] c : new Object[][] {
                 {null, null}, {List.of(), List.of()}, {List.of("a", "b"), List.of("a", "b")}, {"admin", null}}) {
                 ClaimsBuilder cb = claims();
@@ -192,7 +192,7 @@ class AxiamRequireRoleClaimTest {
                 MockWebServer axiam = new MockWebServer();
                 AxiamClient client = AxiamClient.builder(axiam.url("/").toString(), "acme").build()) {
             AxiamAuthenticationFilter filter =
-                    new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString()), TENANT);
+                    new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience()), TENANT);
             MockMvc mvc = MockMvcBuilders.standaloneSetup(new Controller())
                     .addFilters(filter)
                     .addInterceptors(new AxiamAuthorizationInterceptor(client))
