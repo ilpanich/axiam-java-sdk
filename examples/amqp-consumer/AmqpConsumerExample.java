@@ -17,7 +17,8 @@ import java.nio.charset.StandardCharsets;
  * Demonstrates {@link AmqpConsumer#consume} (CONTRACT.md &sect;8): every
  * delivery's HMAC-SHA256 signature is verified BEFORE the handler runs, and
  * the handler may throw {@link ErrDrop} to force a no-requeue nack for a
- * poison message (any other handler exception nacks WITH requeue). Imports
+ * poison message (any other handler exception nacks WITH requeue, and the
+ * redelivery reaches the handler again, so a handler must be idempotent). Imports
  * ONLY public SDK entry points ({@code io.axiam.sdk.amqp.AmqpConsumer},
  * {@code io.axiam.sdk.amqp.ErrDrop}).
  *

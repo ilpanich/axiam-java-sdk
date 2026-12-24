@@ -64,7 +64,8 @@ public class UmaResourceServerExample implements WebMvcConfigurer {
     public UmaResourceServerExample() {
         this.client = AxiamClient.builder(
                         getenv("AXIAM_BASE_URL", "https://localhost:8443"),
-                        getenv("AXIAM_TENANT_SLUG", "acme"))
+                        // The /oauth2 endpoints take the tenant as a UUID, so not its slug.
+                        getenv("AXIAM_TENANT_ID", "00000000-0000-0000-0000-000000000000"))
                 .oidcClientId(getenv("AXIAM_OIDC_CLIENT_ID", "invoices-resource-server"))
                 .oidcClientSecret(getenv("AXIAM_OIDC_CLIENT_SECRET", "resource-server-secret"))
                 .build();
@@ -131,13 +132,7 @@ public class UmaResourceServerExample implements WebMvcConfigurer {
                 getenv("AXIAM_TENANT_ID", "00000000-0000-0000-0000-000000000000"));
     }
 
-    /** The guarded resource. */
-    @Bean
-    InvoiceController invoiceController() {
-        return new InvoiceController();
-    }
-
-    /** Serves invoices to callers the engine allowed. */
+    /** Serves invoices to callers the engine allowed (found by component scanning). */
     @RestController
     public static class InvoiceController {
 
@@ -164,7 +159,9 @@ public class UmaResourceServerExample implements WebMvcConfigurer {
      * @param args ignored; configuration comes from the environment
      */
     public static void main(String[] args) {
-        SpringApplication.run(UmaResourceServerExample.class, args);
+        SpringApplication app = new SpringApplication(UmaResourceServerExample.class);
+        app.setDefaultProperties(Map.of("server.port", "8081")); // where the client example looks
+        app.run(args);
     }
 
     private static String getenv(String key, String fallback) {
