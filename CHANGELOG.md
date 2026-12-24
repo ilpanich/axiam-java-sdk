@@ -74,6 +74,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Spring OIDC callback: with a client built from a tenant slug that never signed in, the code
+  exchange failed with `401` after the user had signed in. The new `axiam.oidc.tenant-id`
+  (`Options.withTenantId`, and a `tenantId` component on the record) names the tenant; without any
+  tenant UUID the login route now answers `500 configuration_error` before redirecting.
 - Spring: with `axiam.oidc.enabled=true` and an application `AxiamClient` bean under its own name,
   the context no longer fails to start with `NoUniqueBeanDefinitionException`.
   (`axiamAuthorizationWebMvcConfigurer` takes one more argument.)

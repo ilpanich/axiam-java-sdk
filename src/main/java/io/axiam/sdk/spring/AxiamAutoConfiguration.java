@@ -31,6 +31,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Zero-config Spring Boot auto-registration for {@link AxiamAuthenticationFilter}
@@ -260,7 +261,8 @@ public class AxiamAutoConfiguration {
      * (optional — confidential clients only), {@code axiam.oidc.redirect-uri}
      * (required), {@code axiam.oidc.login-path}/{@code axiam.oidc.callback-path}
      * (default {@code /oidc/login}/{@code /oidc/callback}), {@code axiam.oidc.scope},
-     * and {@code axiam.oidc.success-redirect}. Builds its own {@link AxiamClient}
+     * {@code axiam.oidc.success-redirect} and {@code axiam.oidc.tenant-id} (the tenant UUID, needed
+     * when {@code axiam.tenant-id} is a slug). Builds its own {@link AxiamClient}
      * bean (named {@code axiamOidcClient}, distinct from
      * {@link AxiamAuthorizationMvcConfiguration}'s {@code axiamClient} — the
      * two auto-configurations are independent and, if both are enabled without
@@ -331,6 +333,8 @@ public class AxiamAutoConfiguration {
          * @param redirectUri     the relying party's registered redirect URI ({@code axiam.oidc.redirect-uri} property)
          * @param scope           requested scope, space-separated ({@code axiam.oidc.scope} property), or blank for the default
          * @param successRedirect where to send the browser after a successful login ({@code axiam.oidc.success-redirect} property), or blank to fall back to the captured {@code returnTo}/a JSON summary
+         * @param tenantId        the tenant UUID of the code exchange ({@code axiam.oidc.tenant-id}), or blank
+         *                        for the client's own (&sect;12.8 rule 5)
          * @return the login-redirect + callback {@link RouterFunction}
          */
         @Bean
@@ -342,12 +346,16 @@ public class AxiamAutoConfiguration {
                 @Value("${axiam.oidc.callback-path:/oidc/callback}") String callbackPath,
                 @Value("${axiam.oidc.redirect-uri}") String redirectUri,
                 @Value("${axiam.oidc.scope:}") String scope,
-                @Value("${axiam.oidc.success-redirect:}") String successRedirect) {
+                @Value("${axiam.oidc.success-redirect:}") String successRedirect,
+                @Value("${axiam.oidc.tenant-id:}") String tenantId) {
             AxiamOidcLoginRoutes.Options options = new AxiamOidcLoginRoutes.Options(
                     loginPath, callbackPath, redirectUri,
                     scope.isBlank() ? null : scope,
                     successRedirect.isBlank() ? null : successRedirect,
                     null);
+            if (!tenantId.isBlank()) {
+                options = options.withTenantId(UUID.fromString(tenantId.trim()));
+            }
             return AxiamOidcLoginRoutes.routes(client, store, options);
         }
     }

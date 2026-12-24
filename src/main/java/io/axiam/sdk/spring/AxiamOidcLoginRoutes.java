@@ -26,6 +26,8 @@ import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
 import java.net.URI;
+import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -81,6 +83,10 @@ import java.util.function.Predicate;
 public final class AxiamOidcLoginRoutes {
 
     private static final Logger LOG = LoggerFactory.getLogger(AxiamOidcLoginRoutes.class);
+    private static final Pattern UUID_TEXT = Pattern.compile(
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+    private static final String NO_TENANT = "the login cannot be completed without a tenant UUID: set "
+            + "axiam.oidc.tenant-id (Options.withTenantId), or build the client with the tenant UUID";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private AxiamOidcLoginRoutes() {
@@ -116,10 +122,46 @@ public final class AxiamOidcLoginRoutes {
      * @param onSuccess        called with the validated token set once the exchange succeeds — the hook where an application establishes its OWN session; the SDK deliberately does not do this for you
      * @param onSuccessWithRequest like {@code onSuccess}, and also given the consumed entry and the callback request (&sect;12.8 rule 2); runs after {@code onSuccess} when both are set
      * @param allowReturnTo    optional predicate that may widen the default same-origin-relative {@code returnTo} rule; consulted, at storing and before redirecting, only for a value the default rule refuses. A predicate that throws accepts nothing
+     * @param tenantId         the tenant UUID the code exchange carries (&sect;12.8 rule 5), or
+     *                         {@code null} for the client's configured tenant when that is a UUID,
+     *                         else the one an earlier login on the client resolved. A client built
+     *                         with a tenant slug that never signs in needs it set
      */
     public record Options(String loginPath, String callbackPath, String redirectUri, @Nullable String scope,
             @Nullable String successRedirect, @Nullable Consumer<OidcTokenSet> onSuccess,
-            @Nullable SuccessHandler onSuccessWithRequest, @Nullable Predicate<String> allowReturnTo) {
+            @Nullable SuccessHandler onSuccessWithRequest, @Nullable Predicate<String> allowReturnTo,
+            @Nullable UUID tenantId) {
+
+        /**
+         * Constructor with every option but {@link #tenantId()} (the shape this record had before
+         * contract 1.75).
+         *
+         * @param loginPath            the path that starts the login flow
+         * @param callbackPath         the path AXIAM redirects back to
+         * @param redirectUri          the relying party's registered redirect URI
+         * @param scope                requested scope, or {@code null}
+         * @param successRedirect      where to send the browser after a successful login, or {@code null}
+         * @param onSuccess            called with the validated token set, or {@code null}
+         * @param onSuccessWithRequest the request-aware success hook, or {@code null}
+         * @param allowReturnTo        the {@code returnTo} predicate, or {@code null}
+         */
+        public Options(String loginPath, String callbackPath, String redirectUri, @Nullable String scope,
+                @Nullable String successRedirect, @Nullable Consumer<OidcTokenSet> onSuccess,
+                @Nullable SuccessHandler onSuccessWithRequest, @Nullable Predicate<String> allowReturnTo) {
+            this(loginPath, callbackPath, redirectUri, scope, successRedirect, onSuccess, onSuccessWithRequest,
+                    allowReturnTo, null);
+        }
+
+        /**
+         * Returns a copy of these options with the tenant of the code exchange.
+         *
+         * @param tenant the tenant UUID
+         * @return the new options
+         */
+        public Options withTenantId(UUID tenant) {
+            return new Options(loginPath, callbackPath, redirectUri, scope, successRedirect, onSuccess,
+                    onSuccessWithRequest, allowReturnTo, tenant);
+        }
 
         /**
          * Constructor with the success hook and no request-aware hook or {@code returnTo} predicate
@@ -156,7 +198,7 @@ public final class AxiamOidcLoginRoutes {
          */
         public Options withSuccessHandler(SuccessHandler handler) {
             return new Options(loginPath, callbackPath, redirectUri, scope, successRedirect, onSuccess, handler,
-                    allowReturnTo);
+                    allowReturnTo, tenantId);
         }
 
         /**
@@ -167,7 +209,7 @@ public final class AxiamOidcLoginRoutes {
          */
         public Options withAllowReturnTo(Predicate<String> predicate) {
             return new Options(loginPath, callbackPath, redirectUri, scope, successRedirect, onSuccess,
-                    onSuccessWithRequest, predicate);
+                    onSuccessWithRequest, predicate, tenantId);
         }
     }
 
@@ -193,6 +235,10 @@ public final class AxiamOidcLoginRoutes {
 
     private static ServerResponse beginLogin(AxiamClient client, OidcStateStore store, Options options,
             ServerRequest serverRequest) {
+        // §12.8 rule 5: fail before the user is sent to sign in, not after.
+        if (exchangeTenant(client, options) == null) {
+            return errorResponse(HttpStatus.INTERNAL_SERVER_ERROR, "configuration_error", NO_TENANT);
+        }
         try {
             OidcConfiguration configuration = client.oidcDiscover();
             AuthorizationRequest request = client.oidcBegin(configuration, options.redirectUri(), options.scope(), null);
@@ -263,10 +309,15 @@ public final class AxiamOidcLoginRoutes {
             return uniformStateRefusal(clear);
         }
 
+        UUID tenantId = exchangeTenant(client, options);
+        if (tenantId == null) {
+            return errorResponse(HttpStatus.INTERNAL_SERVER_ERROR, "configuration_error", NO_TENANT, clear);
+        }
+
         OidcTokenSet tokens;
         try {
             OidcConfiguration configuration = client.oidcDiscover();
-            tokens = client.oidcExchange(configuration, code, entry.codeVerifier(), entry.redirectUri(), entry.nonce(), null);
+            tokens = client.oidcExchange(configuration, code, entry.codeVerifier(), entry.redirectUri(), entry.nonce(), tenantId);
         } catch (NetworkError e) {
             LOG.debug("axiam_sdk.oidc: token exchange transport failure", e);
             return errorResponse(HttpStatus.SERVICE_UNAVAILABLE, "oidc_unavailable", "the AXIAM token endpoint is unreachable", clear);
@@ -317,6 +368,21 @@ public final class AxiamOidcLoginRoutes {
     }
 
     /** The default rule, then the integrator's predicate only for a value the default refuses. */
+    /**
+     * The tenant of the code exchange (&sect;12.8 rule 5): the option, else the client's
+     * configured tenant when it is a UUID, else the one an earlier login resolved; {@code null}
+     * when there is none.
+     */
+    private static @Nullable UUID exchangeTenant(AxiamClient client, Options options) {
+        if (options.tenantId() != null) {
+            return options.tenantId();
+        }
+        if (UUID_TEXT.matcher(client.tenantId()).matches()) {
+            return UUID.fromString(client.tenantId());
+        }
+        return client.resolvedTenantId().orElse(null);
+    }
+
     private static boolean returnToAllowed(Options options, String returnTo) {
         if (OidcLoginBinding.isSafeReturnTo(returnTo)) {
             return true;

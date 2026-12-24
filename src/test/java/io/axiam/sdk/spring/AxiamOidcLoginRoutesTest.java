@@ -225,4 +225,97 @@ class AxiamOidcLoginRoutesTest {
     private static String stripSlash(String url) {
         return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
+
+    // --- §12.8 rule 5 (contract 1.75): the tenant of the exchange --------------
+
+    private static final String RESOLVED_TENANT = "44444444-4444-4444-4444-444444444444";
+
+    @Test
+    void aSlugClientWithNoTenantIdIsRefusedBeforeTheRedirectAndAtTheCallback() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            String base = server.url("/").toString();
+            server.enqueue(OidcTestSupport.discoveryResponse(base));
+            server.start();
+            try (AxiamClient client = AxiamClient.builder(base, "acme").oidcClientId("my-app").build()) {
+                MemoryOidcStateStore store = new MemoryOidcStateStore();
+                RouterFunction<ServerResponse> routes = AxiamOidcLoginRoutes.routes(client, store,
+                        new AxiamOidcLoginRoutes.Options("/oidc/login", "/oidc/callback", "https://app.example.com/cb"));
+
+                MockHttpServletResponse login = dispatch(routes, "GET", "/oidc/login");
+
+                assertEquals(500, login.getStatus());
+                assertTrue(login.getContentAsString().contains("axiam.oidc.tenant-id"), login.getContentAsString());
+                assertEquals(0, store.size());
+                store.save(new OidcStateEntry("state-1", "nonce-1", io.axiam.sdk.Sensitive.of("verifier-1"),
+                        "https://app.example.com/cb", null, OidcLoginBinding.digest(BINDING)));
+                MockHttpServletResponse callback = dispatch(routes, "GET", "/oidc/callback?state=state-1&code=c",
+                        new jakarta.servlet.http.Cookie("__Host-axiam_oidc_bind", BINDING));
+                assertEquals(500, callback.getStatus());
+                assertEquals(0, server.getRequestCount(), "no token request");
+            }
+        }
+    }
+
+    @Test
+    void theTokenRequestCarriesTheTenantIdOption() throws Exception {
+        assertEquals(RESOLVED_TENANT, exchangedTenant(java.util.UUID.fromString(RESOLVED_TENANT), false));
+    }
+
+    @Test
+    void theTokenRequestCarriesTheTenantAnEarlierLoginResolved() throws Exception {
+        assertEquals(RESOLVED_TENANT, exchangedTenant(null, true));
+    }
+
+    /** Runs a slug-configured client through the callback and returns the token request's tenant_id. */
+    private String exchangedTenant(java.util.@org.jspecify.annotations.Nullable UUID option, boolean loginFirst)
+            throws Exception {
+        OctetKeyPair keyPair = OidcTestSupport.generateEd25519KeyPair("key-1");
+        try (MockWebServer server = new MockWebServer()) {
+            String base = server.url("/").toString();
+            server.start();
+            if (loginFirst) {
+                server.enqueue(loginResponse(RESOLVED_TENANT));
+            }
+            server.enqueue(OidcTestSupport.discoveryResponse(base));
+            server.enqueue(OidcTestSupport.tokenResponse("access-1", null, OidcTestSupport.signEdDsa(keyPair,
+                    OidcTestSupport.validIdTokenClaims(stripSlash(base), "my-app", "nonce-1"))));
+            server.enqueue(OidcTestSupport.jwksResponse(keyPair.toPublicJWK()));
+            try (AxiamClient client = AxiamClient.builder(base, "acme").orgSlug("acme")
+                    .oidcClientId("my-app").build()) {
+                if (loginFirst) {
+                    client.login("alice@example.com", "pw");
+                }
+                MemoryOidcStateStore store = new MemoryOidcStateStore();
+                store.save(new OidcStateEntry("state-1", "nonce-1", io.axiam.sdk.Sensitive.of("verifier-1"),
+                        "https://app.example.com/cb", "/done", OidcLoginBinding.digest(BINDING)));
+                AxiamOidcLoginRoutes.Options options = new AxiamOidcLoginRoutes.Options(
+                        "/oidc/login", "/oidc/callback", "https://app.example.com/cb");
+                if (option != null) {
+                    options = options.withTenantId(option);
+                }
+                MockHttpServletResponse response = dispatch(
+                        AxiamOidcLoginRoutes.routes(client, store, options), "GET",
+                        "/oidc/callback?state=state-1&code=code-1",
+                        new jakarta.servlet.http.Cookie("__Host-axiam_oidc_bind", BINDING));
+                assertEquals(302, response.getStatus(), response.getContentAsString());
+                if (loginFirst) {
+                    server.takeRequest();
+                }
+                server.takeRequest();
+                return server.takeRequest().getRequestUrl().queryParameter("tenant_id");
+            }
+        }
+    }
+
+    private static MockResponse loginResponse(String tenantId) {
+        java.util.Base64.Encoder url = java.util.Base64.getUrlEncoder().withoutPadding();
+        String token = url.encodeToString("{\"alg\":\"EdDSA\"}".getBytes()) + "." + url.encodeToString(
+                ("{\"sub\":\"u\",\"tenant_id\":\"" + tenantId + "\",\"exp\":4000000000}").getBytes()) + ".sig";
+        return new MockResponse()
+                .addHeader("Set-Cookie", "axiam_access=" + token + "; Path=/; HttpOnly")
+                .setHeader("Content-Type", "application/json")
+                .setBody("{\"user\":{\"id\":\"11111111-1111-1111-1111-111111111111\",\"username\":\"alice\","
+                        + "\"email\":\"alice@example.com\"},\"session_id\":\"22222222-2222-2222-2222-222222222222\","
+                        + "\"expires_in\":900}");
+    }
 }

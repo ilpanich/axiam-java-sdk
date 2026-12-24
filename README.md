@@ -949,7 +949,13 @@ dependency — an OIDC login route is too large a behavioral surface to add
 silently). Additional properties: `axiam.oidc.client-id` (required),
 `axiam.oidc.client-secret` (confidential clients only), `axiam.oidc.redirect-uri`
 (required), `axiam.oidc.login-path`/`axiam.oidc.callback-path` (default
-`/oidc/login`/`/oidc/callback`), `axiam.oidc.scope`, `axiam.oidc.success-redirect`.
+`/oidc/login`/`/oidc/callback`), `axiam.oidc.scope`, `axiam.oidc.success-redirect`,
+`axiam.oidc.tenant-id`.
+
+**The tenant of the code exchange (§12.8 rule 5).** The exchange carries a tenant UUID:
+`axiam.oidc.tenant-id` (`Options.withTenantId`), else the client's tenant when it was built with a
+UUID, else the one an earlier login on that client resolved. With a tenant slug and none of the
+others, both routes answer `500 configuration_error` and nobody is sent to sign in.
 
 **The callback is bound to the browser that started the login (1.4.0;
 CONTRACT §12.8, C7).** The login route sets a fresh 32-byte random value as the
