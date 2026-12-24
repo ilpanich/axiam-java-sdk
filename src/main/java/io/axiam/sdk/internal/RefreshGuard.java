@@ -59,6 +59,9 @@ public final class RefreshGuard {
 
     private volatile @Nullable Cached current;
 
+    // Test seam: runs once a result is published and before its slot is vacated.
+    volatile @Nullable Runnable afterPublishHook;
+
     // §9 rule 8: a result or a flight of an earlier session is neither handed out nor joined.
     private final LongSupplier sessionGeneration;
 
@@ -154,7 +157,8 @@ public final class RefreshGuard {
             }
 
             Flight running = inFlight.get();
-            if (running != null && running.generation() == generation) {
+            // §9 rule 6(d): a settled flight still waiting to be vacated is not joined.
+            if (running != null && running.generation() == generation && !running.future().isDone()) {
                 CompletableFuture<TokenPair> existing = running.future();
                 lock.unlock(); // release before blocking on join()
                 try {
@@ -183,6 +187,10 @@ public final class RefreshGuard {
                 TokenPair result = onItsOwnThread(doRefresh); // POST /api/v1/auth/refresh
                 current = new Cached(generation, observedAccessToken, result); // cached BEFORE the slot is vacated (see above)
                 future.complete(result);
+                Runnable hook = afterPublishHook;
+                if (hook != null) {
+                    hook.run();
+                }
                 return result;
             } catch (Throwable t) {
                 // Publish to every waiter first, THEN vacate the slot, so no

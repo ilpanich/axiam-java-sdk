@@ -29,6 +29,23 @@ class SettledRefreshAndReplayWindowTest {
     }
 
     @Test
+    void aSettledRefreshStillAwaitingItsSlotIsNotJoined() {
+        RefreshGuard guard = new RefreshGuard();
+        AtomicInteger calls = new AtomicInteger();
+        java.util.function.Supplier<TokenPair> refresh =
+                () -> new TokenPair("access-" + calls.incrementAndGet(), "r", 0L);
+        guard.afterPublishHook = () -> {
+            guard.afterPublishHook = null;
+            // a 401 that refused some other token than the one just replaced
+            assertEquals("access-2", guard.refreshIfNeeded("refused", refresh).access());
+        };
+
+        guard.refreshIfNeeded("access-0", refresh);
+
+        assertEquals(2, calls.get());
+    }
+
+    @Test
     void aNonceIsStillKnownAtTheLastInstantItsMessageIsAccepted() {
         NonceStore store = new NonceStore(Duration.ofSeconds(60));
         Instant now = Instant.parse("2026-01-01T00:00:00Z");

@@ -89,6 +89,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A refresh that has settled, but whose slot is not yet freed, no longer answers an explicit
+  `refresh()` or a `401` that refused the current token (contract 9 rule 6(d)).
 - The transport no longer re-sends a refresh or a logout on a fresh connection when the pooled one
   drops: a single-use refresh token sent twice reads as theft.
 - A request belongs to the session it was sent under: a `401` (gRPC `UNAUTHENTICATED`) handled after a login, logout or close is neither refreshed nor replayed (contract 9 rule 8).
