@@ -39,6 +39,7 @@ public final class Sessionless {
         builder.interceptors().clear();
         builder.networkInterceptors().clear();
         return builder
+                .addNetworkInterceptor(new NoResend())
                 .cookieJar(CookieJar.NO_COOKIES)
                 .authenticator(Authenticator.NONE)
                 .proxyAuthenticator(Authenticator.NONE)

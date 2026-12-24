@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- A `307`/`308`, `408` or `503` with `Retry-After: 0` answer to a write or a sign-in now surfaces as
+  an error; the transport no longer repeats the request. Point the client at the address that does
+  not redirect.
 - A sign-in that completes after a later-started one has signed in now throws `AuthError`.
 - `deviceLogin`, `devicePoll`, `cibaAwait` and `cibaPoll` are abandoned with `AuthError` when the
   client signs in or out while they run, also when they were started without a session. Start the
@@ -100,6 +103,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A write, sign-in or single-use credential is also not sent again when the answer is `307`, `308`,
+  `408`, or `503` with `Retry-After: 0`; the answer reaches the caller as an error. Reads behave as
+  before.
 - A `401` or gRPC `UNAUTHENTICATED` that arrives for a token already replaced by a refresh is
   replayed with the current token; no second refresh is made (contract 9 rule 6(d)).
 - Sign-ins are ordered by when they started: an older one that finishes late no longer replaces a

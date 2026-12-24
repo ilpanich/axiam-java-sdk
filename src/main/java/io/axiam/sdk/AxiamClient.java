@@ -811,7 +811,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 .writeTimeout(b.writeTimeout)
                 .addInterceptor(new io.axiam.sdk.rest.AuthInterceptor(refreshGuard, session))
                 .authenticator(new io.axiam.sdk.rest.AuthAuthenticator(refreshGuard, session))
-                .addNetworkInterceptor(session::guardSessionCookies);
+                .addNetworkInterceptor(session::guardSessionCookies)
+                .addNetworkInterceptor(new io.axiam.sdk.internal.NoResend());
 
         this.httpClient = clientBuilder.build();
         this.session.attachHttpClient(this.httpClient);

@@ -56,6 +56,8 @@ class NeverResendTest {
     private static final class Server extends Dispatcher {
         volatile String armed;
         volatile boolean once;
+        /** What the armed path answers instead of dropping the connection, when set. */
+        volatile Integer status;
         final AtomicBoolean dropped = new AtomicBoolean();
         final List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
         String base;
@@ -75,7 +77,19 @@ class NeverResendTest {
             requests.add(request);
             String suffix = armed;
             if (suffix != null && path.endsWith(suffix) && (!once || dropped.compareAndSet(false, true))) {
-                return new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST);
+                Integer code = status;
+                if (code == null) {
+                    return new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST);
+                }
+                // each answer OkHttp would otherwise follow with the same request again, once
+                MockResponse refusal = new MockResponse().setResponseCode(code);
+                if (code == 503) {
+                    refusal.addHeader("Retry-After", "0");
+                }
+                if (code == 307 || code == 308) {
+                    refusal.addHeader("Location", request.getRequestUrl().toString());
+                }
+                return refusal;
             }
             if (path.equals("/.well-known/openid-configuration")) {
                 try {
@@ -223,6 +237,32 @@ class NeverResendTest {
 
     @Test
     void aRequestTheServerReadAndDroppedIsNotSentAgain() {
+        assertEachIsReceivedOnce(null);
+    }
+
+    @Test
+    void anAnswerTheTransportWouldFollowDoesNotSendTheRequestAgain() {
+        for (int status : new int[] {307, 308, 408, 503}) {
+            assertEachIsReceivedOnce(status);
+        }
+    }
+
+    @Test
+    void aReadStillFollowsARetryAfterZero() {
+        try (AxiamClient client = client()) {
+            client.login("u@example.com", "pw");
+            server.requests.clear();
+            server.status = 503;
+            server.once = true;
+            server.armed = "/authz/check";
+
+            client.can("read", ID.toString());
+
+            assertEquals(2, server.requests.size());
+        }
+    }
+
+    private void assertEachIsReceivedOnce(Integer status) {
         List<String> expected = new ArrayList<>();
         List<String> received = new ArrayList<>();
         int n = 0;
@@ -231,6 +271,7 @@ class NeverResendTest {
                 client.login("u@example.com", "pw");
                 client.can("read", ID.toString()); // leaves a pooled connection
                 server.requests.clear();
+                server.status = status;
                 server.armed = operation.path();
                 Throwable failure = null;
                 try {
@@ -239,6 +280,7 @@ class NeverResendTest {
                     failure = e;
                 }
                 server.armed = null;
+                server.status = null;
                 long count = server.requests.stream()
                         .filter(r -> r.getRequestUrl().encodedPath().endsWith(operation.path())).count();
                 expected.add("#" + n + " " + operation.path() + " x1");
@@ -247,7 +289,7 @@ class NeverResendTest {
                 n++;
             }
         }
-        assertEquals(String.join("\n", expected), String.join("\n", received));
+        assertEquals(String.join("\n", expected), String.join("\n", received), "status " + status);
     }
 
     @Test
@@ -276,7 +318,7 @@ class NeverResendTest {
                 public MockResponse dispatch(RecordedRequest request) {
                     MockResponse answer = server.dispatch(request);
                     String path = request.getRequestUrl().encodedPath();
-                    if (path.endsWith("/mfa/confirm") && first.getAndSet(false)) {
+                    if (path.endsWith("/mfa/enroll") && first.getAndSet(false)) {
                         return new MockResponse().setResponseCode(401);
                     }
                     if (path.endsWith("/auth/refresh")) {
@@ -287,7 +329,7 @@ class NeverResendTest {
                 }
             });
 
-            client.mfaConfirm("000000");
+            client.mfaEnroll();
 
             assertEquals(3, server.requests.size(), "write, refresh, replay");
         }

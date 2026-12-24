@@ -1,0 +1,58 @@
+package io.axiam.sdk.internal;
+
+import okhttp3.Interceptor;
+import okhttp3.Request;
+import okhttp3.Response;
+
+import java.io.IOException;
+
+/**
+ * CONTRACT.md &sect;34.2 P11: the answers OkHttp follows up by sending the same request again,
+ * body and all, are not followed for a request that is not a read. A network interceptor, so it
+ * runs below OkHttp's follow-up logic: it takes away what that logic acts on and leaves the status
+ * to reach the caller.
+ *
+ * <p>A {@code 307} or {@code 308} loses its {@code Location}, and a {@code 503} its
+ * {@code Retry-After: 0}. A {@code 408} needs nothing here: OkHttp repeats one only when
+ * {@code retryOnConnectionFailure} is on, which it is not for these requests.
+ */
+public final class NoResend implements Interceptor {
+
+    /** The POSTs that change nothing and are retried anyway (&sect;16.2). */
+    private static final String[] READS = {"/api/v1/authz/check", "/api/v1/authz/check/batch",
+            "/oauth2/introspect"};
+
+    /** Creates the interceptor. */
+    public NoResend() {
+    }
+
+    @Override
+    public Response intercept(Chain chain) throws IOException {
+        Request request = chain.request();
+        Response response = chain.proceed(request);
+        if (isRead(request)) {
+            return response;
+        }
+        if (response.code() == 307 || response.code() == 308) {
+            return response.newBuilder().removeHeader("Location").build();
+        }
+        String retryAfter = response.header("Retry-After");
+        if (response.code() == 503 && retryAfter != null && retryAfter.matches("0+")) {
+            return response.newBuilder().removeHeader("Retry-After").build();
+        }
+        return response;
+    }
+
+    private static boolean isRead(Request request) {
+        if ("GET".equals(request.method()) || "HEAD".equals(request.method())) {
+            return true;
+        }
+        String path = request.url().encodedPath();
+        for (String read : READS) {
+            if (path.endsWith(read)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
