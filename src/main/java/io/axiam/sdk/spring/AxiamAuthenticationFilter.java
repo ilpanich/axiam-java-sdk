@@ -20,10 +20,13 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.jspecify.annotations.Nullable;
 
+import org.springframework.http.HttpMethod;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -95,7 +98,8 @@ import java.util.function.Supplier;
  * locally, the same double-submit check the AXIAM server performs on its
  * own endpoints (&sect;3) — {@code AxiamAutoConfiguration} therefore exempts
  * requests carrying a Bearer header or an {@code axiam_access} cookie, and only
- * those, from Spring Security's own CSRF filter.
+ * those, from Spring Security's own CSRF filter; on {@code POST /logout}, which
+ * this filter never sees, only a Bearer header is exempt.
  *
  * <p><strong>MCP resource-server challenge (CONTRACT.md &sect;28, opt-in):</strong>
  * pass {@code resourceMetadataUrl} to {@link #AxiamAuthenticationFilter(JwksVerifier, String, String)}
@@ -128,6 +132,9 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
     private static final String BEARER_PREFIX = "Bearer ";
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS");
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static final RequestMatcher LOGOUT =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/logout");
 
     private final JwksVerifier jwksVerifier;
     private final String configuredTenantId;
@@ -364,12 +371,15 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
     }
 
     /**
-     * Whether {@code request} carries a credential this filter reads, and therefore one whose
-     * cross-site protection this filter provides itself (&sect;3a). The same extraction as
-     * {@link #doFilterInternal}, so the two cannot disagree.
+     * Whether {@code request} carries a credential whose cross-site protection Spring's CSRF token
+     * is not needed for (&sect;3a): a Bearer token, or an {@code axiam_access} cookie on a request
+     * this filter sees and checks itself. {@code POST /logout} is answered by Spring Security's
+     * {@code LogoutFilter} before this filter runs, so a cookie alone exempts nothing there. The
+     * same extraction as {@link #doFilterInternal}, so the two cannot disagree.
      */
-    static boolean presentsCredential(HttpServletRequest request) {
-        return extractToken(request) != null;
+    static boolean exemptFromSpringCsrf(HttpServletRequest request) {
+        Credential credential = extractToken(request);
+        return credential != null && !(credential.fromCookie() && LOGOUT.matches(request));
     }
 
     /** A verified-candidate token plus whether it was sourced from the {@code axiam_access} cookie. */

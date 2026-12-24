@@ -234,6 +234,35 @@ class SessionIdentityTest {
         assertEquals("local-user", name(before));
     }
 
+    // --- logout -------------------------------------------------------------
+
+    @Test
+    void aCookieOnlyLogoutNeedsSpringsCsrfTokenAndABearerLogoutDoesNot() throws Exception {
+        start(DefaultChain.class);
+        String token = tokens.sign(GuardTokens.claims());
+
+        MockHttpServletRequest crossSite = post("/logout", session());
+        crossSite.setCookies(new jakarta.servlet.http.Cookie("axiam_access", token));
+        MockHttpServletResponse refused = new MockHttpServletResponse();
+        chain.doFilter(crossSite, refused, (req, res) -> { });
+        assertEquals(403, refused.getStatus());
+
+        MockHttpServletRequest bearer = post("/logout", null);
+        bearer.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse admitted = new MockHttpServletResponse();
+        chain.doFilter(bearer, admitted, (req, res) -> { });
+        assertEquals(302, admitted.getStatus());
+    }
+
+    private static MockHttpServletRequest post(String path, MockHttpSession session) {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+        request.setServletPath(path);
+        if (session != null) {
+            request.setSession(session);
+        }
+        return request;
+    }
+
     private static UsernamePasswordAuthenticationToken local() {
         return UsernamePasswordAuthenticationToken.authenticated(
                 "local-user", "n/a", AuthorityUtils.createAuthorityList("ROLE_USER"));

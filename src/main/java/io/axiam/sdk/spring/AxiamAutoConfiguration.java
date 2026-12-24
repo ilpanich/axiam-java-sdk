@@ -131,7 +131,8 @@ public class AxiamAutoConfiguration {
      * request via {@code filter}, unless the consuming application already defines its own.
      *
      * <p>Spring Security's CSRF protection stays on for every request that presents no AXIAM
-     * credential (no {@code Authorization: Bearer} header and no {@code axiam_access} cookie).
+     * credential (no {@code Authorization: Bearer} header and no {@code axiam_access} cookie),
+     * and for a {@code POST /logout} with only the cookie.
      * @param http   the {@code HttpSecurity} builder to configure
      * @param filter the {@link AxiamAuthenticationFilter} bean to register
      * @return the default {@link SecurityFilterChain}
@@ -146,9 +147,10 @@ public class AxiamAutoConfiguration {
                 // filter's to protect — a Bearer header cannot be set cross-site,
                 // and an axiam_access cookie is held to the X-CSRF-Token /
                 // axiam_csrf double-submit check — so Spring's CSRF token is not
-                // asked of it. Every other request (the application's own session,
+                // asked of it. POST /logout is the exception for the cookie: LogoutFilter
+                // answers it before this filter runs. Every other request (the application's own session,
                 // for one) keeps Spring Security's CSRF protection.
-                .csrf(csrf -> csrf.ignoringRequestMatchers(AxiamAuthenticationFilter::presentsCredential))
+                .csrf(csrf -> csrf.ignoringRequestMatchers(AxiamAuthenticationFilter::exemptFromSpringCsrf))
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
                 .addFilterBefore(filter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
