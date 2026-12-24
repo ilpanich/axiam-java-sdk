@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- A sign-in that completes after a later-started one has signed in now throws `AuthError`.
+- `deviceLogin`, `devicePoll`, `cibaAwait` and `cibaPoll` are abandoned with `AuthError` when the
+  client signs in or out while they run, also when they were started without a session. Start the
+  grant again. A device grant used to sign another party in needs its own `AxiamClient`.
 - `oidcExchange` throws `AuthError` (reason `id_token_missing`) when a nonce is expected or the
   answer's scope contains `openid` and there is no `id_token`. AXIAM always sends one.
 - A gRPC check made without an access token (before signing in, or when your token supplier
@@ -96,6 +100,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A `401` or gRPC `UNAUTHENTICATED` that arrives for a token already replaced by a refresh is
+  replayed with the current token; no second refresh is made (contract 9 rule 6(d)).
+- Sign-ins are ordered by when they started: an older one that finishes late no longer replaces a
+  newer session.
+- A device or CIBA poll belongs to the session it was started in; after a sign-in or logout nothing
+  more is sent and no answer is returned.
+- The tenant remembered for `opaqueEnrollmentForSelf` ends with its session: after a logout, or a
+  sign-in that names no user, no record is sealed for the previous user's tenant.
 - A code exchange answered without the ID token it asked for is refused and its tokens are
   dropped (OIDC Core 3.1.3.3). A refresh is not affected.
 - gRPC: a call with no access token is no longer sent.

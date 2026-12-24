@@ -769,6 +769,7 @@ public final class GrpcAuthzClient implements AutoCloseable {
 
     private <T> T callWithRefreshRetry(Supplier<T> call) {
         long sentUnder = session.sessionGeneration(); // §9 rule 8
+        String sentWith = currentAccessToken(refreshGuard, session);
         try {
             return call.get();
         } catch (StatusRuntimeException e) {
@@ -779,7 +780,7 @@ public final class GrpcAuthzClient implements AutoCloseable {
             // entering the guard would only spend a wire call on nothing.
             if (isUnauthenticated(e) && !session.hasAdoptedAccessToken()) {
                 requireSameSession(sentUnder);
-                doRefresh(sentUnder);
+                refreshUnlessRotated(sentUnder, sentWith);
                 requireSameSession(sentUnder);
                 try {
                     return call.get();
@@ -793,6 +794,7 @@ public final class GrpcAuthzClient implements AutoCloseable {
 
     private <T> CompletableFuture<T> callAsyncWithRefreshRetry(Supplier<ListenableFuture<T>> call) {
         long sentUnder = session.sessionGeneration(); // §9 rule 8
+        String sentWith = currentAccessToken(refreshGuard, session);
         return toCompletableFuture(call.get())
                 .handle((result, error) -> {
                     if (error == null) {
@@ -803,7 +805,7 @@ public final class GrpcAuthzClient implements AutoCloseable {
                     if (isUnauthenticated(cause) && !session.hasAdoptedAccessToken()) {
                         return CompletableFuture.runAsync(() -> {
                                     requireSameSession(sentUnder);
-                                    doRefresh(sentUnder);
+                                    refreshUnlessRotated(sentUnder, sentWith);
                                 })
                                 .thenCompose(unused -> {
                                     requireSameSession(sentUnder);
@@ -827,6 +829,17 @@ public final class GrpcAuthzClient implements AutoCloseable {
         if (session.sessionGeneration() != sentUnder) {
             throw new AuthError("the session changed while the call was in flight (login, logout or close); "
                     + "it is not repeated under the new one");
+        }
+    }
+
+    /**
+     * §9 rule 6(d): when the token has changed since the refused call was sent, the refusal is
+     * about the old one, and the replay goes out with the current token without a refresh.
+     */
+    private void refreshUnlessRotated(long sentUnder, @Nullable String sentWith) {
+        String current = currentAccessToken(refreshGuard, session);
+        if (sentWith == null || current == null || current.equals(sentWith)) {
+            doRefresh(sentUnder);
         }
     }
 

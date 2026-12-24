@@ -53,9 +53,13 @@ class SessionMatrixGrpcTest {
     private static final String REFRESH = "/api/v1/auth/refresh";
 
     private static String token(String who) {
+        return token(who, 900);
+    }
+
+    private static String token(String who, int lifetime) {
         Base64.Encoder b64 = Base64.getUrlEncoder().withoutPadding();
         String payload = "{\"sub\":\"" + who + "\",\"tenant_id\":\"" + TENANT + "\",\"org_id\":\"" + ORG
-                + "\",\"jti\":\"j-" + who + "\",\"exp\":" + (System.currentTimeMillis() / 1000 + 900) + "}";
+                + "\",\"jti\":\"j-" + who + "\",\"exp\":" + (System.currentTimeMillis() / 1000 + lifetime) + "}";
         return b64.encodeToString("{}".getBytes(StandardCharsets.UTF_8)) + "."
                 + b64.encodeToString(payload.getBytes(StandardCharsets.UTF_8)) + ".s";
     }
@@ -83,6 +87,7 @@ class SessionMatrixGrpcTest {
         final AtomicReference<Gate> refreshGate = new AtomicReference<>();
         volatile String who = "a";
         volatile String maxAge = "";
+        volatile int lifetime = 900;
 
         @Override
         public MockResponse dispatch(RecordedRequest request) {
@@ -98,7 +103,7 @@ class SessionMatrixGrpcTest {
             }
             if (path.equals(LOGIN) || path.equals(REFRESH)) {
                 return new MockResponse()
-                        .addHeader("Set-Cookie", "axiam_access=" + token(user) + "; Path=/" + maxAge)
+                        .addHeader("Set-Cookie", "axiam_access=" + token(user, lifetime) + "; Path=/" + maxAge)
                         .addHeader("Set-Cookie", "axiam_refresh=r-" + user + "; Path=" + REFRESH)
                         .addHeader("X-CSRF-Token", "c-" + user)
                         .setBody("{\"session_id\":\"55555555-5555-5555-5555-555555555555\",\"expires_in\":900}");
@@ -394,6 +399,28 @@ class SessionMatrixGrpcTest {
         assertEquals(List.of("a", "b", "b"), authz.subjects);
     }
 
+    /** Contract 9 rule 6(d): an UNAUTHENTICATED for an earlier token refreshes nothing. */
+    @Test
+    void aLateUnauthenticatedForAnEarlierTokenIsReplayedWithoutASecondRefresh() throws Exception {
+        for (boolean async : new boolean[] {false, true}) {
+            reset();
+            open();
+            Gate gate = new Gate();
+            authz.gate = gate;
+            authz.refuseNext = true;
+            CompletableFuture<GrpcAuthzClient.AccessResult> call = check(async);
+            gate.await();
+            rest.lifetime = 1200; // the refresh answers with another token
+            client.refresh();
+            gate.released.countDown();
+
+            call.get(15, TimeUnit.SECONDS);
+            assertEquals(1, rest.count(REFRESH), "async=" + async);
+            assertEquals(2, authz.subjects.size(), "async=" + async);
+            rest.lifetime = 900;
+        }
+    }
+
     /** A gRPC call with no access token fails here and is not sent. */
     @Test
     void aCallWithoutAnAccessTokenIsRefusedLocally() throws Exception {
@@ -411,3 +438,4 @@ class SessionMatrixGrpcTest {
         assertEquals(0, authz.subjects.size());
     }
 }
+

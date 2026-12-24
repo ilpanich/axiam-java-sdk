@@ -213,21 +213,6 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private final byte @Nullable [] clientKeyPem;
     private final SessionState session;
 
-    /**
-     * CONTRACT.md &sect;5.2.2 — the tenant the signed-in principal's record
-     * <em>lives</em> in, as reported by the login response.
-     *
-     * <p>Distinct from {@link #tenantId}, which is the tenant being acted on:
-     * the two diverge for an organization-level principal that has selected
-     * another one. Read by {@link #opaqueEnrollmentForSelf(char[])}, which must
-     * seal a &sect;23 record against the account's own tenant rather than
-     * whichever one this client is currently pointed at.
-     *
-     * <p>{@code volatile} for the same reason the rest of the session state is
-     * thread-safe: a client is shared, and a login on one thread must be
-     * visible to an enrolment on another. {@code null} until a login completes.
-     */
-    private volatile @Nullable UUID principalTenantId;
 
     // CONTRACT.md §12 OIDC/SSO relying-party state — see the Builder's
     // oidcClientId/oidcClientSecret/oidcDiscoveryTtl/oidcClockSkew.
@@ -886,7 +871,6 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         this.clientCertPem = other.clientCertPem;
         this.clientKeyPem = other.clientKeyPem;
         this.session = other.session;
-        this.principalTenantId = other.principalTenantId;
         this.oidcClientId = other.oidcClientId;
         this.oidcClientSecret = other.oidcClientSecret;
         this.oidcClockSkewSec = other.oidcClockSkewSec;
@@ -2204,7 +2188,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      *     {@link #opaqueEnrollment(char[])} otherwise
      */
     public OpaqueEnrollment opaqueEnrollmentForSelf(char[] password) {
-        UUID principalTenantId = this.principalTenantId;
+        UUID principalTenantId = session.principalTenantId();
         if (principalTenantId == null) {
             throw new NetworkError(
                     "OPAQUE: no principal tenant is known yet — sign in before building a "
@@ -4012,6 +3996,17 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     }
 
     /**
+     * A device or CIBA poll belongs to the session in effect when it started, or to "no
+     * session": a sign-in, logout or close since then abandons it, and nothing more is sent.
+     */
+    private void requirePollSession(long askedUnder) {
+        if (session.sessionGeneration() != askedUnder) {
+            throw new AuthError("the session changed (login, logout or close) while polling; the poll "
+                    + "is abandoned");
+        }
+    }
+
+    /**
      * {@link #devicePoll(Sensitive, UUID, OidcConfiguration)} as {@code deviceLogin} calls it: the
      * &sect;16 retry inside the poll never waits past {@code deadline} (&sect;14.2 rule 4) and
      * sleeps on {@code clock}. A bare poll ({@code null}, {@code null}) keeps the unbounded
@@ -4020,6 +4015,13 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     OidcTokenSet devicePoll(Sensitive deviceCode, @Nullable UUID tenantId,
             @Nullable OidcConfiguration configuration, io.axiam.sdk.oidc.@Nullable CibaClock clock,
             java.time.@Nullable Instant deadline) {
+        return devicePoll(deviceCode, tenantId, configuration, clock, deadline, session.sessionGeneration());
+    }
+
+    /** A poll of the grant that belongs to the session {@code askedUnder} (§9 rule 8). */
+    private OidcTokenSet devicePoll(Sensitive deviceCode, @Nullable UUID tenantId,
+            @Nullable OidcConfiguration configuration, io.axiam.sdk.oidc.@Nullable CibaClock clock,
+            java.time.@Nullable Instant deadline, long askedUnder) {
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
         // §14.1 rule 3: the poll names its client on EVERY poll (the server reads the client
         // before it looks at the device code), and rule 2: it sends the client's credential by
@@ -4046,6 +4048,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         io.axiam.sdk.internal.Retry.Pacer pacer = pollPacer(clock, deadline);
         JsonNode wire = io.axiam.sdk.internal.StatusRetry.run(retryEnabled, telemetry, "device_poll", pacer, n -> {
             ensureOpen();
+            requirePollSession(askedUnder);
             Response response;
             try {
                 response = executeFormPost(pollHttpClient, url, form);
@@ -4065,6 +4068,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 return readJson(response);
             }
         });
+        requirePollSession(askedUnder);
         // No nonce: the device grant has no authorization request to carry one.
         return buildTokenSet(wire, config, null);
     }
@@ -4084,6 +4088,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             @Nullable OidcConfiguration configuration, Consumer<DeviceAuthorization> onUserCode,
             io.axiam.sdk.oidc.CibaClock clock) {
         Objects.requireNonNull(onUserCode, "onUserCode");
+        long askedUnder = session.sessionGeneration();
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
         DeviceAuthorization authorization = deviceAuthorize(scope, tenantId, config);
         java.time.Instant deadline = clock.now().plusSeconds(authorization.expiresIn());
@@ -4121,9 +4126,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             }
             // outside the catches below, which wait out a NetworkError: a closed client stops here
             ensureOpen();
+            requirePollSession(askedUnder);
 
             try {
-                return devicePoll(authorization.deviceCode(), tenantId, config, clock, deadline);
+                return devicePoll(authorization.deviceCode(), tenantId, config, clock, deadline, askedUnder);
             } catch (OAuthProtocolError e) {
                 switch (e.error()) {
                     case "authorization_pending" -> {
@@ -4824,7 +4830,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // reset the two paths below settle for, because it is an actual one.
         session.adopt(signIn, null, () -> {
             if (scope != null && scope.principalTenantId() != null) {
-                this.principalTenantId = scope.principalTenantId();
+                session.recordPrincipalTenant(scope.principalTenantId());
             }
             session.recordPrincipalScope(
                     organizationLevel, scope == null ? null : scope.reachableTenantIds());
@@ -5291,12 +5297,13 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     public OidcTokenSet cibaPoll(Sensitive authReqId, @Nullable UUID tenantId,
                                  @Nullable OidcConfiguration configuration) {
         ensureOpen();
+        long askedUnder = session.sessionGeneration();
         // The credential is checked before discovery, as before: no request without one.
         appendCibaClientAuth(new FormBody.Builder(), "cibaPoll");
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
         JsonNode wire;
         try {
-            wire = cibaRedeem(authReqId, tenantId, config, pollPacer(null, null));
+            wire = cibaRedeem(authReqId, tenantId, config, pollPacer(null, null), askedUnder);
         } catch (CibaTransientFailure t) {
             throw t.error;
         }
@@ -5333,7 +5340,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * {@code 200} whose body does not parse, leaves as itself.
      */
     private JsonNode cibaRedeem(Sensitive authReqId, @Nullable UUID tenantId, OidcConfiguration config,
-                                io.axiam.sdk.internal.Retry.Pacer pacer) {
+                                io.axiam.sdk.internal.Retry.Pacer pacer, long askedUnder) {
         FormBody.Builder form = new FormBody.Builder()
                 .add("grant_type", CIBA_GRANT_TYPE)
                 .add("auth_req_id", authReqId.expose());
@@ -5341,8 +5348,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         FormBody body = form.build();
         String url = oauth2Url(preferredEndpoint(config, MtlsEndpointAliases::token_endpoint,
                 config.token_endpoint()), tenantId);
-        return io.axiam.sdk.internal.StatusRetry.run(retryEnabled, telemetry, "ciba_poll", pacer, n -> {
+        JsonNode answer = io.axiam.sdk.internal.StatusRetry.run(retryEnabled, telemetry, "ciba_poll", pacer, n -> {
             ensureOpen();
+            requirePollSession(askedUnder);
             Request request = new Request.Builder().url(url).post(body).build();
             Response response;
             try {
@@ -5371,6 +5379,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 return readJson(response);
             }
         });
+        requirePollSession(askedUnder);
+        return answer;
     }
 
     /** {@link #cibaPoll(Sensitive, UUID, OidcConfiguration)} with the client's tenant and a discovered document.
@@ -5440,6 +5450,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     public OidcTokenSet cibaAwait(io.axiam.sdk.oidc.CibaInitiateResponse initiated, @Nullable UUID tenantId,
                                   @Nullable OidcConfiguration configuration,
                                   io.axiam.sdk.oidc.@Nullable CibaClock clock) {
+        long askedUnder = session.sessionGeneration();
         io.axiam.sdk.oidc.CibaClock waitOn = clock != null ? clock : io.axiam.sdk.oidc.CibaClock.system();
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
         java.time.Instant deadline = initiated.receivedAt().plusSeconds(initiated.expiresIn());
@@ -5458,10 +5469,11 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 throw new NetworkError("CIBA polling was interrupted", e);
             }
             ensureOpen();
+            requirePollSession(askedUnder);
             JsonNode wire;
             try {
                 // §34.2 P10: the in-poll §16 retry never waits past the deadline, and sleeps on the clock.
-                wire = cibaRedeem(initiated.authReqId(), tenantId, config, pollPacer(waitOn, deadline));
+                wire = cibaRedeem(initiated.authReqId(), tenantId, config, pollPacer(waitOn, deadline), askedUnder);
             } catch (OAuthProtocolError e) {
                 switch (e.error()) {
                     case "authorization_pending", "rate_limit_exceeded" -> {

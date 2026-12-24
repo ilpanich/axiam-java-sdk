@@ -1133,6 +1133,9 @@ is an `OAuthProtocolError`, never retried; a client registered for DPoP, which t
 cannot prove, meets it on the first poll. An interrupt during the inter-poll sleep restores the thread's
 interrupt flag rather than swallowing it, so a shutting-down device can observe it.
 
+A device or CIBA poll belongs to the session in effect when it started (or to none): a sign-in,
+`logout()` or `close()` on the same client abandons it with `AuthError`.
+
 Per §14.3 rule 4, `deviceLogin` **returns** the token set; this SDK does not adopt
 it, matching its `loginClientCredentials` posture.
 

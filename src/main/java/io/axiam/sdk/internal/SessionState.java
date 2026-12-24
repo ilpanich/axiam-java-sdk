@@ -95,6 +95,11 @@ public final class SessionState {
     // How many times logout or close ran: a sign-in started before one adopts nothing.
     private long endings;
     private boolean signInStarted;
+    // §9 rule 8: sign-ins are ordered by when they were started, not by when they finish.
+    private long signInsStarted;
+    private long lastAdopted;
+    // §5.2.2 rule 2: the tenant of the signed-in principal's record, held for this session only.
+    private final AtomicReference<@Nullable UUID> principalTenant = new AtomicReference<>();
     // The refresh on the wire, for a logout that must not spend the same token again.
     private @Nullable RefreshAttempt inFlight;
     private volatile Runnable credentialsChanged = () -> { };
@@ -455,7 +460,7 @@ public final class SessionState {
     public SignIn beginSignIn() {
         synchronized (commitLock) {
             signInStarted = true;
-            return new SignIn(endings);
+            return new SignIn(endings, ++signInsStarted);
         }
     }
 
@@ -467,11 +472,18 @@ public final class SessionState {
      * @param signIn      the sign-in being completed
      * @param deviceToken the &sect;6.1 device token, or {@code null} for a cookie session
      * @param record      what the caller stores about the new principal, run in the same step
-     * @throws AuthError if a logout or close happened since the sign-in started; nothing changes
+     * @throws AuthError if a logout or close happened since the sign-in started, or a sign-in
+     *                   started after it has been adopted; nothing changes
      */
     public void adopt(SignIn signIn, @Nullable String deviceToken, Runnable record) {
         synchronized (commitLock) {
             requireNotEnded(signIn);
+            if (signIn.order() < lastAdopted) {
+                throw new AuthError("a sign-in started after this one has already signed in; "
+                        + "nothing was signed in by this one");
+            }
+            lastAdopted = signIn.order();
+            principalTenant.set(null);
             generation++;
             CookieStore store = cookieManager.getCookieStore();
             for (HttpCookie cookie : List.copyOf(store.getCookies())) {
@@ -607,7 +619,27 @@ public final class SessionState {
         beginNewSession();
         csrfToken.set(null);
         principalScope.set(null);
+        principalTenant.set(null);
         adoptedAccessToken.set(null);
+    }
+
+    /**
+     * The tenant of the signed-in principal's record (CONTRACT.md &sect;5.2.2), as this session's
+     * sign-in reported it.
+     *
+     * @return the tenant, or {@code null} when this session's sign-in named none
+     */
+    public @Nullable UUID principalTenantId() {
+        return principalTenant.get();
+    }
+
+    /**
+     * Records the principal's tenant; only from the record step of {@link #adopt}.
+     *
+     * @param tenant the tenant the sign-in reported
+     */
+    public void recordPrincipalTenant(UUID tenant) {
+        principalTenant.set(tenant);
     }
 
     /**

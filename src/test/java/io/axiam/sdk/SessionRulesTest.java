@@ -193,6 +193,150 @@ class SessionRulesTest {
         return CompletableFuture.supplyAsync(call, task -> new Thread(task).start());
     }
 
+    // ---- the late 401 (contract 9 rule 6(d), required test) ----
+
+    @Test
+    void aLate401ForAnEarlierTokenIsReplayedWithoutASecondRefresh() throws Exception {
+        client.login("a@example.com", "pw");
+        String rotated = token("a", 1200);
+        Gate gate = server.hold(USERS);
+        gate.answer = new MockResponse().setResponseCode(401);
+        CompletableFuture<Object> call = onThread(() -> client.users().list(io.axiam.sdk.management.PageRequest.first()));
+        gate.await();
+        server.answerOnce(REFRESH, Server.session("a", rotated));
+        client.refresh();
+
+        gate.released.countDown();
+        call.get(15, TimeUnit.SECONDS);
+
+        assertEquals(1, server.count(REFRESH));
+        assertEquals(2, server.count(USERS));
+        assertEquals("Bearer " + rotated, server.requests.get(server.requests.size() - 1)
+                .getHeader("Authorization"));
+    }
+
+    // ---- sign-ins are ordered by start ----
+
+    @Test
+    void aSignInThatCompletesAfterALaterOneWasAdoptedIsNotAdopted() throws Exception {
+        Gate gate = server.hold(LOGIN);
+        CompletableFuture<Object> older = onThread(() -> client.login("a@example.com", "pw"));
+        gate.await();
+        client.login("b@example.com", "pw");
+        gate.released.countDown();
+
+        assertInstanceOf(AuthError.class, failureOf(older));
+        client.users().list(io.axiam.sdk.management.PageRequest.first());
+        assertEquals("b", subjectSent());
+    }
+
+    @Test
+    void aLaterSignInThatFailsDoesNotStopTheEarlierOne() throws Exception {
+        Gate gate = server.hold(LOGIN);
+        CompletableFuture<Object> older = onThread(() -> client.login("a@example.com", "pw"));
+        gate.await();
+        server.answerOnce(LOGIN, new MockResponse().setResponseCode(401));
+        assertThrows(AuthError.class, () -> client.login("b@example.com", "pw"));
+        gate.released.countDown();
+
+        older.get(15, TimeUnit.SECONDS);
+        client.users().list(io.axiam.sdk.management.PageRequest.first());
+        assertEquals("a", subjectSent());
+    }
+
+    private String subjectSent() {
+        String bearer = server.requests.get(server.requests.size() - 1).getHeader("Authorization");
+        String claims = new String(Base64.getUrlDecoder().decode(bearer.split("\\.")[1]), StandardCharsets.UTF_8);
+        return claims.substring(8, claims.indexOf('"', 8));
+    }
+
+    // ---- a poll belongs to the session it was started in ----
+
+    /** A clock whose waits run {@code during} instead of sleeping. */
+    private static final class ActingClock implements CibaClock {
+        private Instant now = Instant.now();
+        private Runnable during;
+
+        ActingClock(Runnable during) {
+            this.during = during;
+        }
+
+        @Override
+        public Instant now() {
+            return now;
+        }
+
+        @Override
+        public void sleep(Duration duration) {
+            now = now.plus(duration);
+            Runnable then = during;
+            during = () -> { };
+            then.run();
+        }
+    }
+
+    private void abandoned(Consumer<CibaClock> loop, Runnable change) {
+        server.requests.clear();
+        AuthError failure = assertThrows(AuthError.class, () -> loop.accept(new ActingClock(change)));
+        assertTrue(failure.getMessage().contains("session"), failure.getMessage());
+        assertEquals(0, server.count(TOKEN), "a poll was sent for the old session");
+    }
+
+    @Test
+    void aWaitingPollIsAbandonedBySignInAndLogout() {
+        Consumer<CibaClock> device = clock -> client.deviceLogin(null, null, null, a -> { }, clock);
+        Consumer<CibaClock> ciba = clock -> client.cibaAwait(
+                new CibaInitiateResponse(Sensitive.of("r"), 600, 5, Instant.now()), null, null, clock);
+        for (Consumer<CibaClock> loop : List.of(device, ciba)) {
+            client.login("a@example.com", "pw");
+            abandoned(loop, () -> client.login("b@example.com", "pw"));
+            client.login("a@example.com", "pw");
+            abandoned(loop, client::logout);
+            // a client that held no session is bound to that state
+            abandoned(loop, () -> client.login("a@example.com", "pw"));
+        }
+    }
+
+    @Test
+    void theAnswerToAPollSentForTheOldSessionIsNotReturned() throws Exception {
+        List<Runnable> polls = List.of(
+                () -> client.devicePoll(Sensitive.of("d"), null, null),
+                () -> client.cibaPoll(Sensitive.of("r")));
+        for (Runnable poll : polls) {
+            client.login("a@example.com", "pw");
+            Gate gate = server.hold(TOKEN);
+            gate.answer = Server.tokens("profile");
+            CompletableFuture<Object> call = onThread(() -> {
+                poll.run();
+                return null;
+            });
+            gate.await();
+            client.login("b@example.com", "pw");
+            gate.released.countDown();
+
+            assertInstanceOf(AuthError.class, failureOf(call));
+        }
+    }
+
+    // ---- the principal tenant ----
+
+    @Test
+    void thePrincipalTenantDoesNotOutliveItsSession() {
+        List<Runnable> endings = List.of(
+                client::logout,
+                () -> client.webauthnDiscoverableFinish(Sensitive.of("t"), "{}"));
+        for (Runnable ending : endings) {
+            client.login("a@example.com", "pw");
+            ending.run();
+            server.requests.clear();
+
+            NetworkError failure = assertThrows(NetworkError.class,
+                    () -> client.opaqueEnrollmentForSelf("pw".toCharArray()));
+            assertTrue(failure.getMessage().contains("principal tenant"), failure.getMessage());
+            assertEquals(0, server.requests.size());
+        }
+    }
+
     // ---- the code exchange's ID token ----
 
     @Test

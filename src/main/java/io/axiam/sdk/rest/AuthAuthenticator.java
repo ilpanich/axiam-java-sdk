@@ -104,6 +104,15 @@ public final class AuthAuthenticator implements Authenticator {
             return null; // never authenticated — nothing to refresh
         }
 
+        // §9 rule 6(d): the token has changed since this request was sent, in the same session.
+        // The 401 is about the old one: replay with the current token and refresh nothing.
+        String sentBearer = response.request().header("Authorization");
+        String current = session.cachedAccessToken();
+        if (current != null && sentBearer != null && sentBearer.startsWith("Bearer ")
+                && !sentBearer.equals("Bearer " + current)) {
+            return replay(response, sentUnder, current);
+        }
+
         // CONTRACT.md §5.2.2 rule 4: this reactive refresh carries the SAME
         // acting tenant as the request whose 401 triggered it — the header is
         // "sent as normal" on refresh(), whichever handle's request this is.
@@ -125,10 +134,14 @@ public final class AuthAuthenticator implements Authenticator {
             return null;
         }
 
+        return replay(response, sentUnder, refreshed.access());
+    }
+
+    private Request replay(Response response, long sentUnder, String access) {
         okhttp3.Request.Builder replay = response.request().newBuilder()
                 .tag(io.axiam.sdk.internal.SessionTag.class,
                         new io.axiam.sdk.internal.SessionTag(sentUnder, true))
-                .header("Authorization", "Bearer " + refreshed.access());
+                .header("Authorization", "Bearer " + access);
         // This replay is built below the application interceptors, so AuthInterceptor does not run
         // again: the refresh rotated the CSRF token (session cookie and header), and a state-changing
         // request must carry the stored one (§3 non-browser rule 2), not the one it first went out with.

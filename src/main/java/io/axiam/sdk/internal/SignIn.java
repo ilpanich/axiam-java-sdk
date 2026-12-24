@@ -18,12 +18,19 @@ import java.util.List;
 public final class SignIn {
 
     private final long endings;
+    private final long order;
     private @Nullable HttpUrl url;
     private List<Cookie> cookies = List.of();
     private @Nullable String csrfToken;
 
-    SignIn(long endings) {
+    SignIn(long endings, long order) {
         this.endings = endings;
+        this.order = order;
+    }
+
+    /** This sign-in's place in the order in which sign-ins were started. */
+    long order() {
+        return order;
     }
 
     long endings() {
