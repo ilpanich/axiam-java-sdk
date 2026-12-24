@@ -629,7 +629,7 @@ public final class JwksVerifier implements AutoCloseable {
 
         JWTClaimsSet claims;
         try {
-            claims = jwt.getJWTClaimsSet();
+            claims = parseClaims(jwt);
         } catch (ParseException e) {
             throw new AuthError("malformed claims: " + e.getMessage());
         }
@@ -1136,7 +1136,7 @@ public final class JwksVerifier implements AutoCloseable {
         }
 
         try {
-            return jwt.getJWTClaimsSet();
+            return parseClaims(jwt);
         } catch (ParseException e) {
             throw oidcAuthError("invalid_signature", "malformed claims: " + e.getMessage());
         }
@@ -1195,9 +1195,10 @@ public final class JwksVerifier implements AutoCloseable {
     }
 
     /**
-     * The first of {@code exp}, {@code nbf} and {@code iat} that is a number outside any real time,
-     * or {@code null}. Nimbus multiplies these by 1000 into a {@code Date} without an overflow
-     * check, so a huge {@code nbf} would otherwise wrap into the past and admit the token.
+     * The first of {@code exp}, {@code nbf} and {@code iat} that is present and not a time
+     * (&sect;10.1 "Time claims"), or {@code null}. Nimbus multiplies these by 1000 into a
+     * {@code Date} without an overflow check, so a huge {@code nbf} would otherwise wrap into the
+     * past and admit the token.
      */
     private static @Nullable String outOfRangeTimeClaim(SignedJWT jwt) {
         Map<String, Object> raw = jwt.getPayload().toJSONObject();
@@ -1205,12 +1206,29 @@ public final class JwksVerifier implements AutoCloseable {
             return null; // not a JSON object: the claim parsing refuses it
         }
         for (String claim : new String[] {"exp", "nbf", "iat"}) {
-            // Two-sided, so NaN fails too.
-            if (raw.get(claim) instanceof Number n && !(n.doubleValue() >= 0 && n.doubleValue() <= 1e12)) {
+            if (raw.containsKey(claim) && !TimeClaims.isNumericDate(raw.get(claim))) {
                 return claim;
             }
         }
         return null;
+    }
+
+    /**
+     * The claims of {@code jwt}, with a fractional {@code nbf} or {@code iat} rounded up to the
+     * next second (nimbus rounds every time claim down, which is right for {@code exp} alone), so
+     * that a token never lives longer than it says.
+     */
+    private static JWTClaimsSet parseClaims(SignedJWT jwt) throws ParseException {
+        JWTClaimsSet claims = jwt.getJWTClaimsSet();
+        Map<String, Object> raw = jwt.getPayload().toJSONObject();
+        JWTClaimsSet.Builder rounded = new JWTClaimsSet.Builder(claims);
+        if (raw != null && raw.get("nbf") instanceof Number nbf) {
+            rounded.notBeforeTime(new Date((long) Math.ceil(nbf.doubleValue()) * 1000L));
+        }
+        if (raw != null && raw.get("iat") instanceof Number iat) {
+            rounded.issueTime(new Date((long) Math.ceil(iat.doubleValue()) * 1000L));
+        }
+        return rounded.build();
     }
 
     private static final java.util.regex.Pattern UUID_TEXT = java.util.regex.Pattern.compile(
@@ -1236,7 +1254,7 @@ public final class JwksVerifier implements AutoCloseable {
             wellFormed &= UUID_TEXT.matcher(entry.path("resource_id").asText("")).matches()
                     && scopes.isArray()
                     && java.util.stream.StreamSupport.stream(scopes.spliterator(), false).allMatch(JsonNode::isTextual)
-                    && entry.path("exp").isIntegralNumber() && entry.path("exp").canConvertToLong();
+                    && entry.path("exp").isNumber() && TimeClaims.isNumericDate(entry.path("exp").numberValue());
         }
         if (!wellFormed) {
             throw new AuthError("malformed permissions claim (CONTRACT.md §10.1 rule 14)");
@@ -1260,7 +1278,7 @@ public final class JwksVerifier implements AutoCloseable {
         List<RptPermission> permissions = new java.util.ArrayList<>();
         for (Object raw : entries) {
             Map<?, ?> entry = (Map<?, ?>) raw;
-            long exp = ((Number) entry.get("exp")).longValue();
+            long exp = ((Number) entry.get("exp")).longValue(); // a fraction rounds down
             if (exp > now) {
                 permissions.add(new RptPermission(UUID.fromString((String) entry.get("resource_id")),
                         ((List<?>) entry.get("resource_scopes")).stream().map(String.class::cast).toList(), exp));

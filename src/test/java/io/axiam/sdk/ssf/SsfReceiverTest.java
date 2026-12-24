@@ -800,4 +800,18 @@ class SsfReceiverTest {
                 SsfEventTypes.ASSURANCE_LEVEL_CHANGE, SsfEventTypes.ACCOUNT_DISABLED, SsfEventTypes.ACCOUNT_ENABLED,
                 SsfEventTypes.ACCOUNT_PURGED, SsfEventTypes.VERIFICATION, SsfEventTypes.STREAM_UPDATED).size());
     }
+
+    @Test
+    void aFractionalIatIsAcceptedAndRoundedUpAndTheRangeHolds() throws Exception {
+        OctetKeyPair key = key();
+        jwks(key);
+        MutableClock clock = new MutableClock(Instant.ofEpochSecond(1_800_000_000L));
+        SsfReceiver r = receiver(SsfReceiverConfig.builder(ISSUER, AUDIENCE, keys()).clock(clock));
+        assertEquals(1_800_000_000L,
+                r.verifySet(signSet(key, with(claims(), "iat", 1_799_999_999.5))).iat());
+        for (Object refused : new Object[] {-1, 253_402_300_800L, "1800000000"}) {
+            assertEquals(SetFailureReason.INVALID_REQUEST,
+                    reason(r, signSet(key, with(claims(), "iat", refused))), "iat " + refused);
+        }
+    }
 }

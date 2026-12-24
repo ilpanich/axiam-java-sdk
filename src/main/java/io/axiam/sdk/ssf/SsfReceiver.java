@@ -23,6 +23,7 @@ import io.axiam.sdk.errors.ValidationError;
 import io.axiam.sdk.internal.Sessionless;
 import io.axiam.sdk.internal.StatusRetry;
 import io.axiam.sdk.internal.TelemetryDispatcher;
+import io.axiam.sdk.internal.TimeClaims;
 import io.axiam.sdk.telemetry.TelemetryEvent;
 
 import okhttp3.HttpUrl;
@@ -241,16 +242,18 @@ public final class SsfReceiver {
             throw refuse(SetFailureReason.INVALID_REQUEST, "no jti");
         }
         JsonNode iat = claims.path("iat");
-        if (!iat.isIntegralNumber() || !iat.canConvertToLong()) {
+        // §10.1 "Time claims" (contract 1.75): a fraction is allowed and rounds up.
+        if (!iat.isNumber() || !TimeClaims.isNumericDate(iat.numberValue())) {
             throw refuse(SetFailureReason.INVALID_REQUEST, "no numeric iat");
         }
+        long issuedAt = (long) Math.ceil(iat.doubleValue());
         // §32.7 (contract 1.75, H-116): the replay store forgets a jti after the window, so a SET
         // older than that could be played again. Refused before the jti is recorded.
         long now = config.clock().instant().getEpochSecond();
-        if (iat.asLong() < now - Math.min(config.replayWindow().toSeconds(), Long.MAX_VALUE / 2)) {
+        if (issuedAt < now - Math.min(config.replayWindow().toSeconds(), Long.MAX_VALUE / 2)) {
             throw refuse(SetFailureReason.INVALID_REQUEST, "iat is older than the replay window");
         }
-        if (iat.asLong() > now + SsfReceiverConfig.MAX_IAT_AHEAD.toSeconds()) {
+        if (issuedAt > now + SsfReceiverConfig.MAX_IAT_AHEAD.toSeconds()) {
             throw refuse(SetFailureReason.INVALID_REQUEST, "iat is too far in the future");
         }
         JsonNode subId = claims.path("sub_id");
@@ -267,7 +270,7 @@ public final class SsfReceiver {
         }
         Map.Entry<String, JsonNode> event = events.properties().iterator().next();
         // Step 9 is record(), run once every SET of a poll has passed steps 1–8.
-        return new SecurityEvent(jti, iat.asLong(), iss, aud.deepCopy(),
+        return new SecurityEvent(jti, issuedAt, iss, aud.deepCopy(),
                 claims.path("txn").isTextual() ? claims.get("txn").asText() : null,
                 event.getKey(), event.getValue().deepCopy(), subId.deepCopy());
     }

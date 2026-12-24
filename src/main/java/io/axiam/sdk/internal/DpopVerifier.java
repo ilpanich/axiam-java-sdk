@@ -288,12 +288,11 @@ public final class DpopVerifier {
         // suspect as a stale one: it is how a one-sided skew allowance becomes a long-lived
         // proof.
         Object iatRaw = claims.get("iat");
-        // Two-sided, so NaN fails too; outside it, Instant or longValue() would throw or wrap.
-        if (!(iatRaw instanceof Number iatNum
-                && iatNum.doubleValue() >= 0 && iatNum.doubleValue() <= 1e12)) {
+        // §10.1 "Time claims"; outside the range Instant or longValue() would throw or wrap.
+        if (!(iatRaw instanceof Number iatNum && TimeClaims.isNumericDate(iatNum))) {
             throw new AuthError("DPoP proof iat must be a number of seconds since the epoch");
         }
-        Instant iat = Instant.ofEpochSecond(iatNum.longValue());
+        Instant iat = Instant.ofEpochSecond((long) Math.ceil(iatNum.doubleValue()));
         Instant now = request.now() == null ? Instant.now() : request.now();
         Duration leeway = request.leeway() == null ? IAT_LEEWAY : request.leeway();
         if (Duration.between(iat, now).abs().compareTo(leeway) > 0) {
