@@ -1121,6 +1121,11 @@ public final class JwksVerifier implements AutoCloseable {
             throw oidcAuthError("invalid_signature", "invalid ID token signature");
         }
 
+        String outOfRange = outOfRangeTimeClaim(jwt);
+        if (outOfRange != null) {
+            throw oidcAuthError("token_expired", outOfRange + " is out of range");
+        }
+
         try {
             return jwt.getJWTClaimsSet();
         } catch (ParseException e) {
@@ -1173,7 +1178,30 @@ public final class JwksVerifier implements AutoCloseable {
         if (subject == null || !subject.isTextual() || subject.textValue().isEmpty()) {
             throw new AuthError("token has no usable sub claim (CONTRACT.md §10.1 rule 13)");
         }
+        String outOfRange = outOfRangeTimeClaim(jwt);
+        if (outOfRange != null) {
+            throw new AuthError(outOfRange + " is out of range");
+        }
         return payload;
+    }
+
+    /**
+     * The first of {@code exp}, {@code nbf} and {@code iat} that is a number outside any real time,
+     * or {@code null}. Nimbus multiplies these by 1000 into a {@code Date} without an overflow
+     * check, so a huge {@code nbf} would otherwise wrap into the past and admit the token.
+     */
+    private static @Nullable String outOfRangeTimeClaim(SignedJWT jwt) {
+        Map<String, Object> raw = jwt.getPayload().toJSONObject();
+        if (raw == null) {
+            return null; // not a JSON object: the claim parsing refuses it
+        }
+        for (String claim : new String[] {"exp", "nbf", "iat"}) {
+            // Two-sided, so NaN fails too.
+            if (raw.get(claim) instanceof Number n && !(n.doubleValue() >= 0 && n.doubleValue() <= 1e12)) {
+                return claim;
+            }
+        }
+        return null;
     }
 
     private static final java.util.regex.Pattern UUID_TEXT = java.util.regex.Pattern.compile(

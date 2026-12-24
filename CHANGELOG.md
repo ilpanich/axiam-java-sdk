@@ -59,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A token whose `exp`, `nbf` or `iat` is too large to be a time is refused. A huge `nbf` wrapped
+  into the past and the token was admitted.
 - A DPoP proof with an out-of-range `iat` is refused with an `AuthError`; it raised a
   `java.time.DateTimeException`.
 - The SSF receiver accepted a captured SET again once the replay window had forgotten it (H-116).
