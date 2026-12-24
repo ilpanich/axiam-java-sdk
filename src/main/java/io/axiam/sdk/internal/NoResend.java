@@ -12,8 +12,8 @@ import java.io.IOException;
  * runs below OkHttp's follow-up logic: it takes away what that logic acts on and leaves the status
  * to reach the caller.
  *
- * <p>A {@code 307} or {@code 308} loses its {@code Location}, and a {@code 503} its
- * {@code Retry-After: 0}. A {@code 408} needs nothing here: OkHttp repeats one only when
+ * <p>A redirect answering anything but a {@code GET} or {@code HEAD} loses its
+ * {@code Location}, and a {@code 503} its {@code Retry-After: 0}. A {@code 408} needs nothing here: OkHttp repeats one only when
  * {@code retryOnConnectionFailure} is on, which it is not for these requests.
  */
 public final class NoResend implements Interceptor {
@@ -30,11 +30,13 @@ public final class NoResend implements Interceptor {
     public Response intercept(Chain chain) throws IOException {
         Request request = chain.request();
         Response response = chain.proceed(request);
+        boolean getOrHead = "GET".equals(request.method()) || "HEAD".equals(request.method());
+        // no redirect is followed for any other method, whatever the host
+        if (!getOrHead && response.isRedirect()) {
+            return response.newBuilder().removeHeader("Location").build();
+        }
         if (isRead(request)) {
             return response;
-        }
-        if (response.code() == 307 || response.code() == 308) {
-            return response.newBuilder().removeHeader("Location").build();
         }
         String retryAfter = response.header("Retry-After");
         if (response.code() == 503 && retryAfter != null && retryAfter.matches("0+")) {

@@ -86,7 +86,7 @@ class NeverResendTest {
                 if (code == 503) {
                     refusal.addHeader("Retry-After", "0");
                 }
-                if (code == 307 || code == 308) {
+                if (code < 400) {
                     refusal.addHeader("Location", request.getRequestUrl().toString());
                 }
                 return refusal;
@@ -242,8 +242,24 @@ class NeverResendTest {
 
     @Test
     void anAnswerTheTransportWouldFollowDoesNotSendTheRequestAgain() {
-        for (int status : new int[] {307, 308, 408, 503}) {
+        for (int status : new int[] {301, 302, 303, 307, 308, 408, 503}) {
             assertEachIsReceivedOnce(status);
+        }
+    }
+
+    @Test
+    void aPostedCheckFollowsNoRedirectEither() {
+        try (AxiamClient client = client()) {
+            client.login("u@example.com", "pw");
+            server.requests.clear();
+            server.status = 302;
+            server.once = true;
+            server.armed = "/authz/check";
+
+            org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                    () -> client.can("read", ID.toString()));
+
+            assertEquals(1, server.requests.size());
         }
     }
 
