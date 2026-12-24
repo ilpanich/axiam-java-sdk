@@ -105,6 +105,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A management call carrying `current_password` (`users.update`, `deleteMfaMethod`, `resetMfa`,
+  `federation.oidcAuthorize`) is no longer refreshed and re-sent after a `401`, so one wrong password
+  is counted once by the lockout.
 - A `401` to a request that carried a one-time token, code or proof (`mfaConfirm`, `mfaSetupEnroll`,
   `webauthnRegisterFinish`, `webauthnAuthenticateStart`, `completeProviderLink`, `verifyEmail`,
   `passwordResetContext`, `confirmPasswordReset`) is not refreshed and replayed, as was already the

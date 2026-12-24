@@ -362,7 +362,13 @@ public final class ManagementTransport {
             request.method(method, "GET".equals(method) || "DELETE".equals(method)
                     ? null : RequestBody.create(new byte[0], (okhttp3.MediaType) null));
         } else {
-            request.method(method, RequestBody.create(encodeBody(operation, body), JSON_MEDIA));
+            byte[] payload = encodeBody(operation, body);
+            request.method(method, RequestBody.create(payload, JSON_MEDIA));
+            // §5.2 rule 4: a request carrying current_password is sent once. A 401 there is a
+            // wrong password, which a refresh does not cure and which counts toward lockout.
+            if (carriesCurrentPassword(payload)) {
+                request.tag(NoReplayTag.class, new NoReplayTag());
+            }
         }
         // CONTRACT.md §5.2 rule 1 (contract 1.51): tagged only when this handle was
         // built/rebound with one — AuthInterceptor reads the tag and adds
@@ -385,6 +391,14 @@ public final class ManagementTransport {
             }
             span.end(response.code(), TelemetryEvent.Outcome.SUCCESS);
             return readBody(operation, response);
+        }
+    }
+
+    private static boolean carriesCurrentPassword(byte[] payload) {
+        try {
+            return WIRE.readTree(payload).has("current_password");
+        } catch (IOException e) {
+            throw new IllegalStateException("an encoded request body does not read back", e);
         }
     }
 

@@ -304,6 +304,14 @@ class SessionRulesTest {
                 new Call(links + "/native", false,
                         () -> client.linkProviderIdToken("google", secret, secret, secret)),
                 new Call(links + "/" + ORG, false, () -> client.unlinkProvider(id, secret)),
+                // the management calls that send current_password (contract 5.2 rule 4)
+                new Call("/api/v1/users/" + ORG + "/reset-mfa", false, () -> client.users().resetMfa(id, secret)),
+                new Call("/api/v1/users/" + ORG, false, () -> client.users().update(id,
+                        new io.axiam.sdk.management.models.UpdateUserRequest(secret, "n@example.com", null, null, null))),
+                new Call("/api/v1/users/" + ORG + "/mfa-methods/totp", false,
+                        () -> client.users().deleteMfaMethod(id, "totp", secret)),
+                new Call("/api/v1/federation/oidc/authorize", false, () -> client.federation().oidcAuthorize(
+                        new io.axiam.sdk.management.models.OidcAuthorizeRequest(id, secret, "n", CB, null))),
                 new Call("/api/v1/auth/mfa/confirm", false, () -> client.mfaConfirm("000000")),
                 new Call("/api/v1/auth/mfa/setup/enroll", false, () -> client.mfaSetupEnroll(secret)),
                 new Call("/api/v1/auth/webauthn/register/finish", false,
