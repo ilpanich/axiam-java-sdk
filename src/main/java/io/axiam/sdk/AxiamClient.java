@@ -4363,6 +4363,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         long skew = oidcClockSkewSec != null ? oidcClockSkewSec : 0L;
         Date exp = claims.getExpirationTime();
         Date iat = claims.getIssueTime();
+        Date nbf = claims.getNotBeforeTime();
+        if (nbf != null && (nbf.getTime() / 1000L) - Math.min(skew, 60L) > nowSec) {
+            throw new AuthError("logout token is not yet valid (nbf)");
+        }
         if (exp == null || (exp.getTime() / 1000L) + skew < nowSec) {
             throw new AuthError("logout token has expired");
         }

@@ -86,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A logout token or security event token whose `nbf` is in the future beyond the clock tolerance
+  (at most 60 s, and 300 s) is refused.
 - A refresh still in flight when the client logs in, logs out or is closed no longer restores the
   earlier session's tokens, cookies or CSRF token; the callers waiting on it get `AuthError`
   (CONTRACT.md §9 rule 8).

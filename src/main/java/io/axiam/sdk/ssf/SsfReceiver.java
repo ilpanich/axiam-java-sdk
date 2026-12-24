@@ -247,6 +247,13 @@ public final class SsfReceiver {
             throw refuse(SetFailureReason.INVALID_REQUEST, "no numeric iat");
         }
         long issuedAt = (long) Math.ceil(iat.doubleValue());
+        // §32.7: an nbf, where present, is honoured with the same 300 s.
+        JsonNode nbf = claims.path("nbf");
+        if (claims.has("nbf") && (!nbf.isNumber() || !TimeClaims.isNumericDate(nbf.numberValue())
+                || Math.ceil(nbf.doubleValue()) > config.clock().instant().getEpochSecond()
+                        + SsfReceiverConfig.MAX_IAT_AHEAD.toSeconds())) {
+            throw refuse(SetFailureReason.INVALID_REQUEST, "the SET is not yet valid (nbf)");
+        }
         // §32.7 (contract 1.75, H-116): the replay store forgets a jti after the window, so a SET
         // older than that could be played again. Refused before the jti is recorded.
         long now = config.clock().instant().getEpochSecond();

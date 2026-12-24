@@ -814,4 +814,17 @@ class SsfReceiverTest {
                     reason(r, signSet(key, with(claims(), "iat", refused))), "iat " + refused);
         }
     }
+
+    @Test
+    void aSetNotYetValidIsRefused() throws Exception {
+        OctetKeyPair key = key();
+        jwks(key);
+        MutableClock clock = new MutableClock(Instant.ofEpochSecond(1_800_000_000L));
+        SsfReceiver r = receiver(SsfReceiverConfig.builder(ISSUER, AUDIENCE, keys()).clock(clock));
+        for (Object refused : new Object[] {1_800_000_600L, "1800000000", -1}) {
+            assertEquals(SetFailureReason.INVALID_REQUEST,
+                    reason(r, signSet(key, with(with(claims(), "iat", 1_800_000_000L), "nbf", refused))), "nbf " + refused);
+        }
+        r.verifySet(signSet(key, with(with(claims(), "iat", 1_800_000_000L), "nbf", 1_800_000_200L)));
+    }
 }

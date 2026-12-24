@@ -356,4 +356,42 @@ class AxiamClientLogoutTest {
             assertEquals(java.util.List.of(), admitted);
         });
     }
+
+    @Test
+    void aNullSidOrSubAndAnEmptySidWithoutSubAreRefused() throws Exception {
+        OctetKeyPair key = OidcTestSupport.generateEd25519KeyPair("logout-kid");
+        withLogoutFixture(key, (c, issuer) -> {
+            long now = System.currentTimeMillis() / 1000L;
+            for (String name : java.util.List.of("sid", "sub")) {
+                java.util.Map<String, Object> raw = new java.util.HashMap<>(
+                        logoutClaims(issuer, b -> { }).toJSONObject());
+                raw.put(name, null);
+                com.nimbusds.jose.JWSObject jws = new com.nimbusds.jose.JWSObject(
+                        new com.nimbusds.jose.JWSHeader.Builder(com.nimbusds.jose.JWSAlgorithm.EdDSA)
+                                .keyID(key.getKeyID()).build(),
+                        new com.nimbusds.jose.Payload(raw));
+                jws.sign(new com.nimbusds.jose.crypto.Ed25519Signer(key));
+                String token = jws.serialize();
+                assertThrows(AuthError.class, () -> c.verifyLogoutToken(token, null), name + ":null");
+            }
+            String token = OidcTestSupport.signEdDsa(key,
+                    logoutClaims(issuer, b -> b.claim("sid", "").subject(null)));
+            assertThrows(AuthError.class, () -> c.verifyLogoutToken(token, null), "sid empty, no sub");
+        });
+    }
+
+    @Test
+    void aLogoutTokenNotYetValidIsRefused() throws Exception {
+        OctetKeyPair key = OidcTestSupport.generateEd25519KeyPair("logout-kid");
+        withLogoutFixture(key, (c, issuer) -> {
+            long now = System.currentTimeMillis() / 1000L;
+            String token = OidcTestSupport.signEdDsa(key,
+                    logoutClaims(issuer, b -> b.notBeforeTime(new Date((now + 600) * 1000L))));
+            AuthError error = assertThrows(AuthError.class, () -> c.verifyLogoutToken(token, null));
+            assertTrue(error.getMessage().contains("nbf"));
+            String current = OidcTestSupport.signEdDsa(key,
+                    logoutClaims(issuer, b -> b.notBeforeTime(new Date((now - 5) * 1000L))));
+            assertEquals(LOGOUT_JTI, c.verifyLogoutToken(current, null).jti());
+        });
+    }
 }
