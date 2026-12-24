@@ -46,7 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SpringBootExampleIT {
 
-    private static final String CONFIGURED_TENANT = "example-tenant";
+    private static final String CONFIGURED_TENANT = "11111111-1111-4111-8111-111111111111";
 
     private static MockWebServer jwksServer;
     private static OctetKeyPair keyPair;
@@ -110,6 +110,13 @@ class SpringBootExampleIT {
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody(String.class).value(body -> assertThat(body).contains("user-1"));
+    }
+
+    @Test
+    void csrfProtectionStaysOnForARequestWithoutAnAxiamBearerToken() {
+        client().post().uri("/public/anything")
+                .exchange()
+                .expectStatus().isForbidden();
     }
 
     @Test

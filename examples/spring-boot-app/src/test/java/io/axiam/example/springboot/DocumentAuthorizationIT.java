@@ -54,7 +54,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class DocumentAuthorizationIT {
 
-    private static final String CONFIGURED_TENANT = "example-tenant";
+    private static final String CONFIGURED_TENANT = "11111111-1111-4111-8111-111111111111";
     private static final String ALLOWED_DOC = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
     private static final String DENIED_DOC = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
 

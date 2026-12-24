@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Spring example: `axiam.tenant-id` is a UUID (with a slug every real token got `401`), and CSRF
+  protection is no longer switched off for the whole application, only excused for Bearer requests.
 - Spring OIDC callback: with a client built from a tenant slug that never signed in, the code
   exchange failed with `401` after the user had signed in. The new `axiam.oidc.tenant-id`
   (`Options.withTenantId`, and a `tenantId` component on the record) names the tenant; without any

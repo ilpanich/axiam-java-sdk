@@ -219,7 +219,8 @@ Spring properties read by the auto-configuration:
 
 ```properties
 axiam.base-url=https://axiam.example.com
-axiam.tenant-id=acme-tenant
+# The tenant's UUID, not its slug: the guard compares it with the token's tenant_id claim.
+axiam.tenant-id=00000000-0000-0000-0000-000000000000
 # Required: the audience(s) your tokens carry, one value, a comma-separated value or a YAML list ...
 axiam.expected-audience=axiam:user
 # ... or, instead, accept any audience of the tenant. Exactly one of the two.
@@ -438,6 +439,7 @@ try (AxiamClient client = AxiamClient.builder("https://axiam.example.com", "acme
         .customCa(serverCaPem)                    // optional: extra trusted server CA
         .clientCertificate(certPem, keyPem)       // client identity for mTLS
         .build()) {
+    client.authenticateDevice();              // signs the certificate in; checks need a session
     boolean allowed = client.can("read", "devices/123");
 }
 

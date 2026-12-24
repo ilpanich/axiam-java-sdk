@@ -3,12 +3,13 @@ package io.axiam.example.springboot;
 import io.axiam.sdk.internal.JwksVerifier;
 import io.axiam.sdk.spring.AxiamAuthenticationFilter;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
@@ -23,14 +24,10 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  *
  * <p>Constructs ONE {@link JwksVerifier} against the configured AXIAM
  * {@code axiam.base-url}, builds an {@link AxiamAuthenticationFilter} bound
- * to {@code axiam.tenant-id}, disables Spring Security's own CSRF protection
- * (this app has no Spring session-cookie auth for it to protect — it's the
- * one AxiamAuthenticationFilter targets, and Spring's CSRF filter would 403
- * legitimate Bearer-token requests, which never carry a Spring CSRF token;
- * {@link AxiamAuthenticationFilter} enforces its OWN cookie double-submit
- * check, {@code X-CSRF-Token} vs {@code axiam_csrf}, CONTRACT.md &sect;3, for
- * any request authenticated via the {@code axiam_access} cookie — see the
- * filter's class Javadoc), permits {@code /public/**}, requires
+ * to {@code axiam.tenant-id} (the tenant's UUID), keeps Spring Security's CSRF protection for
+ * every request that carries no Bearer token (this example authenticates its callers that way;
+ * a state-changing request with only a cookie needs Spring's CSRF token),
+ * permits {@code /public/**}, requires
  * authentication for everything else, and inserts the AXIAM filter
  * immediately before {@link UsernamePasswordAuthenticationFilter} in the
  * chain.
@@ -57,14 +54,13 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity http, AxiamAuthenticationFilter axiamAuthenticationFilter)
             throws Exception {
         http
-                // See class Javadoc: AxiamAuthenticationFilter enforces its own
-                // cookie double-submit CSRF check for axiam_access-cookie-sourced
-                // requests, so Spring's CSRF filter (which targets a different
-                // auth mechanism) is redundant and would break Bearer-token
-                // clients.
-                .csrf(AbstractHttpConfigurer::disable)
+                // Spring's CSRF protection stays on. Only a request carrying a Bearer
+                // token is excused: another site cannot make a browser send that
+                // header. A cookie it would send by itself.
+                .csrf(csrf -> csrf.ignoringRequestMatchers(SecurityConfig::carriesBearerToken))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/public/**").permitAll()
+                        // "/error" so that a refusal keeps its own status.
+                        .requestMatchers("/public/**", "/error").permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(axiamAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 // Without an explicit AuthenticationEntryPoint, Spring
@@ -77,5 +73,12 @@ public class SecurityConfig {
                 .exceptionHandling(handling -> handling.authenticationEntryPoint(
                         new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
         return http.build();
+    }
+
+    /** The same test {@link AxiamAuthenticationFilter} applies to the {@code Authorization} header. */
+    private static boolean carriesBearerToken(HttpServletRequest request) {
+        String authorization = request.getHeader("Authorization");
+        return authorization != null && authorization.regionMatches(true, 0, "Bearer ", 0, 7)
+                && !authorization.substring(7).isBlank();
     }
 }
