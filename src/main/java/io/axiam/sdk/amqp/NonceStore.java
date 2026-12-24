@@ -90,7 +90,7 @@ public final class NonceStore {
         // non-null => an unexpired prior sighting, i.e. a replay.
         Instant[] replayExpiry = new Instant[1];
         seenUntil.compute(nonce, (key, existingExpiry) -> {
-            if (existingExpiry != null && existingExpiry.isAfter(now)) {
+            if (existingExpiry != null && !existingExpiry.isBefore(now)) {
                 replayExpiry[0] = existingExpiry;
                 return existingExpiry; // unchanged: keep the original expiry
             }
@@ -123,7 +123,7 @@ public final class NonceStore {
         boolean overCapacity = seenUntil.size() >= maxTrackedNonces;
         boolean periodicDue = callCount.incrementAndGet() % PRUNE_EVERY_N_CALLS == 0;
         if (overCapacity || periodicDue) {
-            seenUntil.entrySet().removeIf(entry -> !entry.getValue().isAfter(now));
+            seenUntil.entrySet().removeIf(entry -> entry.getValue().isBefore(now));
         }
     }
 }

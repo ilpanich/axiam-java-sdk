@@ -86,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A settled refresh result is handed only to a caller that still holds the token it replaced; anyone else refreshes anew (contract 9 rule 6(d)).
+- A replay entry outlasts the window it guards: an AMQP or reactor nonce is still known at the last instant its message is accepted, and a DPoP `jti` is kept 5 s beyond its `iat` window.
 - Spring: the `@AxiamRequire*` annotations accept only the identity `AxiamAuthenticationFilter` verified. Before, any authenticated `Authentication` passed, and `@AxiamRequireAccess` sent its name as `subject_id`. **Upgrade:** put the filter in front of every annotated route.
 - `@AxiamRequireAccess` with an authentication whose name is empty answers `401` without asking
   the server.

@@ -142,6 +142,18 @@ class DpopVerifierTest {
         assertDoesNotThrow(() -> DpopVerifier.verifyProof(goodProof(key), r, store));
     }
 
+    @Test
+    @DisplayName("a proof is remembered for as long as its iat is accepted")
+    void replayAtTheEndOfTheWindowIsRefused() throws Exception {
+        OctetKeyPair key = newKey();
+        long iat = Instant.now().getEpochSecond() - DpopVerifier.IAT_LEEWAY.toSeconds();
+        String proof = sign(key, header(key.toPublicJWK()), claims(Map.of("iat", iat)));
+        DpopRequest atTheEdge = new DpopRequest(METHOD, URI, TOKEN, null, DpopVerifier.IAT_LEEWAY,
+                Instant.ofEpochSecond(iat).plus(DpopVerifier.IAT_LEEWAY));
+        DpopVerifier.verifyProof(proof, atTheEdge, store);
+        assertThrows(AuthError.class, () -> DpopVerifier.verifyProof(proof, atTheEdge, store));
+    }
+
     // ------------------------------------------------------------------------
     // One negative test per check
     // ------------------------------------------------------------------------

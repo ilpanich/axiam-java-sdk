@@ -59,6 +59,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class DpopVerifier {
 
+    // The window's end is inclusive and judged by the request's clock: the entry outlasts it.
+    private static final Duration REPLAY_MARGIN = Duration.ofSeconds(5);
+
     /**
      * §21.7.2 check 7 — the {@code iat} acceptance window, applied in <b>both</b>
      * directions. RFC 9449 recommends a small window without fixing a number; 60 seconds is
@@ -327,7 +330,7 @@ public final class DpopVerifier {
         if (!(jti instanceof String jtiStr) || jtiStr.isEmpty()) {
             throw new AuthError("DPoP proof is missing a non-empty jti");
         }
-        if (!jtiStore.claim(jtiStr, iat.plus(leeway))) {
+        if (!jtiStore.claim(jtiStr, iat.plus(leeway).plus(REPLAY_MARGIN))) {
             throw new AuthError("DPoP proof jti has already been used (replay)");
         }
 

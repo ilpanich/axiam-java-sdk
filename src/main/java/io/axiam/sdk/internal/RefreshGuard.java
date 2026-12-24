@@ -65,7 +65,7 @@ public final class RefreshGuard {
     private record Flight(long generation, CompletableFuture<TokenPair> future) {
     }
 
-    private record Cached(long generation, TokenPair pair) {
+    private record Cached(long generation, String replaced, TokenPair pair) {
     }
 
     /** Creates a new, empty refresh guard (no cached token yet). */
@@ -123,8 +123,13 @@ public final class RefreshGuard {
         lock.lock();
         try {
             long generation = sessionGeneration.getAsLong();
+            Cached held = current;
+            // §9 rule 6(d): a settled result is only for a caller that still holds the token it
+            // replaced. Anyone else refreshes anew.
             TokenPair snapshot = held();
-            if (snapshot != null && !snapshot.access().equals(observedAccessToken)) {
+            if (snapshot != null && held != null && !observedAccessToken.isEmpty()
+                    && held.replaced().equals(observedAccessToken)
+                    && !snapshot.access().equals(observedAccessToken)) {
                 // Another thread already refreshed while we waited for the
                 // lock — no new refresh needed.
                 return snapshot;
@@ -158,7 +163,7 @@ public final class RefreshGuard {
             lock.unlock(); // perform the actual HTTP call OUTSIDE the lock
             try {
                 TokenPair result = doRefresh.get(); // POST /api/v1/auth/refresh
-                current = new Cached(generation, result); // cached BEFORE the slot is vacated (see above)
+                current = new Cached(generation, observedAccessToken, result); // cached BEFORE the slot is vacated (see above)
                 future.complete(result);
                 return result;
             } catch (Throwable t) {
