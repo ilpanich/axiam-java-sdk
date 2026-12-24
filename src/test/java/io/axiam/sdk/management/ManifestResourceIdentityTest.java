@@ -83,4 +83,20 @@ class ManifestResourceIdentityTest extends ManagementTestBase {
                 .resource("p", "projects", "folder")
                 .childResource("docs", "docs", "folder", "p").build()));
     }
+
+    @Test
+    void twoEntriesOfOneNameUnderOneParentAreRefusedWithNoRequest() {
+        // refused where the manifest is built, so plan and apply never see it
+        int before = server.getRequestCount();
+        for (ManagementManifest.Builder manifest : List.of(
+                ManagementManifest.builder().resource("one", "docs", "folder")
+                        .resource("two", "docs", "folder"),
+                ManagementManifest.builder().resource("p", "projects", "folder")
+                        .childResource("one", "docs", "folder", "p")
+                        .childResource("two", "docs", "folder", "p"))) {
+            NetworkError refused = assertThrows(NetworkError.class, manifest::build);
+            assertTrue(refused.getMessage().contains("docs"), refused.getMessage());
+        }
+        assertEquals(before, server.getRequestCount());
+    }
 }

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- A manifest with two resources of one name under one parent is refused when it is built, before
+  any request. Merge them into one spec.
 - A time claim (`exp`, `nbf`, `iat`, a permission entry's `exp`) must be a number from 0 to
   253402300799; `null`, a string or anything else is refused. A fraction is accepted on every path,
   SSF included (`exp` rounds down, `nbf` and `iat` up). AXIAM sends whole seconds.

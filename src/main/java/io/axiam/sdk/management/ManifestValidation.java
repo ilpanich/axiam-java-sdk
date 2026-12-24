@@ -39,6 +39,14 @@ final class ManifestValidation {
 
         duplicates("resource", manifest.resources().stream().map(
                 ManagementManifest.ResourceSpec::key).toList(), problems);
+        // §27.6.1: two entries of one name under one parent would create one resource twice.
+        Set<List<String>> named = new HashSet<>();
+        for (ManagementManifest.ResourceSpec r : manifest.resources()) {
+            if (!named.add(java.util.Arrays.asList(r.parent(), r.name()))) {
+                problems.add("resource name '" + r.name() + "' is declared more than once under "
+                        + (r.parent() == null ? "no parent" : "parent '" + r.parent() + "'"));
+            }
+        }
         duplicates("scope", manifest.resources().stream()
                 .flatMap(r -> r.scopes().stream())
                 .map(ManagementManifest.ScopeSpec::key).toList(), problems);
