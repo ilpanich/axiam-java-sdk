@@ -341,6 +341,41 @@ class SessionRulesTest {
         assertEquals(String.join("\n", expected), String.join("\n", received));
     }
 
+    // ---- a 200 without a session (contract 9, rule l) ----
+
+    @Test
+    void aSignInAnsweredWithoutALiveAccessCookieFailsAndLeavesTheSession() {
+        String body = "{\"session_id\":\"55555555-5555-5555-5555-555555555555\",\"expires_in\":900,"
+                + "\"user_id\":\"" + ORG + "\",\"redirect_uri\":\"" + CB + "\","
+                + "\"access_token\":\"t\",\"refresh_token\":\"r\"}";
+        List<Call> signIns = List.of(
+                new Call("/api/v1/auth/federation/oidc/callback", false, () -> client.ssoComplete("s", "c")),
+                new Call("/api/v1/auth/federation/oauth2/callback", false,
+                        () -> client.ssoCompleteOauth2("s", "c")),
+                new Call("/api/v1/auth/federation/handoff", false, () -> client.ssoCompleteHandoff("c")),
+                new Call("/api/v1/auth/webauthn/authenticate/finish", false,
+                        () -> client.webauthnAuthenticateFinish(Sensitive.of("t"), "{}")),
+                new Call("/api/v1/auth/webauthn/authenticate/discoverable/finish", false,
+                        () -> client.webauthnDiscoverableFinish(Sensitive.of("t"), "{}")));
+        client.login("a@example.com", "pw");
+        List<String> accepted = new java.util.ArrayList<>();
+        for (Call signIn : signIns) {
+            for (MockResponse answer : List.of(new MockResponse().setBody(body),
+                    new MockResponse().setBody(body).addHeader("Set-Cookie", "axiam_access=; Max-Age=0; Path=/"))) {
+                server.answerOnce(signIn.path(), answer);
+                try {
+                    signIn.run().run();
+                    accepted.add(signIn.path());
+                } catch (AuthError refused) {
+                    // expected
+                }
+                client.users().list(io.axiam.sdk.management.PageRequest.first());
+                assertEquals("a", subjectSent(), signIn.path());
+            }
+        }
+        assertEquals(List.of(), accepted);
+    }
+
     // ---- a poll belongs to the session it was started in ----
 
     /** A clock whose waits run {@code during} instead of sleeping. */

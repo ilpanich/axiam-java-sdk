@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- A sign-in that sets no access cookie now throws `AuthError`; before, it returned success and left
+  the client without a session. Check that no proxy strips `Set-Cookie`.
 - The calls listed under Security now throw `AuthError` on a `401` where the SDK used to refresh and
   send them again. Call `refresh()` and repeat them yourself, with a new code where one is needed.
 - A `307`/`308`, `408` or `503` with `Retry-After: 0` answer to a write or a sign-in now surfaces as
@@ -105,6 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A sign-in answered `200` without a live `axiam_access` cookie (SSO and WebAuthn completions
+  included) fails with `AuthError` and leaves the previous session as it was.
 - A management call carrying `current_password` (`users.update`, `deleteMfaMethod`, `resetMfa`,
   `federation.oidcAuthorize`) is no longer refreshed and re-sent after a `401`, so one wrong password
   is counted once by the lockout.

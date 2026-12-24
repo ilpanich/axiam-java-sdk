@@ -174,10 +174,12 @@ class AxiamClientSsoTest {
             server.enqueue(new MockResponse()
                     .setResponseCode(200)
                     .setHeader("Content-Type", "application/json")
+                    .addHeader("Set-Cookie", "axiam_access=a; Path=/; HttpOnly")
                     .setBody(completeBody));
             server.enqueue(new MockResponse()
                     .setResponseCode(200)
                     .setHeader("Content-Type", "application/json")
+                    .addHeader("Set-Cookie", "axiam_access=a; Path=/; HttpOnly")
                     .setBody(completeBody));
             server.start();
 

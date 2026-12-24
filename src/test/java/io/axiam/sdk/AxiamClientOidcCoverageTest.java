@@ -128,6 +128,7 @@ class AxiamClientOidcCoverageTest {
     void ssoCompleteAsyncResolves() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                    .addHeader("Set-Cookie", "axiam_access=a; Path=/; HttpOnly")
                     .setBody("{\"user_id\":\"u1\",\"session_id\":\"s1\",\"expires_in\":900,\"redirect_uri\":\"https://app/home\"}"));
             server.start();
 

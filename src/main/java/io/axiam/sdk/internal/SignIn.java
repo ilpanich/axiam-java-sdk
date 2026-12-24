@@ -47,6 +47,13 @@ public final class SignIn {
         return url;
     }
 
+    /** Whether the answer set an {@code axiam_access} cookie that has a value and has not expired. */
+    boolean hasLiveAccessCookie() {
+        long now = System.currentTimeMillis();
+        return cookies.stream().anyMatch(cookie -> cookie.name().equals(SessionState.ACCESS_COOKIE)
+                && !cookie.value().isEmpty() && cookie.expiresAt() > now);
+    }
+
     List<Cookie> cookies() {
         return cookies;
     }
