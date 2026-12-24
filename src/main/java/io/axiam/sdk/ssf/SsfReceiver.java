@@ -38,6 +38,7 @@ import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -243,6 +244,15 @@ public final class SsfReceiver {
         if (!iat.isIntegralNumber() || !iat.canConvertToLong()) {
             throw refuse(SetFailureReason.INVALID_REQUEST, "no numeric iat");
         }
+        // §32.7 (contract 1.75, H-116): the replay store forgets a jti after the window, so a SET
+        // older than that could be played again. Refused before the jti is recorded.
+        long now = config.clock().instant().getEpochSecond();
+        if (iat.asLong() < now - Math.min(config.replayWindow().toSeconds(), Long.MAX_VALUE / 2)) {
+            throw refuse(SetFailureReason.INVALID_REQUEST, "iat is older than the replay window");
+        }
+        if (iat.asLong() > now + SsfReceiverConfig.MAX_IAT_AHEAD.toSeconds()) {
+            throw refuse(SetFailureReason.INVALID_REQUEST, "iat is too far in the future");
+        }
         JsonNode subId = claims.path("sub_id");
         if (!subId.isObject()) {
             throw refuse(SetFailureReason.INVALID_REQUEST, "no sub_id object");
@@ -271,7 +281,7 @@ public final class SsfReceiver {
     private SecurityEvent record(SecurityEvent event) {
         boolean first;
         try {
-            first = config.replayStore().checkAndRecord(event.jti(), config.replayWindow());
+            first = config.replayStore().checkAndRecord(event.jti(), retention(config.replayWindow()));
         } catch (NetworkError | AuthzError e) {
             throw e; // already a §2 type: not a verdict on the SET
         } catch (SetVerificationError e) {
@@ -289,6 +299,15 @@ public final class SsfReceiver {
             throw refuse(SetFailureReason.REPLAYED, "jti already seen");
         }
         return event;
+    }
+
+    /**
+     * How long a {@code jti} is recorded: the window, plus the {@code iat} allowance twice over, so
+     * that a SET dated ahead is still remembered for as long as its {@code iat} is acceptable.
+     */
+    private static Duration retention(Duration window) {
+        Duration margin = SsfReceiverConfig.MAX_IAT_AHEAD.multipliedBy(2);
+        return window.getSeconds() > Long.MAX_VALUE - margin.getSeconds() ? window : window.plus(margin);
     }
 
     // ------------------------------------------------------------------

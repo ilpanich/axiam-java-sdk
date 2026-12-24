@@ -2649,6 +2649,13 @@ while (true) {
   a minute; a failed fetch counts too, so during a JWKS outage a SET within the minute
   after the failure makes no fetch. A JWKS fetch failure is a `NetworkError`, not a
   verdict on the SET.
+- **An old or post-dated SET is refused** (contract 1.75): `iat` older than the replay window,
+  or more than 300 s (`SsfReceiverConfig.MAX_IAT_AHEAD`) ahead, is `invalid_request`, and its
+  `jti` is not recorded. The receiver's clock must be synchronized (`Builder.clock` injects one).
+  A `jti` is recorded for the window plus 600 s, which is the duration your `ReplayStore` is now
+  given. The default in-memory store **forgets on restart and is not shared** between instances, so
+  a SET captured before a restart is accepted again within the window: in production, supply a
+  persistent, shared `ReplayStore`.
 - **A verified SET is recorded** in the replay store (default in-memory, pluggable
   via `ReplayStore`; window seven days, the floor — shorter is refused at
   configuration). Re-offered unacknowledged, it reads as `replayed`, so acknowledge

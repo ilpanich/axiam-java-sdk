@@ -32,7 +32,11 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -62,6 +66,9 @@ class SsfReceiverTest {
     private static final String AUDIENCE = "https://rp.example.test";
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
 
+    /** Recent: a SET older than the replay window is refused (contract 1.75). */
+    private static final long ISSUED_AT = System.currentTimeMillis() / 1000;
+
     private RouteServer server;
     private AxiamClient client;
 
@@ -89,7 +96,7 @@ class SsfReceiverTest {
         ObjectNode c = MAPPER.createObjectNode();
         c.put("iss", ISSUER);
         c.put("aud", AUDIENCE);
-        c.put("iat", 1_791_500_000L);
+        c.put("iat", ISSUED_AT);
         c.put("jti", UUID.randomUUID().toString().replace("-", ""));
         c.put("txn", "t-1");
         ObjectNode sub = c.putObject("sub_id");
@@ -154,7 +161,7 @@ class SsfReceiverTest {
         SsfReceiver r = receiver();
         SecurityEvent event = r.verifySet(signSet(key, c));
         assertEquals(c.path("jti").asText(), event.jti());
-        assertEquals(1_791_500_000L, event.iat());
+        assertEquals(ISSUED_AT, event.iat());
         assertEquals(ISSUER, event.iss());
         assertEquals(MAPPER.getNodeFactory().textNode(AUDIENCE), event.aud());
         assertEquals("t-1", event.txn());
@@ -336,6 +343,96 @@ class SsfReceiverTest {
         assertTrue(store.checkAndRecord("b", Duration.ZERO));
         assertTrue(store.checkAndRecord("b", Duration.ZERO), "expired, so new again");
         assertTrue(store.checkAndRecord("c", Duration.ofSeconds(Long.MAX_VALUE)));
+    }
+
+    // ── 5, contract 1.75: the SET's age (H-116) ──
+    @Test
+    void aSetOlderThanTheWindowOrDatedAheadIsRefused() throws Exception {
+        OctetKeyPair key = key();
+        jwks(key);
+        SsfReceiver r = receiver();
+        long now = System.currentTimeMillis() / 1000;
+        long week = SsfReceiverConfig.MIN_REPLAY_WINDOW.toSeconds();
+        assertEquals(SetFailureReason.INVALID_REQUEST,
+                reason(r, signSet(key, with(claims(), "iat", now - week - 60))));
+        assertEquals(SetFailureReason.INVALID_REQUEST,
+                reason(r, signSet(key, with(claims(), "iat", now + 360))));
+    }
+
+    @Test
+    void theAgeLimitsAreExactAndARefusedSetIsNotRecorded() throws Exception {
+        OctetKeyPair key = key();
+        jwks(key);
+        MutableClock clock = new MutableClock(Instant.ofEpochSecond(1_800_000_000L));
+        List<String> recorded = new ArrayList<>();
+        List<Duration> retentions = new ArrayList<>();
+        SsfReceiver r = receiver(SsfReceiverConfig.builder(ISSUER, AUDIENCE, keys())
+                .clock(clock)
+                .replayStore((jti, window) -> {
+                    recorded.add(jti);
+                    retentions.add(window);
+                    return true;
+                }));
+        long now = 1_800_000_000L;
+        long week = SsfReceiverConfig.MIN_REPLAY_WINDOW.toSeconds();
+        for (long refused : new long[] {now - week - 1, now + 301, Long.MIN_VALUE, Long.MAX_VALUE}) {
+            assertEquals(SetFailureReason.INVALID_REQUEST,
+                    reason(r, signSet(key, with(claims(), "iat", refused))), "iat " + refused);
+        }
+        assertEquals(List.of(), recorded);
+        r.verifySet(signSet(key, with(claims(), "iat", now - week)));
+        r.verifySet(signSet(key, with(claims(), "iat", now + 300)));
+        assertEquals(List.of(SsfReceiverConfig.MIN_REPLAY_WINDOW.plusSeconds(600),
+                SsfReceiverConfig.MIN_REPLAY_WINDOW.plusSeconds(600)), retentions);
+    }
+
+    @Test
+    void aSetDatedAheadIsRememberedForAsLongAsItIsAcceptable() throws Exception {
+        OctetKeyPair key = key();
+        jwks(key);
+        long start = 1_800_000_000L;
+        MutableClock clock = new MutableClock(Instant.ofEpochSecond(start));
+        SsfReceiver r = receiver(SsfReceiverConfig.builder(ISSUER, AUDIENCE, keys()).clock(clock));
+        long week = SsfReceiverConfig.MIN_REPLAY_WINDOW.toSeconds();
+        String set = signSet(key, with(claims(), "iat", start + 300));
+        r.verifySet(set);
+        for (long later : new long[] {1, week, week + 300}) {
+            clock.now = Instant.ofEpochSecond(start + later);
+            assertEquals(SetFailureReason.REPLAYED, reason(r, set), "after " + later);
+        }
+        clock.now = Instant.ofEpochSecond(start + week + 301);
+        assertEquals(SetFailureReason.INVALID_REQUEST, reason(r, set));
+    }
+
+    private SsfKeySource keys() {
+        return SsfKeySource.jwksUri(server.base() + "/oauth2/jwks");
+    }
+
+    private SsfReceiver receiver(SsfReceiverConfig.Builder builder) {
+        return new SsfReceiver(client, builder.build());
+    }
+
+    private static final class MutableClock extends Clock {
+        private volatile Instant now;
+
+        MutableClock(Instant now) {
+            this.now = now;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
     }
 
     // ── 7 ──

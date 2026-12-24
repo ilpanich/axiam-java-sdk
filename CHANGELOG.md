@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **SSF:** a SET whose `iat` is older than the replay window (seven days by default) or more than
+  300 s ahead of the receiver's clock is refused as `invalid_request`. Keep the clock synchronized.
+  A custom `ReplayStore` is now asked to remember a `jti` for the window plus 600 s.
 - **A guard now needs an audience, or says it accepts any.** `AxiamAuthenticationFilter` refuses to
   be constructed (a Spring context fails to start), and `JwksVerifier.verifyAccessToken` and
   `verifySenderConstrained` throw a `ValidationError`, unless exactly one of these is set: the
@@ -32,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `SsfReceiverConfig.MAX_IAT_AHEAD`, `SsfReceiverConfig.Builder.clock` / `clock()`,
+  `MemoryReplayStore(Clock)`.
 - `NonceStore.release(nonce)`.
 - `LocalVerificationPolicy.expectedAudiences`, `acceptAnyTenantAudience`, `acceptPermissionTokens`,
   `withExpectedAudiences`, `withAcceptAnyTenantAudience`, `withAcceptPermissionTokens`,
@@ -40,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The SSF receiver accepted a captured SET again once the replay window had forgotten it (H-116).
 - The algorithm now comes from the key as well as from the fixed list on every path (§12.4 rule 1,
   contract 1.75): the SSF receiver no longer uses a JWKS key that declares another `alg` (CA-07),
   and the token verifier no longer selects an Ed448 key. A JWKS with keys of other types keeps
