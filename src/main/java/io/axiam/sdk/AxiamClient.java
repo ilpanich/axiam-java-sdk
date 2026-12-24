@@ -4344,7 +4344,12 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                     + "forbids: this is an ID token being replayed as a logout token");
         }
 
-        String sid = claims.getClaim("sid") instanceof String s ? s : null;
+        // §12.7.3 rule 5 (contract 1.75): a sid, where present, is a non-empty string too (the
+        // verifier has checked sub). One good claim does not excuse the other.
+        String sid = claims.getClaim("sid") instanceof String s && !s.isEmpty() ? s : null;
+        if (sid == null && claims.getClaims().containsKey("sid")) {
+            throw new AuthError("logout token sid is not a non-empty string");
+        }
         String sub = claims.getSubject();
         if (sid == null && sub == null) {
             throw new AuthError("logout token names neither sid nor sub, so it identifies no session");

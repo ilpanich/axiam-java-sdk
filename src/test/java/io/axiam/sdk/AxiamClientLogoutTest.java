@@ -335,4 +335,25 @@ class AxiamClientLogoutTest {
             assertEquals(LOGOUT_JTI, first.jti());
         });
     }
+
+    @Test
+    void aSubOrSidThatIsNotANonEmptyStringIsRefused() throws Exception {
+        OctetKeyPair key = OidcTestSupport.generateEd25519KeyPair("logout-kid");
+        withLogoutFixture(key, (c, issuer) -> {
+            java.util.List<String> admitted = new java.util.ArrayList<>();
+            for (java.util.Map.Entry<String, Object> bad : java.util.List.of(
+                    Map.<String, Object>entry("sub", ""), Map.<String, Object>entry("sub", 7),
+                    Map.<String, Object>entry("sid", ""), Map.<String, Object>entry("sid", 7))) {
+                String token = OidcTestSupport.signEdDsa(key,
+                        logoutClaims(issuer, b -> b.claim(bad.getKey(), bad.getValue())));
+                try {
+                    c.verifyLogoutToken(token, null);
+                    admitted.add(bad.toString());
+                } catch (io.axiam.sdk.errors.AuthError expected) {
+                    // refused
+                }
+            }
+            assertEquals(java.util.List.of(), admitted);
+        });
+    }
 }

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- An ID token without a non-empty string `sub` is refused (`invalid_signature`), as is a logout
+  token whose `sub` or `sid`, where present, is not a non-empty string. AXIAM mints neither.
 - An expected-audience list with a blank member (for example `",axiam:user"`, or a YAML entry whose
   variable is unset) now counts as not configured, so the guard does not start. Fill in or remove it.
 - Spring default chain: `POST /logout` authenticated by the `axiam_access` cookie now needs Spring

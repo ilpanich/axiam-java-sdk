@@ -1128,6 +1128,13 @@ public final class JwksVerifier implements AutoCloseable {
             throw oidcAuthError("token_expired", outOfRange + " is out of range");
         }
 
+        // §12.4 rule 8 and §12.7.3 rule 5 (contract 1.75): a sub, where present, is a non-empty
+        // string. Read from the raw payload: the claims model turns a number into a string.
+        Map<String, Object> raw = jwt.getPayload().toJSONObject();
+        if (raw != null && raw.containsKey("sub") && !(raw.get("sub") instanceof String s && !s.isEmpty())) {
+            throw oidcAuthError("invalid_signature", "sub is not a non-empty string");
+        }
+
         try {
             return jwt.getJWTClaimsSet();
         } catch (ParseException e) {

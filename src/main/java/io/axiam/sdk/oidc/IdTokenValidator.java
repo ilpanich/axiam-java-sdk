@@ -143,6 +143,13 @@ public final class IdTokenValidator {
             }
         }
 
+        // Rule 8 (contract 1.75) — sub REQUIRED, a non-empty string. A sub of another type is
+        // refused by the verifier, which reads the raw payload.
+        String sub = claims.getSubject();
+        if (sub == null || sub.isEmpty()) {
+            throw idTokenError("invalid_signature", "sub claim is missing or empty");
+        }
+
         // Rule 6 — mandatory for oidcExchange, skipped when the caller
         // supplied no expected nonce (oidcRefresh / loginClientCredentials).
         if (nonce != null) {
