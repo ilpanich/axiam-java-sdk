@@ -98,4 +98,29 @@ class AmqpRequeueTest {
         node.put("hmac_signature", HexFormat.of().formatHex(mac.doFinal(MAPPER.writeValueAsBytes(node))));
         return MAPPER.writeValueAsBytes(node);
     }
+
+    @Test
+    void aFailedAcknowledgementKeepsTheNonceOfAHandledMessage() throws Exception {
+        java.lang.reflect.InvocationHandler broken = (proxy, method, args) -> {
+            if (method.getName().equals("basicAck")) {
+                throw new java.io.IOException("channel closed");
+            }
+            if (method.getName().equals("basicNack")) {
+                calls.add(new AckNack("nack", (long) args[0], (boolean) args[1], (boolean) args[2]));
+            }
+            return null;
+        };
+        com.rabbitmq.client.Channel channel = (com.rabbitmq.client.Channel) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {com.rabbitmq.client.Channel.class}, broken);
+        DeliverCallback consumer = AmqpConsumer.deliverCallback(channel, EventType.AUDIT_EVENT, "t", KEY,
+                body -> handled.incrementAndGet(), recordingLogger(warnings), Duration.ofSeconds(300),
+                Clock.fixed(NOW, ZoneOffset.UTC), new NonceStore(Duration.ofSeconds(600)));
+        byte[] body = message(NOW);
+
+        consumer.handle("c", delivery(1, body));
+        consumer.handle("c", delivery(2, body));
+
+        assertEquals(1, handled.get(), "the handler must not run twice");
+        assertEquals(List.of(new AckNack("nack", 2, false, false)), calls, "the redelivery is a replay");
+    }
 }

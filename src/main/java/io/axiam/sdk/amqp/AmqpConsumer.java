@@ -226,12 +226,21 @@ public final class AmqpConsumer {
             String nonce = MAPPER.readTree(verified).get("nonce").asText();
             try {
                 handler.accept(verified); // handler NEVER sees an unverified/replayed message
-                channel.basicAck(deliveryTag, false);
             } catch (ErrDrop drop) {
                 channel.basicNack(deliveryTag, false, false); // poison message, no requeue
+                return;
             } catch (Exception transientFailure) {
                 nonceStore.release(nonce); // before the nack, or the redelivery could be refused as a replay
                 channel.basicNack(deliveryTag, false, true); // retryable, requeue
+                return;
+            }
+            // Outside the try above: the message was handled, so its nonce stays recorded even when
+            // the acknowledgement fails, and the broker's redelivery is discarded as a replay.
+            try {
+                channel.basicAck(deliveryTag, false);
+            } catch (IOException | RuntimeException ackFailure) {
+                logger.warn("AXIAM AMQP: a handled message could not be acknowledged ({})",
+                        ackFailure.getClass().getSimpleName());
             }
         };
     }

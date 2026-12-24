@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- AMQP consumer: a failed acknowledgement after a successful handler released the message's nonce,
+  so the redelivery ran the handler a second time. The nonce is now kept.
 - Spring default chain: another site could log a user out with `POST /logout`, because the
   `axiam_access` cookie exempted the request from CSRF protection and `LogoutFilter` runs before the
   AXIAM filter's double-submit check. Only a Bearer token exempts that path now.
