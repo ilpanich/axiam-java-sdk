@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- A manifest with two roles, groups, users or service accounts of one name (username) under
+  different keys is refused by `plan` and `apply` before any request. Merge them into one spec.
 - An ID token without a non-empty string `sub` is refused (`invalid_signature`), as is a logout
   token whose `sub` or `sid`, where present, is not a non-empty string. AXIAM mints neither.
 - An expected-audience list with a blank member (for example `",axiam:user"`, or a YAML entry whose

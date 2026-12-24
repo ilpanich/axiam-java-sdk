@@ -6,10 +6,13 @@ import io.axiam.sdk.management.models.RadiusTerminationAction;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Rejects a manifest that cannot be reconciled, before any request is made.
@@ -70,6 +73,17 @@ final class ManifestValidation {
         }
         duplicates("service account", manifest.serviceAccounts().stream().map(
                 ManagementManifest.ServiceAccountSpec::key).toList(), problems);
+
+        // §27.6.1 item 4 (contract 1.75): one natural name, one spec. Two would each remove the
+        // role assignments only the other lists, so access would alternate between runs.
+        uniqueNames("role", manifest.roles(), ManagementManifest.RoleSpec::name,
+                ManagementManifest.RoleSpec::key, problems);
+        uniqueNames("group", manifest.groups(), ManagementManifest.GroupSpec::name,
+                ManagementManifest.GroupSpec::key, problems);
+        uniqueNames("user", manifest.users(), ManagementManifest.UserSpec::username,
+                ManagementManifest.UserSpec::key, problems);
+        uniqueNames("service account", manifest.serviceAccounts(), ManagementManifest.ServiceAccountSpec::name,
+                ManagementManifest.ServiceAccountSpec::key, problems);
 
         for (ManagementManifest.GroupSpec group : manifest.groups()) {
             checkBindings("group '" + group.key() + "'", group.roles(), keys, problems);
@@ -169,6 +183,19 @@ final class ManifestValidation {
      */
     static String naturalKey(ManagementManifest.SegmentSpec segment) {
         return segment.site() + "/" + segment.kind().wire() + "/" + segment.name();
+    }
+
+    /** Refuses two specs of one kind with one natural name and different keys, naming both. */
+    private static <T> void uniqueNames(String kind, List<T> specs, Function<T, String> name,
+            Function<T, String> key, List<String> problems) {
+        Map<String, String> seen = new HashMap<>();
+        for (T spec : specs) {
+            String first = seen.putIfAbsent(name.apply(spec), key.apply(spec));
+            if (first != null && !first.equals(key.apply(spec))) {
+                problems.add(kind + " '" + name.apply(spec) + "' is declared by keys '" + first
+                        + "' and '" + key.apply(spec) + "'");
+            }
+        }
     }
 
     private static void duplicates(String kind, List<String> keys, List<String> problems) {
