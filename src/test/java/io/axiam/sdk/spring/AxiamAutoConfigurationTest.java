@@ -168,7 +168,7 @@ class AxiamAutoConfigurationTest {
         try (AxiamClient client = oidcConfig.axiamOidcClient("http://localhost:8080", "tenant-a", "my-app", "", "")) {
             RouterFunction<ServerResponse> routes = oidcConfig.axiamOidcLoginRoutes(
                     client, oidcConfig.axiamOidcStateStore(), "/oidc/login", "/oidc/callback",
-                    "http://localhost:8080/oidc/callback", "", "", "");
+                    "http://localhost:8080/oidc/callback", "", "");
 
             assertNotNull(routes, "the auto-configuration must produce the login-redirect + callback RouterFunction");
         }

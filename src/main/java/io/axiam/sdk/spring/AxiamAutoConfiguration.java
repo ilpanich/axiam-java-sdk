@@ -6,6 +6,7 @@ import io.axiam.sdk.oidc.MemoryOidcStateStore;
 import io.axiam.sdk.oidc.OidcStateStore;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
@@ -179,6 +180,11 @@ public class AxiamAutoConfiguration {
         public AxiamAuthorizationMvcConfiguration() {
         }
 
+        // a field, not a parameter: the bean method keeps its public signature
+        @Autowired
+        @Qualifier("axiamOidcClient")
+        private @Nullable ObjectProvider<AxiamClient> oidcClient;
+
         /**
          * Builds a default {@link AxiamClient} for the &sect;11 interceptor from
          * {@code axiam.base-url}/{@code axiam.tenant-id}, unless the consuming
@@ -215,19 +221,17 @@ public class AxiamAutoConfiguration {
          * consumer's single {@link AxiamClient}, whatever its name, is used;
          * {@code axiamOidcClient} is used only when there is no other.
          *
-         * @param axiamClient     the bean named {@code axiamClient}, if any
-         * @param anyClient       every {@link AxiamClient} bean, for a consumer-defined one under another name
-         * @param axiamOidcClient the bean named {@code axiamOidcClient}, if any
+         * @param axiamClient the bean named {@code axiamClient}, if any
+         * @param anyClient   every {@link AxiamClient} bean, for a consumer-defined one under another name
          * @return a {@link WebMvcConfigurer} that adds the &sect;11 interceptor
          */
         @Bean
         @ConditionalOnMissingBean(name = "axiamAuthorizationWebMvcConfigurer")
         public WebMvcConfigurer axiamAuthorizationWebMvcConfigurer(
                 @Qualifier("axiamClient") ObjectProvider<AxiamClient> axiamClient,
-                ObjectProvider<AxiamClient> anyClient,
-                @Qualifier("axiamOidcClient") ObjectProvider<AxiamClient> axiamOidcClient) {
+                ObjectProvider<AxiamClient> anyClient) {
             return authorizationWebMvcConfigurer(axiamClient.getIfAvailable(() -> {
-                AxiamClient oidc = axiamOidcClient.getIfAvailable();
+                AxiamClient oidc = oidcClient == null ? null : oidcClient.getIfAvailable();
                 List<AxiamClient> others = anyClient.stream().filter(client -> client != oidc).toList();
                 // Several (or none but the OIDC one): by type, which honours @Primary and names
                 // the candidates when it cannot choose.
@@ -277,6 +281,11 @@ public class AxiamAutoConfiguration {
         /** Creates the nested OIDC configuration (instantiated by Spring, not user code). */
         public AxiamOidcMvcConfiguration() {
         }
+
+        // the tenant UUID of the code exchange, blank for the client's own (§12.8 rule 5); a
+        // field, so that the routes bean method keeps its public signature
+        @Value("${axiam.oidc.tenant-id:}")
+        private String exchangeTenantId = "";
 
         /**
          * Builds the OIDC-configured {@link AxiamClient} bean, unless the
@@ -333,8 +342,6 @@ public class AxiamAutoConfiguration {
          * @param redirectUri     the relying party's registered redirect URI ({@code axiam.oidc.redirect-uri} property)
          * @param scope           requested scope, space-separated ({@code axiam.oidc.scope} property), or blank for the default
          * @param successRedirect where to send the browser after a successful login ({@code axiam.oidc.success-redirect} property), or blank to fall back to the captured {@code returnTo}/a JSON summary
-         * @param tenantId        the tenant UUID of the code exchange ({@code axiam.oidc.tenant-id}), or blank
-         *                        for the client's own (&sect;12.8 rule 5)
          * @return the login-redirect + callback {@link RouterFunction}
          */
         @Bean
@@ -346,15 +353,14 @@ public class AxiamAutoConfiguration {
                 @Value("${axiam.oidc.callback-path:/oidc/callback}") String callbackPath,
                 @Value("${axiam.oidc.redirect-uri}") String redirectUri,
                 @Value("${axiam.oidc.scope:}") String scope,
-                @Value("${axiam.oidc.success-redirect:}") String successRedirect,
-                @Value("${axiam.oidc.tenant-id:}") String tenantId) {
+                @Value("${axiam.oidc.success-redirect:}") String successRedirect) {
             AxiamOidcLoginRoutes.Options options = new AxiamOidcLoginRoutes.Options(
                     loginPath, callbackPath, redirectUri,
                     scope.isBlank() ? null : scope,
                     successRedirect.isBlank() ? null : successRedirect,
                     null);
-            if (!tenantId.isBlank()) {
-                options = options.withTenantId(UUID.fromString(tenantId.trim()));
+            if (!exchangeTenantId.isBlank()) {
+                options = options.withTenantId(UUID.fromString(exchangeTenantId.trim()));
             }
             return AxiamOidcLoginRoutes.routes(client, store, options);
         }
