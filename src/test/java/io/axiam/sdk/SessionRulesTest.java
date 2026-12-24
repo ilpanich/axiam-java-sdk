@@ -2,6 +2,8 @@ package io.axiam.sdk;
 
 import io.axiam.sdk.errors.AuthError;
 import io.axiam.sdk.errors.NetworkError;
+import io.axiam.sdk.account.PasswordResetConfirmation;
+import io.axiam.sdk.account.PasswordResetRequest;
 import io.axiam.sdk.oidc.CibaClock;
 import io.axiam.sdk.oidc.CibaInitiateResponse;
 import io.axiam.sdk.oidc.OidcConfiguration;
@@ -248,6 +250,87 @@ class SessionRulesTest {
         String bearer = server.requests.get(server.requests.size() - 1).getHeader("Authorization");
         String claims = new String(Base64.getUrlDecoder().decode(bearer.split("\\.")[1]), StandardCharsets.UTF_8);
         return claims.substring(8, claims.indexOf('"', 8));
+    }
+
+    // ---- rule a with a two-step sign-in ----
+
+    @Test
+    void aSecondStepThatCompletesAfterALaterSignInWasAdoptedIsNotAdopted() throws Exception {
+        List<Runnable> secondSteps = List.of(
+                () -> client.verifyMfa(Sensitive.of("m"), "000000"),
+                () -> client.webauthnAuthenticateFinish(Sensitive.of("t"), "{}"));
+        List<String> paths = List.of("/api/v1/auth/mfa/verify", "/api/v1/auth/webauthn/authenticate/finish");
+        for (int i = 0; i < secondSteps.size(); i++) {
+            Runnable step = secondSteps.get(i);
+            Gate gate = server.hold(paths.get(i));
+            gate.answer = Server.session("a", token("a", 900));
+            CompletableFuture<Object> older = onThread(() -> {
+                step.run();
+                return null;
+            });
+            gate.await();
+            client.login("b@example.com", "pw");
+            gate.released.countDown();
+
+            assertInstanceOf(AuthError.class, failureOf(older), paths.get(i));
+            client.users().list(io.axiam.sdk.management.PageRequest.first());
+            assertEquals("b", subjectSent(), paths.get(i));
+        }
+    }
+
+    // ---- what a 401 replays (contract 9 rule 1) ----
+
+    private record Call(String path, boolean replayed, Runnable run) {
+    }
+
+    @Test
+    void a401IsReplayedOnceUnlessTheRequestCarriedAPasswordOrAOneTimeProof() {
+        Sensitive secret = Sensitive.of("s");
+        java.util.UUID id = java.util.UUID.fromString(ORG);
+        String links = "/api/v1/users/me/federation-links";
+        List<Call> calls = List.of(
+                new Call("/api/v1/auth/mfa/enroll", true, () -> client.mfaEnroll()),
+                new Call("/api/v1/auth/webauthn/register/start", true, () -> client.webauthnRegisterStart()),
+                new Call("/api/v1/auth/opaque/register/start", true,
+                        () -> client.opaqueEnrollmentForSelf("pw".toCharArray())),
+                new Call("/api/v1/users/me/resend-verification", true, () -> client.resendOwnVerification()),
+                new Call("/api/v1/auth/resend-verification", true,
+                        () -> client.resendVerification("a@example.com", id)),
+                new Call("/api/v1/auth/reset", true,
+                        () -> client.requestPasswordReset(new PasswordResetRequest("a@example.com"))),
+                new Call(links, true, () -> client.listMyProviderLinks()),
+                new Call(links + "/start", false, () -> client.startProviderLink(id, CB, secret, null)),
+                new Call(links + "/complete", false, () -> client.completeProviderLink("state", secret)),
+                new Call(links + "/native", false,
+                        () -> client.linkProviderIdToken("google", secret, secret, secret)),
+                new Call(links + "/" + ORG, false, () -> client.unlinkProvider(id, secret)),
+                new Call("/api/v1/auth/mfa/confirm", false, () -> client.mfaConfirm("000000")),
+                new Call("/api/v1/auth/mfa/setup/enroll", false, () -> client.mfaSetupEnroll(secret)),
+                new Call("/api/v1/auth/webauthn/register/finish", false,
+                        () -> client.webauthnRegisterFinish(secret, "key", "{}")),
+                new Call("/api/v1/auth/webauthn/authenticate/start", false,
+                        () -> client.webauthnAuthenticateStart(secret)),
+                new Call("/api/v1/auth/verify-email", false, () -> client.verifyEmail(secret, id)),
+                new Call("/api/v1/auth/reset/context", false, () -> client.passwordResetContext(secret)),
+                new Call("/api/v1/auth/reset/confirm", false, () -> client.confirmPasswordReset(
+                        new PasswordResetConfirmation(secret, secret, id))));
+        List<String> expected = new java.util.ArrayList<>();
+        List<String> received = new java.util.ArrayList<>();
+        for (Call call : calls) {
+            client.login("a@example.com", "pw");
+            server.requests.clear();
+            server.answerOnce(call.path(), new MockResponse().setResponseCode(401));
+            server.answerOnce(REFRESH, Server.session("a", token("a", 1200)));
+            try {
+                call.run().run();
+            } catch (RuntimeException e) {
+                // the answers after the 401 are not the point here
+            }
+            expected.add(call.path() + (call.replayed() ? " sent 2 refreshed 1" : " sent 1 refreshed 0"));
+            received.add(call.path() + " sent " + server.count(call.path()) + " refreshed " + server.count(REFRESH));
+            server.next.clear();
+        }
+        assertEquals(String.join("\n", expected), String.join("\n", received));
     }
 
     // ---- a poll belongs to the session it was started in ----

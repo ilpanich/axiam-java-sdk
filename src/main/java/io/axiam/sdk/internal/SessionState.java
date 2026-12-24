@@ -219,6 +219,28 @@ public final class SessionState {
         return configuredOrgId;
     }
 
+    /** The requests that carry a one-time token, code or proof. */
+    private static final List<String> ONE_TIME_PROOF_PATHS = List.of(
+            "/api/v1/auth/mfa/confirm",
+            "/api/v1/auth/mfa/setup/enroll",
+            "/api/v1/auth/webauthn/register/finish",
+            "/api/v1/auth/webauthn/authenticate/start",
+            "/api/v1/auth/verify-email",
+            "/api/v1/auth/reset/context",
+            "/api/v1/auth/reset/confirm",
+            "/api/v1/users/me/federation-links/complete");
+
+    /**
+     * Whether a request to this path carries a one-time token, code or proof. A {@code 401} to
+     * one is not replayed: the proof has been presented.
+     *
+     * @param encodedPath the request's encoded path
+     * @return whether the §9 guard must leave its {@code 401} alone
+     */
+    public static boolean isOneTimeProofPath(String encodedPath) {
+        return ONE_TIME_PROOF_PATHS.stream().anyMatch(encodedPath::endsWith);
+    }
+
     /**
      * Checks whether {@code encodedPath} is the refresh endpoint's path.
      *

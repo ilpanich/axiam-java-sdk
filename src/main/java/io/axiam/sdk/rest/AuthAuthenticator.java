@@ -74,6 +74,8 @@ public final class AuthAuthenticator implements Authenticator {
                 // §5.2 rule 4 / §38.1 rule 12: a request carrying current_password is never
                 // re-sent — its 401 is a wrong password, and a refresh does not cure that.
                 || response.request().tag(io.axiam.sdk.internal.NoReplayTag.class) != null
+                // nor one that has presented a one-time token, code or proof
+                || SessionState.isOneTimeProofPath(encodedPath)
                 // a refused sign-in is about the credential it carried, not this session
                 || response.request().tag(io.axiam.sdk.internal.SignIn.class) != null
                 || response.request().tag(io.axiam.sdk.internal.Detached.class) != null

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- The calls listed under Security now throw `AuthError` on a `401` where the SDK used to refresh and
+  send them again. Call `refresh()` and repeat them yourself, with a new code where one is needed.
 - A `307`/`308`, `408` or `503` with `Retry-After: 0` answer to a write or a sign-in now surfaces as
   an error; the transport no longer repeats the request. Point the client at the address that does
   not redirect.
@@ -103,6 +105,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A `401` to a request that carried a one-time token, code or proof (`mfaConfirm`, `mfaSetupEnroll`,
+  `webauthnRegisterFinish`, `webauthnAuthenticateStart`, `completeProviderLink`, `verifyEmail`,
+  `passwordResetContext`, `confirmPasswordReset`) is not refreshed and replayed, as was already the
+  case for a request carrying `current_password`.
 - A write, sign-in or single-use credential is also not sent again when the answer is `307`, `308`,
   `408`, or `503` with `Retry-After: 0`; the answer reaches the caller as an error. Reads behave as
   before.
