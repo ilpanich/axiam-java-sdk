@@ -393,4 +393,21 @@ class SessionMatrixGrpcTest {
         assertEquals(2, rest.count(REFRESH), "the discarded refresh was reused");
         assertEquals(List.of("a", "b", "b"), authz.subjects);
     }
+
+    /** A gRPC call with no access token fails here and is not sent. */
+    @Test
+    void aCallWithoutAnAccessTokenIsRefusedLocally() throws Exception {
+        String name = InProcessServerBuilder.generateName();
+        grpcServer = InProcessServerBuilder.forName(name).directExecutor().addService(authz).build().start();
+        channel = InProcessChannelBuilder.forName(name).directExecutor()
+                .intercept(new AuthClientInterceptor(() -> null, "acme"))
+                .build();
+
+        io.grpc.StatusRuntimeException failure = assertThrows(io.grpc.StatusRuntimeException.class,
+                () -> AuthorizationServiceGrpc.newBlockingStub(channel)
+                        .checkAccess(CheckAccessRequest.getDefaultInstance()));
+
+        assertEquals(Status.Code.UNAUTHENTICATED, failure.getStatus().getCode());
+        assertEquals(0, authz.subjects.size());
+    }
 }

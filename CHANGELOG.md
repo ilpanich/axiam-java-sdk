@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- A gRPC check made without an access token (before signing in, or when your token supplier
+  returns `null`) fails locally with `UNAUTHENTICATED` and is not sent, also with a client
+  certificate. Sign in, or call `authenticateDevice()`, first.
 - A manifest with two resources of one name under one parent is refused when it is built, before
   any request. Merge them into one spec.
 - A time claim (`exp`, `nbf`, `iat`, a permission entry's `exp`) must be a number from 0 to
@@ -91,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- gRPC: a call with no access token is no longer sent.
 - No request that changes state or spends a single-use credential is re-sent by the HTTP transport
   after a dropped pooled connection (contract 34.2 P11): every sign-in, code and grant exchange,
   account operation and write. Reads behave as before, and a `401` is still refreshed and replayed.

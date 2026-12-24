@@ -9,6 +9,7 @@ import io.grpc.ClientCall;
 import io.grpc.ClientInterceptor;
 import io.grpc.ForwardingClientCall;
 import io.grpc.Metadata;
+import io.grpc.Status;
 import io.grpc.MethodDescriptor;
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
@@ -104,6 +105,9 @@ public final class AuthClientInterceptor implements ClientInterceptor {
             MethodDescriptor<ReqT, RespT> method, CallOptions callOptions, Channel next) {
         ClientCall<ReqT, RespT> call = next.newCall(method, callOptions);
         return new ForwardingClientCall.SimpleForwardingClientCall<>(call) {
+            // set when the call was refused here: the wrapped call is never started
+            private volatile boolean refused;
+
             @Override
             public void start(Listener<RespT> responseListener, Metadata headers) {
                 // Non-blocking read — NEVER refreshGuard.refreshIfNeeded()
@@ -112,9 +116,44 @@ public final class AuthClientInterceptor implements ClientInterceptor {
                 String token = tokenAccessor.get();
                 if (token != null) {
                     headers.put(AUTHORIZATION_KEY, "Bearer " + token);
+                } else if (!headers.containsKey(AUTHORIZATION_KEY)) {
+                    // The server refuses every call without a bearer token, with a client
+                    // certificate too: fail here and send nothing.
+                    refused = true;
+                    responseListener.onClose(Status.UNAUTHENTICATED.withDescription(
+                            "no access token is available; the call was not sent"), new Metadata());
+                    return;
                 }
                 headers.put(TENANT_KEY, tenantId);
                 super.start(responseListener, headers);
+            }
+
+            @Override
+            public void request(int numMessages) {
+                if (!refused) {
+                    super.request(numMessages);
+                }
+            }
+
+            @Override
+            public void sendMessage(ReqT message) {
+                if (!refused) {
+                    super.sendMessage(message);
+                }
+            }
+
+            @Override
+            public void halfClose() {
+                if (!refused) {
+                    super.halfClose();
+                }
+            }
+
+            @Override
+            public void cancel(@Nullable String message, @Nullable Throwable cause) {
+                if (!refused) {
+                    super.cancel(message, cause);
+                }
             }
         };
     }
