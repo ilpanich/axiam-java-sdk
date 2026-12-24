@@ -158,6 +158,17 @@ class AxiamAuthorizationInterceptorTest {
     }
 
     @Test
+    void anEmptySubjectIsRefusedWithoutACall() throws Exception {
+        try (MockWebServer server = serverReturning("{\"allowed\":true}")) {
+            try (AxiamClient client = AxiamClient.builder(server.url("/").toString(), "acme").build()) {
+                authenticateAs("");
+                mvc(client).perform(get("/documents/{id}", UUID_A)).andExpect(status().isUnauthorized());
+                assertEquals(0, server.getRequestCount());
+            }
+        }
+    }
+
+    @Test
     void nonUuidPathVariableMapsTo400() throws Exception {
         try (MockWebServer server = serverReturning("{\"allowed\":true}")) {
             try (AxiamClient client = AxiamClient.builder(server.url("/").toString(), "acme").build()) {

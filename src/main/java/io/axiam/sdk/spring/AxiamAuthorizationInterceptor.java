@@ -234,6 +234,12 @@ public final class AxiamAuthorizationInterceptor implements HandlerInterceptor {
     private boolean enforceAccess(HttpServletRequest request, HttpServletResponse response,
             AxiamRequireAccess requireAccess, String subjectId, @Nullable List<RptPermission> permissions)
             throws IOException {
+        // An empty subject names nobody: refused here, with no check call.
+        if (subjectId == null || subjectId.isEmpty()) {
+            writeError(response, HttpServletResponse.SC_UNAUTHORIZED,
+                    "authentication_failed", "authentication required");
+            return false;
+        }
         String resourceId = resolveResourceId(request, requireAccess);
         if (resourceId == null || !isUuid(resourceId)) {
             writeError(response, HttpServletResponse.SC_BAD_REQUEST,
