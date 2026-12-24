@@ -216,7 +216,7 @@ Spring properties read by the auto-configuration:
 ```properties
 axiam.base-url=https://axiam.example.com
 axiam.tenant-id=acme-tenant
-# Required: the audience(s) your tokens carry, one value or a comma-separated list (not a YAML list) ...
+# Required: the audience(s) your tokens carry, one value, a comma-separated value or a YAML list ...
 axiam.expected-audience=axiam:user
 # ... or, instead, accept any audience of the tenant. Exactly one of the two.
 #axiam.accept-any-tenant-audience=true

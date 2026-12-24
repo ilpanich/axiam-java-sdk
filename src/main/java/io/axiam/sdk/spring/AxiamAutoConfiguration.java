@@ -6,6 +6,9 @@ import io.axiam.sdk.oidc.MemoryOidcStateStore;
 import io.axiam.sdk.oidc.OidcStateStore;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.core.env.Environment;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -63,8 +66,8 @@ public class AxiamAutoConfiguration {
      * {@code axiam.tenant-id}, unless the consuming application already defines its own.
      *
      * <p>The CONTRACT.md &sect;10.1 settings are read from properties. <strong>Exactly one</strong>
-     * of {@code axiam.expected-audience} (one value or a comma-separated list; a YAML list is not
-     * read) and {@code axiam.accept-any-tenant-audience=true} is required, or the context fails to
+     * of {@code axiam.expected-audience} (one value, a comma-separated value or a YAML list)
+     * and {@code axiam.accept-any-tenant-audience=true} is required, or the context fails to
      * start (contract 1.75); no audience is ever assumed. {@code axiam.accept-permission-tokens}
      * (default {@code false}) admits permission tokens (RPTs), for a resource server that enforces
      * their permissions. {@code axiam.expected-issuer} is optional.
@@ -76,7 +79,7 @@ public class AxiamAutoConfiguration {
      * @param tenantId         the configured tenant identifier ({@code axiam.tenant-id} property)
      * @param expectedIssuer   the expected {@code iss} ({@code axiam.expected-issuer} property);
      *                         blank means the {@code iss} claim is not checked
-     * @param expectedAudience the expected audiences ({@code axiam.expected-audience} property)
+     * @param environment      where the expected audiences ({@code axiam.expected-audience}) are bound from
      * @param acceptAnyTenantAudience the audience opt-out ({@code axiam.accept-any-tenant-audience})
      * @param acceptPermissionTokens  the RPT opt-in ({@code axiam.accept-permission-tokens})
      * @param clockSkewSeconds the &sect;10.1 rule 7 leeway in seconds
@@ -92,14 +95,17 @@ public class AxiamAutoConfiguration {
             @Value("${axiam.base-url}") String baseUrl,
             @Value("${axiam.tenant-id}") String tenantId,
             @Value("${axiam.expected-issuer:}") String expectedIssuer,
-            @Value("${axiam.expected-audience:}") String[] expectedAudience,
+            Environment environment,
             @Value("${axiam.accept-any-tenant-audience:false}") boolean acceptAnyTenantAudience,
             @Value("${axiam.accept-permission-tokens:false}") boolean acceptPermissionTokens,
             @Value("${axiam.clock-skew-seconds:60}") long clockSkewSeconds,
             @Value("${axiam.custom-ca-path:}") String customCaPath) {
         JwksVerifier.LocalVerificationPolicy policy = new JwksVerifier.LocalVerificationPolicy(
                 expectedIssuer.isBlank() ? null : expectedIssuer,
-                java.util.Arrays.stream(expectedAudience).map(String::trim).toList(),
+                // Binder, not @Value: a YAML list arrives as indexed keys, which @Value does not see.
+                Binder.get(environment).bind("axiam.expected-audience", Bindable.listOf(String.class))
+                        .map(values -> values.stream().map(String::trim).toList())
+                        .orElse(java.util.List.of()),
                 clockSkewSeconds,
                 acceptAnyTenantAudience,
                 acceptPermissionTokens);

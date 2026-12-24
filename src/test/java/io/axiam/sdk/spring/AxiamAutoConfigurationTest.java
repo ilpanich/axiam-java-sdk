@@ -37,7 +37,7 @@ class AxiamAutoConfigurationTest {
         AxiamAutoConfiguration config = new AxiamAutoConfiguration();
 
         AxiamAuthenticationFilter filter =
-                config.axiamAuthenticationFilter("http://localhost:8080", "tenant-a", "", new String[0], true, false, 60L, "");
+                config.axiamAuthenticationFilter("http://localhost:8080", "tenant-a", "", new org.springframework.core.env.StandardEnvironment(), true, false, 60L, "");
 
         assertNotNull(filter, "the auto-configuration must produce a default authentication filter bean");
     }
@@ -47,7 +47,9 @@ class AxiamAutoConfigurationTest {
         AxiamAutoConfiguration config = new AxiamAutoConfiguration();
 
         AxiamAuthenticationFilter filter = config.axiamAuthenticationFilter(
-                "http://localhost:8080", "tenant-a", "https://axiam.example", new String[] {"axiam:user"}, false, false, 30L, "");
+                "http://localhost:8080", "tenant-a", "https://axiam.example",
+                new org.springframework.mock.env.MockEnvironment().withProperty("axiam.expected-audience", "axiam:user"),
+                false, false, 30L, "");
 
         assertNotNull(filter, "the §10.1 rule 5-7 properties must be accepted by the auto-configuration");
     }
@@ -61,7 +63,7 @@ class AxiamAutoConfigurationTest {
         // startup rather than silently widening acceptance.
         assertThrows(
                 IllegalArgumentException.class,
-                () -> config.axiamAuthenticationFilter("http://localhost:8080", "tenant-a", "", new String[0], true, false, 86_400L, ""));
+                () -> config.axiamAuthenticationFilter("http://localhost:8080", "tenant-a", "", new org.springframework.core.env.StandardEnvironment(), true, false, 86_400L, ""));
     }
 
     @Test
@@ -177,7 +179,7 @@ class AxiamAutoConfigurationTest {
         AxiamAutoConfiguration config = new AxiamAutoConfiguration();
 
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> config.axiamAuthenticationFilter(
-                "http://localhost:8080", "tenant-a", "", new String[0], true, false, 60L, "/nonexistent/axiam-ca.pem"));
+                "http://localhost:8080", "tenant-a", "", new org.springframework.core.env.StandardEnvironment(), true, false, 60L, "/nonexistent/axiam-ca.pem"));
 
         assertTrue(e.getMessage().contains("/nonexistent/axiam-ca.pem"));
     }
@@ -190,7 +192,7 @@ class AxiamAutoConfigurationTest {
         AxiamAutoConfiguration config = new AxiamAutoConfiguration();
 
         assertNotNull(config.axiamAuthenticationFilter(
-                "https://localhost:8443", "tenant-a", "", new String[0], true, false, 60L, ca.toString()));
+                "https://localhost:8443", "tenant-a", "", new org.springframework.core.env.StandardEnvironment(), true, false, 60L, ca.toString()));
         try (AxiamClient c = new AxiamAutoConfiguration.AxiamAuthorizationMvcConfiguration()
                 .axiamClient("https://localhost:8443", "tenant-a", ca.toString())) {
             assertNotNull(c);
@@ -200,4 +202,36 @@ class AxiamAutoConfigurationTest {
             assertNotNull(c);
         }
     }
+
+    /** A YAML list arrives as indexed keys; a comma-separated value and the environment variable bind too. */
+    @Test
+    void everyWayOfWritingSeveralAudiencesIsRead() throws Exception {
+        for (java.util.Map<String, Object> source : java.util.List.<java.util.Map<String, Object>>of(
+                java.util.Map.of("axiam.expected-audience[0]", "axiam:user",
+                        "axiam.expected-audience[1]", "axiam:m2m"),
+                java.util.Map.of("axiam.expected-audience", "axiam:user, axiam:m2m"),
+                java.util.Map.of("AXIAM_EXPECTED_AUDIENCE", "axiam:user,axiam:m2m"))) {
+            org.springframework.core.env.StandardEnvironment environment =
+                    new org.springframework.core.env.StandardEnvironment();
+            environment.getPropertySources().addFirst(source.containsKey("AXIAM_EXPECTED_AUDIENCE")
+                    ? new org.springframework.core.env.SystemEnvironmentPropertySource("test-env", source)
+                    : new org.springframework.core.env.MapPropertySource("test", source));
+            try (io.axiam.sdk.testing.GuardTokens tokens = new io.axiam.sdk.testing.GuardTokens()) {
+                AxiamAuthenticationFilter filter = new AxiamAutoConfiguration().axiamAuthenticationFilter(
+                        tokens.baseUrl(), "tenant-a", "", environment, false, false, 60L, "");
+                for (String audience : new String[] {"axiam:user", "axiam:m2m", "other"}) {
+                    java.util.Map<String, Object> claims = io.axiam.sdk.testing.GuardTokens.claims();
+                    claims.put("aud", audience);
+                    var request = new org.springframework.mock.web.MockHttpServletRequest("GET", "/x");
+                    request.addHeader("Authorization", "Bearer " + tokens.sign(claims, "at+jwt"));
+                    var response = new org.springframework.mock.web.MockHttpServletResponse();
+                    filter.doFilter(request, response, new org.springframework.mock.web.MockFilterChain());
+                    org.junit.jupiter.api.Assertions.assertEquals(audience.equals("other") ? 401 : 200,
+                            response.getStatus(), source + " " + audience);
+                    org.springframework.security.core.context.SecurityContextHolder.clearContext();
+                }
+            }
+        }
+    }
+
 }

@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   be constructed (a Spring context fails to start), and `JwksVerifier.verifyAccessToken` and
   `verifySenderConstrained` throw a `ValidationError`, unless exactly one of these is set: the
   expected audience (`axiam.expected-audience`, usually `axiam:user` or `axiam:m2m`; a
-  comma-separated list, not a YAML list) or `axiam.accept-any-tenant-audience=true`. Before, a
+  comma-separated value or a YAML list) or `axiam.accept-any-tenant-audience=true`. Before, a
   guard with no audience admitted a token issued for any service of the tenant.
 - **Permission tokens (RPTs) are refused by default.** A resource server that accepted them,
   including a UMA resource server that challenges with tickets, sets
@@ -33,8 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   An admitted RPT grants no role or scope.
 - Source changes: `LocalVerificationPolicy` has five components (the three-argument constructor and
   `expectedAudience()` remain; record patterns change), and
-  `AxiamAutoConfiguration.axiamAuthenticationFilter` takes two more arguments and a `String[]`
-  audience.
+  `AxiamAutoConfiguration.axiamAuthenticationFilter` takes two more arguments and an `Environment`
+  in place of the audience string.
 - An access token with no `sub`, or a `sub` that is empty or not a string, is now refused.
 - An empty AMQP signing key now fails `AmqpConsumer.consume` and `ReactorServeOptions.build()`
   with a `ValidationError`; `Hmac.verify`, `ReactorProtocol.verifyEvent` and `signedReply` throw it
