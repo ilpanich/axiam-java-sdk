@@ -185,7 +185,9 @@ public final class AxiamAuthorizationInterceptor implements HandlerInterceptor {
         }
 
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (!isAuthenticated(authentication)) {
+        // Only the identity AxiamAuthenticationFilter verified: the application's own login, or an
+        // authentication some other filter set, names nobody AXIAM has checked.
+        if (!isAuthenticated(authentication) || !(authentication instanceof AxiamAuthentication)) {
             // §28.5 rule 4: every 401 this guard emits carries the challenge.
             // This interceptor runs strictly after AxiamAuthenticationFilter
             // (D-14), so an unauthenticated SecurityContext here always means

@@ -691,6 +691,10 @@ public class DocumentController {
 Four annotations live in the framework-free `io.axiam.sdk.annotations`
 package:
 
+These annotations judge the identity `AxiamAuthenticationFilter` verified, and no other: a user
+signed in by the application's own login is answered `401`. Put the filter in front of every
+route that carries one.
+
 | Annotation | Effect |
 |------------|--------|
 | `@AxiamRequireAuth` | Requires an authenticated identity (401 otherwise). |

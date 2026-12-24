@@ -67,7 +67,7 @@ class AxiamAuthorizationInterceptorTest {
                 .map(SimpleGrantedAuthority::new)
                 .toList();
         SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(userId, null, granted));
+                new AxiamAuthentication(userId, granted, null, List.of(), null));
     }
 
     private static MockWebServer serverReturning(String jsonBody) throws Exception {
@@ -81,6 +81,19 @@ class AxiamAuthorizationInterceptorTest {
     // ------------------------------------------------------------------
     // require_access
     // ------------------------------------------------------------------
+
+    @Test
+    void theApplicationsOwnLoginIsNotAnAxiamIdentity() throws Exception {
+        try (MockWebServer server = serverReturning("{\"allowed\":true}")) {
+            try (AxiamClient client = AxiamClient.builder(server.url("/").toString(), "acme").build()) {
+                SecurityContextHolder.getContext().setAuthentication(
+                        new UsernamePasswordAuthenticationToken("local-user", null,
+                                List.of(new SimpleGrantedAuthority("ROLE_admin"))));
+                mvc(client).perform(get("/documents/{id}", UUID_A)).andExpect(status().isUnauthorized());
+                assertEquals(0, server.getRequestCount());
+            }
+        }
+    }
 
     @Test
     void allowedCheckReaches200AndSendsSubjectIdOnTheWire() throws Exception {
