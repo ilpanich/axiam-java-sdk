@@ -310,12 +310,21 @@ public final class ManagementTransport {
         if (!"GET".equals(method)) {
             return attempt(operation, method, pathTemplate, path, query, body, 1);
         }
-        return Retry.withRetry(
+        // §9 rule 8: a retry waiting out its backoff does not go out under another session
+        return OperationPin.run(() -> Retry.withRetry(
                 retryEnabled ? Retry.DEFAULT_MAX_ATTEMPTS : 1,
-                n -> attempt(operation, method, pathTemplate, path, query, body, n),
+                n -> {
+                    try {
+                        ensureOpen.run();
+                    } catch (NetworkError closed) {
+                        // close() during a backoff abandons the retry like any change of session
+                        throw new AuthError("the client was closed; the retry is abandoned");
+                    }
+                    return attempt(operation, method, pathTemplate, path, query, body, n);
+                },
                 e -> e instanceof NetworkError && !(e instanceof ValidationError),
                 telemetry,
-                operation);
+                operation));
     }
 
     /**

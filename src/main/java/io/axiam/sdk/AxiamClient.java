@@ -25,6 +25,7 @@ import io.axiam.sdk.telemetry.TelemetryHook;
 import io.axiam.sdk.internal.Retry;
 import io.axiam.sdk.internal.Departure;
 import io.axiam.sdk.internal.Detached;
+import io.axiam.sdk.internal.OperationPin;
 import io.axiam.sdk.internal.SessionState;
 import io.axiam.sdk.internal.SignIn;
 import io.axiam.sdk.internal.SingleFlight;
@@ -1000,6 +1001,13 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * quietly rebuilt its transport would make {@code close()} meaningless and
      * hide the lifecycle bug that caused the call.
      */
+    /** A retry that waited past {@code close()} is abandoned like any other change of session. */
+    private void requireStillOpen() {
+        if (closed.get()) {
+            throw new AuthError("the client was closed; the retry is abandoned");
+        }
+    }
+
     private void ensureOpen() {
         if (closed.get()) {
             throw new NetworkError("client is closed: this AxiamClient was shut down with close()");
@@ -2432,12 +2440,15 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             body.put("scope", scope);
         }
 
-        AccessResult result = Retry.withRetry(
+        AccessResult result = OperationPin.run(() -> Retry.withRetry(
                 retryEnabled ? Retry.DEFAULT_MAX_ATTEMPTS : 1,
-                attempt -> sendCheckAccess(body, "checkAccess", attempt),
+                attempt -> {
+                    requireStillOpen();
+                    return sendCheckAccess(body, "checkAccess", attempt);
+                },
                 AxiamClient::isRetryableNetworkError,
                 telemetry,
-                "checkAccess");
+                "checkAccess"));
 
         // Only a decision the server actually returned is memoized: reaching
         // here means success, so §17.1 rule 7's ban on caching a failure is
@@ -2547,12 +2558,15 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.set("checks", checksArray);
 
         ensureOpen();
-        return Retry.withRetry(
+        return OperationPin.run(() -> Retry.withRetry(
                 retryEnabled ? Retry.DEFAULT_MAX_ATTEMPTS : 1,
-                attempt -> sendBatchCheck(body, "batchCheck", attempt),
+                attempt -> {
+                    requireStillOpen();
+                    return sendBatchCheck(body, "batchCheck", attempt);
+                },
                 AxiamClient::isRetryableNetworkError,
                 telemetry,
-                "batchCheck");
+                "batchCheck"));
     }
 
     /** {@code CompletableFuture} async twin of {@link #batchCheck}.
@@ -4022,6 +4036,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // wait, which belongs to the loop (C164-25).
         io.axiam.sdk.internal.Retry.Pacer pacer = pollPacer(clock, deadline);
         JsonNode wire = io.axiam.sdk.internal.StatusRetry.run(retryEnabled, telemetry, "device_poll", pacer, n -> {
+            ensureOpen();
             Response response;
             try {
                 response = executeFormPost(pollHttpClient, url, form);
@@ -4095,6 +4110,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 Thread.currentThread().interrupt();
                 throw new NetworkError("device polling was interrupted", e);
             }
+            // outside the catches below, which wait out a NetworkError: a closed client stops here
+            ensureOpen();
 
             try {
                 return devicePoll(authorization.deviceCode(), tenantId, config, clock, deadline);
@@ -5290,6 +5307,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         String url = oauth2Url(preferredEndpoint(config, MtlsEndpointAliases::token_endpoint,
                 config.token_endpoint()), tenantId);
         return io.axiam.sdk.internal.StatusRetry.run(retryEnabled, telemetry, "ciba_poll", pacer, n -> {
+            ensureOpen();
             Request request = new Request.Builder().url(url).post(body).build();
             Response response;
             try {

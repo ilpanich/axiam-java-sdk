@@ -109,6 +109,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sign-in, refresh, logout and authz calls now have a whole-call deadline (the connect, read and
   write timeouts together, unless a call timeout is set), so a body that trickles in cannot hold a
   caller and everyone waiting on it for ever.
+- A retry, and an operation of several requests (`listAll`, manifest `plan`/`apply`), sends nothing
+  more once a login, logout or close has happened; the caller gets `AuthError`. A device-grant or
+  CIBA loop sends nothing after `close()`.
 - A management call made after the access cookie expired is sent and refreshed instead of failing
   with "no active session".
 - A replay entry outlasts the window it guards: an AMQP or reactor nonce is still known at the last instant its message is accepted, and a DPoP `jti` is kept 5 s beyond its `iat` window.

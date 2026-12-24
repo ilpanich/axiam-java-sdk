@@ -83,6 +83,12 @@ public final class AuthInterceptor implements Interceptor {
         }
         // §9 rule 8: the session this request belongs to, read before anything is sent.
         SessionTag made = original.tag(SessionTag.class);
+        if (made == null) {
+            made = io.axiam.sdk.internal.OperationPin.tag(session, session.sessionGeneration());
+            if (made != null) {
+                original = original.newBuilder().tag(SessionTag.class, made).build();
+            }
+        }
         long sentUnder = made != null ? made.generation() : session.sessionGeneration();
         boolean isSignIn = original.tag(io.axiam.sdk.internal.SignIn.class) != null;
         // §9 rule 9: after logout or close an authenticated call fails here, with no wire call.

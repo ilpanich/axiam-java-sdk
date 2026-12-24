@@ -790,6 +790,51 @@ class SessionMatrixTest {
 
     // ---- row 18 --------------------------------------------------------------------------------
 
+    /**
+     * Each retried call, each retryable failure and each change of session. The change runs from the
+     * telemetry hook, which fires after the failure and before the wait (§16.5).
+     */
+    @Test
+    void row18_aWaitingRetryIsAbandonedOnceTheSessionChanges() throws Exception {
+        List<MockResponse> failures = List.of(
+                new MockResponse().setResponseCode(429),
+                new MockResponse().setResponseCode(503),
+                new MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST));
+        Map<String, Consumer<AxiamClient>> calls = Map.of(
+                CHECK, c -> c.can("read", RESOURCE),
+                CHECK + "/batch", c -> c.batchCheck(List.of(new AxiamClient.AccessCheck("read", RESOURCE, null))),
+                "/api/v1/users", c -> c.users().listAll(null));
+        for (Map.Entry<String, Consumer<AxiamClient>> call : calls.entrySet()) {
+            for (int failure = 0; failure < failures.size(); failure++) {
+                for (String change : new String[] {"login", "logout", "close"}) {
+                    String which = call.getKey() + " failure " + failure + " then " + change;
+                    server.who = "a";
+                    server.requests.clear();
+                    AtomicReference<AxiamClient> self = new AtomicReference<>();
+                    java.util.concurrent.atomic.AtomicBoolean armed = new java.util.concurrent.atomic.AtomicBoolean(true);
+                    try (AxiamClient client = AxiamClient.builder(http.url("/").toString(), "acme").orgSlug("acme")
+                            // so that a dropped connection reaches the §16 policy, not OkHttp's own
+                            .httpClient(new okhttp3.OkHttpClient.Builder().retryOnConnectionFailure(false).build())
+                            .telemetryHook(event -> {
+                                if (event instanceof io.axiam.sdk.telemetry.TelemetryEvent.Retry
+                                        && armed.getAndSet(false)) {
+                                    meanwhile(self.get(), change);
+                                }
+                            })
+                            .build()) {
+                        self.set(client);
+                        client.login("a@example.com", "pw");
+                        server.answerOnce(call.getKey(), failures.get(failure));
+
+                        assertThrows(AuthError.class, () -> call.getValue().accept(client), which);
+                        assertFalse(armed.get(), which + ": no retry was waiting");
+                        assertEquals(1, server.count(call.getKey()), which);
+                    }
+                }
+            }
+        }
+    }
+
     private void meanwhile(AxiamClient client, String change) {
         CompletableFuture.runAsync(() -> {
             switch (change) {
@@ -819,6 +864,49 @@ class SessionMatrixTest {
     }
 
     /** The device grant and CIBA hold no session, but a closed client's loop sends nothing more. */
+    @Test
+    void row18_aPollingLoopSendsNothingAfterClose() throws Exception {
+        for (boolean ciba : new boolean[] {false, true}) {
+            // close during the interval wait, then during a poll's retry wait
+            for (int nth = 1; nth <= 2; nth++) {
+                try (MockWebServer as = new MockWebServer()) {
+                    String base = as.url("/").toString();
+                    as.enqueue(OidcTestSupport.discoveryResponse(base));
+                    if (!ciba) {
+                        as.enqueue(OidcTestSupport.deviceAuthorizationResponse(base, 600, 1));
+                    }
+                    for (int i = 0; i < 3; i++) {
+                        as.enqueue(new MockResponse().setResponseCode(503));
+                    }
+                    for (int i = 0; i < 3; i++) {
+                        // ends a loop that goes on, so that it fails rather than spins
+                        as.enqueue(OidcTestSupport.oauthError(400, "access_denied"));
+                    }
+                    // a loop that goes on is answered at once, so that it fails rather than hangs
+                    ((okhttp3.mockwebserver.QueueDispatcher) as.getDispatcher()).setFailFast(true);
+                    AtomicReference<AxiamClient> self = new AtomicReference<>();
+                    var clock = closingOn(nth, self);
+                    try (AxiamClient client = AxiamClient.builder(base, TENANT).oidcClientId("c")
+                            .oidcClientSecret("s").build()) {
+                        self.set(client);
+                        String which = (ciba ? "ciba" : "device") + ", close on wait " + nth;
+
+                        assertThrows(RuntimeException.class, () -> {
+                            if (ciba) {
+                                client.cibaAwait(new io.axiam.sdk.oidc.CibaInitiateResponse(
+                                        Sensitive.of("r"), 600, 1, java.time.Instant.now()), null, null, clock);
+                            } else {
+                                client.deviceLogin(null, null, null, a -> { }, clock);
+                            }
+                        }, which);
+                        int before = ciba ? 1 : 2; // discovery, and the device authorization
+                        assertEquals(before + nth - 1, as.getRequestCount(), which);
+                    }
+                }
+            }
+        }
+    }
+
     // ---- row 8 ---------------------------------------------------------------------------------
 
     @ParameterizedTest
@@ -1012,6 +1100,71 @@ class SessionMatrixTest {
             .permission("p1", "things:read", "read")
             .permission("p2", "things:write", "write")
             .build();
+
+    @Test
+    void row12_anOperationOfSeveralRequestsStopsAtASessionChange() throws Exception {
+        String users = "/api/v1/users";
+        String permissions = "/api/v1/permissions";
+        Map<String, Consumer<AxiamClient>> operations = Map.of(
+                "listAll", c -> c.users().listAll(null),
+                "plan", c -> c.management().manifest().plan(MANIFEST),
+                "apply", c -> c.management().manifest().apply(MANIFEST));
+        for (Map.Entry<String, Consumer<AxiamClient>> operation : operations.entrySet()) {
+            for (boolean logout : new boolean[] {false, true}) {
+                try (AxiamClient client = signedInAsA()) {
+                    String path = operation.getKey().equals("listAll") ? users : permissions;
+                    Gate gate = server.hold(path);
+                    gate.answer = new MockResponse().setBody(operation.getKey().equals("listAll")
+                            ? "{\"items\":[" + user() + "],\"total\":2,\"offset\":0,\"limit\":1}"
+                            : "{\"items\":[],\"total\":0,\"offset\":0,\"limit\":1}");
+                    CompletableFuture<Void> running = CompletableFuture.runAsync(
+                            () -> operation.getValue().accept(client));
+                    gate.await();
+                    if (logout) {
+                        client.logout();
+                    } else {
+                        signInAsB(client, Kind.PASSWORD);
+                    }
+                    int before = server.requests.size();
+                    gate.release();
+
+                    assertInstanceOf(AuthError.class, failureOf(running), operation.getKey());
+                    assertEquals(before, server.requests.size(), operation.getKey() + " went on");
+                }
+            }
+        }
+    }
+
+    @Test
+    void row12_anApplyStopsBeforeItsNextWrite() throws Exception {
+        String permissions = "/api/v1/permissions";
+        try (AxiamClient client = signedInAsA()) {
+            server.answerOnce(permissions, new MockResponse()
+                    .setBody("{\"items\":[],\"total\":0,\"offset\":0,\"limit\":1}"));
+            AtomicReference<Gate> write = new AtomicReference<>();
+            Gate read = server.hold(permissions);
+            CompletableFuture<Object> running = CompletableFuture.supplyAsync(
+                    () -> client.management().manifest().apply(MANIFEST));
+            read.await();
+            // hold the first write, which the released read leads to
+            write.set(server.hold(permissions));
+            read.release();
+            write.get().answer = new MockResponse().setResponseCode(201).setBody(
+                    "{\"id\":\"" + RESOURCE + "\",\"tenant_id\":\"" + TENANT + "\",\"action\":\"things:read\","
+                            + "\"description\":\"read\",\"created_at\":\"2026-01-01T00:00:00Z\","
+                            + "\"updated_at\":\"2026-01-01T00:00:00Z\"}");
+            write.get().await();
+            signInAsB(client, Kind.PASSWORD);
+            long writes = server.requests.stream().filter(r -> r.getMethod().equals("POST")
+                    && r.getRequestUrl().encodedPath().equals(permissions)).count();
+            write.get().release();
+
+            running.handle((v, t) -> t).get(10, TimeUnit.SECONDS);
+            assertEquals(1, writes);
+            assertEquals(writes, server.requests.stream().filter(r -> r.getMethod().equals("POST")
+                    && r.getRequestUrl().encodedPath().equals(permissions)).count(), "the apply went on as B");
+        }
+    }
 
     private static String user() {
         return "{\"id\":\"" + RESOURCE + "\",\"tenant_id\":\"" + TENANT + "\",\"username\":\"u\","

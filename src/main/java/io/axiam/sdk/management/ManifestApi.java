@@ -1,5 +1,6 @@
 package io.axiam.sdk.management;
 
+import io.axiam.sdk.internal.OperationPin;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -95,6 +96,11 @@ public final class ManifestApi {
      *                      read fails
      */
     public ManagementPlan plan(ManagementManifest manifest) {
+        // §9 rule 8: stops before the next request once the session has changed
+        return OperationPin.run(() -> planPinned(manifest));
+    }
+
+    private ManagementPlan planPinned(ManagementManifest manifest) {
         ManifestValidation.validate(manifest);
         Snapshot snapshot = read(manifest);
         List<Step> steps = compute(manifest, snapshot, new Resolved());
@@ -114,6 +120,11 @@ public final class ManifestApi {
      *                      read fails
      */
     public ApplyReport apply(ManagementManifest manifest) {
+        // §9 rule 8: stops before the next request once the session has changed
+        return OperationPin.run(() -> applyPinned(manifest));
+    }
+
+    private ApplyReport applyPinned(ManagementManifest manifest) {
         ManifestValidation.validate(manifest);
         Snapshot snapshot = read(manifest);
         Resolved resolved = new Resolved();
