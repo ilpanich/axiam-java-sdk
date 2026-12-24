@@ -1813,7 +1813,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // neither a slow answer nor a late one can touch what signs in next.
         Departure departure = session.depart();
         resetDecisionMemoAndScope();
-        endAtServer(departure);
+        if (departure != null) {
+            endAtServer(departure);
+        }
     }
 
     /**

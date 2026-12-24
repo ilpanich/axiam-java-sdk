@@ -128,6 +128,10 @@ See [`CONTRACT.md`](CONTRACT.md) for the full cross-language behavioral contract
 | §27.6.1 — manifest two-shape role binding | **Shipped.** `ManagementManifest.RoleBinding.role(key)` / `.scoped(role, resource[, inherit])`; one role may be bound to a subject on several resources (contract 1.75), and the same subject, role and resource twice is refused before any request; an assignment of a named role on an unlisted scope is a `Remove`, made after the `Create`s; only a change of `inherit` on the same scope is unassign-then-assign, with the previous binding restored on a failed assign and both outcomes reported. If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role with a `deny` grant widens access. Two resources of one name under one parent are refused |
 | §27.6.1 — manifest `service_accounts` | **Shipped.** `ManagementManifest.Builder.serviceAccount(key, name, description)`; reconciled by name, which the server does not uniquely enforce — an ambiguous name fails `plan` before any write; the one-time `client_secret` is on `ApplyReport.createdServiceAccounts()`, survives a later action's failure, and `apply` never rotates it |
 
+`logout()` ends only a session that this client's own sign-in created. After `authenticateDevice()`
+it discards the device token, sends nothing and succeeds. An application that holds a refresh token
+from CIBA or the device grant ends that grant with `revoke(...)`.
+
 ### §10.1 rule 9 — a real defect, fixed (contract 1.51, Breaking)
 
 `JwksVerifier.verifyAccessToken` — the entry point `AxiamAuthenticationFilter` (this

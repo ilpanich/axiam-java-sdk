@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- `logout()` after `authenticateDevice()` sends nothing and succeeds: it discards the device token,
+  which names no session at the server. Before, it sent the token and threw on the `401`.
 - A sign-in that sets no access cookie now throws `AuthError`; before, it returned success and left
   the client without a session. Check that no proxy strips `Set-Cookie`.
 - The calls listed under Security now throw `AuthError` on a `401` where the SDK used to refresh and

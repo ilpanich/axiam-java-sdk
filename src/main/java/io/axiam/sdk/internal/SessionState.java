@@ -441,8 +441,14 @@ public final class SessionState {
      *
      * @return what the logout request is to be made with
      */
-    public Departure depart() {
+    public @Nullable Departure depart() {
         synchronized (commitLock) {
+            // §6.1 rule 11: a device-certificate token names no session at the server, so there is
+            // nothing to send: the token is discarded here and that is the whole logout.
+            if (adoptedAccessToken.get() != null) {
+                signOut();
+                return null;
+            }
             String access = cachedAccessToken();
             Claims claims = access == null ? null : decodeUnverifiedClaims(access);
             boolean usable = access != null && (claims == null || claims.exp() <= 0
@@ -453,8 +459,7 @@ public final class SessionState {
             okhttp3.JavaNetCookieJar jar = new okhttp3.JavaNetCookieJar(cookieManager);
             Departure departure = new Departure(access, usable, csrfToken.get(),
                     jar.loadForRequest(okhttp3.HttpUrl.get(baseUrl + LOGOUT_PATH)),
-                    adoptedAccessToken.get() != null ? List.of()
-                            : jar.loadForRequest(okhttp3.HttpUrl.get(baseUrl + REFRESH_PATH)),
+                    jar.loadForRequest(okhttp3.HttpUrl.get(baseUrl + REFRESH_PATH)),
                     session == null ? null : session.tenantId(),
                     org == null ? null : org.toString(),
                     inFlight == null ? null : inFlight.answer);

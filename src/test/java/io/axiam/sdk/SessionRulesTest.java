@@ -376,6 +376,29 @@ class SessionRulesTest {
         assertEquals(List.of(), accepted);
     }
 
+    // ---- logout with a device token (contract 6.1 rule 11) ----
+
+    @Test
+    void logoutOfADeviceTokenSendsNothingAndSucceeds(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        io.axiam.sdk.testutil.TestCerts.Identity identity =
+                io.axiam.sdk.testutil.TestCerts.selfSignedIdentity(dir, "device");
+        server.answerOnce("/api/v1/auth/device", new MockResponse().setBody("{\"access_token\":\""
+                + token("d", 900) + "\",\"token_type\":\"Bearer\",\"expires_in\":900}"));
+        try (AxiamClient device = AxiamClient.builder(server.base, TENANT).orgSlug("acme").retryDisabled()
+                .clientCertificate(identity.certPem(), identity.keyPem()).build()) {
+            device.authenticateDevice();
+            server.requests.clear();
+
+            device.logout();
+
+            assertEquals(0, server.requests.size());
+            assertThrows(AuthError.class,
+                    () -> device.users().list(io.axiam.sdk.management.PageRequest.first()));
+            assertEquals(0, server.requests.size(), "the token was not discarded");
+        }
+    }
+
     // ---- a poll belongs to the session it was started in ----
 
     /** A clock whose waits run {@code during} instead of sleeping. */
