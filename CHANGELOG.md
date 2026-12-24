@@ -89,6 +89,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The transport no longer re-sends a refresh or a logout on a fresh connection when the pooled one
+  drops: a single-use refresh token sent twice reads as theft.
 - A request belongs to the session it was sent under: a `401` (gRPC `UNAUTHENTICATED`) handled after a login, logout or close is neither refreshed nor replayed (contract 9 rule 8).
 - `logout()` and `close()` clear every cookie at every path, the CSRF token and any adopted token, whatever the server answers; afterwards an authenticated call fails with `AuthError` before it is sent (contract 9 rule 9).
 - Automatic refresh still works once the access cookie has expired out of the cookie jar.

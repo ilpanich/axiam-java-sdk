@@ -756,7 +756,7 @@ public final class SessionState {
         Request.Builder requestBuilder = new Request.Builder()
                 .url(baseUrl + REFRESH_PATH)
                 .tag(RefreshAttempt.class, attempt)
-                .post(RequestBody.create(payload, JSON));
+                .post(new OneShotRequestBody(RequestBody.create(payload, JSON)));
         if (actingTenant != null) {
             requestBuilder.tag(io.axiam.sdk.internal.ActingTenantTag.class,
                     new io.axiam.sdk.internal.ActingTenantTag(actingTenant));

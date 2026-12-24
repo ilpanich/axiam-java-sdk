@@ -1934,7 +1934,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
 
     private Request detachedPost(String path, ObjectNode body, Departure departure,
             List<okhttp3.Cookie> cookies, @Nullable String bearer) {
-        Request.Builder builder = jsonPost(path, body, true)
+        Request.Builder builder = jsonPost(path, body, true);
+        builder.post(new io.axiam.sdk.internal.OneShotRequestBody(builder.build().body()))
                 .tag(Detached.class, new Detached())
                 .header("X-Tenant-Id", session.tenantId());
         if (actingTenant != null) {

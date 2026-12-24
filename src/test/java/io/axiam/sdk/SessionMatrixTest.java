@@ -670,6 +670,29 @@ class SessionMatrixTest {
     }
 
     @Test
+    void row17_theRefreshAndTheLogoutAreNeverResentByTheTransport() throws Exception {
+        // a single-use refresh token sent twice reads as theft at the server
+        for (String path : List.of(REFRESH, LOGOUT)) {
+            server.who = "a";
+            try (AxiamClient client = signedInAsA()) {
+                client.can("read", RESOURCE); // leaves a pooled connection
+                server.requests.clear();
+                server.answerOnce(path, new MockResponse()
+                        .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST));
+
+                assertThrows(io.axiam.sdk.errors.NetworkError.class, () -> {
+                    if (path.equals(REFRESH)) {
+                        client.refresh();
+                    } else {
+                        client.logout();
+                    }
+                }, path);
+                assertEquals(1, server.count(path), path);
+            }
+        }
+    }
+
+    @Test
     void row17_aRefusedRefreshMeansTheSessionIsAlreadyOver() throws Exception {
         try (AxiamClient client = signedInWithAnExpiredCookie()) {
             server.answerOnce(REFRESH, new MockResponse().setResponseCode(401));
