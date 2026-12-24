@@ -779,7 +779,7 @@ public final class GrpcAuthzClient implements AutoCloseable {
             // entering the guard would only spend a wire call on nothing.
             if (isUnauthenticated(e) && !session.hasAdoptedAccessToken()) {
                 requireSameSession(sentUnder);
-                doRefresh();
+                doRefresh(sentUnder);
                 requireSameSession(sentUnder);
                 try {
                     return call.get();
@@ -803,7 +803,7 @@ public final class GrpcAuthzClient implements AutoCloseable {
                     if (isUnauthenticated(cause) && !session.hasAdoptedAccessToken()) {
                         return CompletableFuture.runAsync(() -> {
                                     requireSameSession(sentUnder);
-                                    doRefresh();
+                                    doRefresh(sentUnder);
                                 })
                                 .thenCompose(unused -> {
                                     requireSameSession(sentUnder);
@@ -832,9 +832,10 @@ public final class GrpcAuthzClient implements AutoCloseable {
 
     /** Drives the SAME {@link RefreshGuard} instance REST uses (D-07/D-11) — never a second
      * guard, mirroring {@code AxiamClient.refresh()}'s exact call shape. */
-    private void doRefresh() {
+    private void doRefresh(long sentUnder) {
         String observedAccess = currentAccessToken(refreshGuard, session);
-        refreshGuard.refreshIfNeeded(observedAccess == null ? "" : observedAccess, session::doHttpRefresh);
+        refreshGuard.refreshIfNeeded(observedAccess == null ? "" : observedAccess, sentUnder,
+                () -> session.doHttpRefresh(null, sentUnder));
     }
 
     /**

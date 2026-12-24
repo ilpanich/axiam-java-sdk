@@ -74,6 +74,8 @@ public final class AuthAuthenticator implements Authenticator {
                 // §5.2 rule 4 / §38.1 rule 12: a request carrying current_password is never
                 // re-sent — its 401 is a wrong password, and a refresh does not cure that.
                 || response.request().tag(io.axiam.sdk.internal.NoReplayTag.class) != null
+                // a refused sign-in is about the credential it carried, not this session
+                || response.request().tag(io.axiam.sdk.internal.SignIn.class) != null
                 || responseCount(response) >= 2) {
             return null;
         }
@@ -92,6 +94,10 @@ public final class AuthAuthenticator implements Authenticator {
             return null;
         }
 
+        io.axiam.sdk.internal.SessionTag made =
+                response.request().tag(io.axiam.sdk.internal.SessionTag.class);
+        long sentUnder = made != null ? made.generation() : session.sessionGeneration();
+
         String staleAccess = session.refreshableAccessToken();
         if (staleAccess == null) {
             return null; // never authenticated — nothing to refresh
@@ -106,7 +112,8 @@ public final class AuthAuthenticator implements Authenticator {
 
         TokenPair refreshed;
         try {
-            refreshed = guard.refreshIfNeeded(staleAccess, () -> session.doHttpRefresh(actingTenant));
+            refreshed = guard.refreshIfNeeded(staleAccess, sentUnder,
+                    () -> session.doHttpRefresh(actingTenant, sentUnder));
         } catch (RuntimeException e) {
             // Refresh itself failed — surface the original 401, no retry (§9.3).
             return null;
@@ -118,6 +125,8 @@ public final class AuthAuthenticator implements Authenticator {
         }
 
         okhttp3.Request.Builder replay = response.request().newBuilder()
+                .tag(io.axiam.sdk.internal.SessionTag.class,
+                        new io.axiam.sdk.internal.SessionTag(sentUnder, true))
                 .header("Authorization", "Bearer " + refreshed.access());
         // This replay is built below the application interceptors, so AuthInterceptor does not run
         // again: the refresh rotated the CSRF token (session cookie and header), and a state-changing

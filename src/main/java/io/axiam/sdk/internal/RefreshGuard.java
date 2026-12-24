@@ -120,9 +120,27 @@ public final class RefreshGuard {
      *                          as-is to every waiter (§9.3 — no retry)
      */
     public TokenPair refreshIfNeeded(String observedAccessToken, Supplier<TokenPair> doRefresh) {
+        return refreshIfNeeded(observedAccessToken, sessionGeneration.getAsLong(), doRefresh);
+    }
+
+    /**
+     * As {@link #refreshIfNeeded(String, Supplier)}, for a caller whose need arose under
+     * {@code askedUnder}: once that session has been replaced or ended the caller neither starts nor
+     * joins a refresh (CONTRACT.md &sect;9 rule 8).
+     *
+     * @param observedAccessToken the token the caller saw as stale
+     * @param askedUnder          the session generation the caller's request belongs to
+     * @param doRefresh           the refresh wire call
+     * @return the refreshed tokens
+     */
+    public TokenPair refreshIfNeeded(String observedAccessToken, long askedUnder, Supplier<TokenPair> doRefresh) {
         lock.lock();
         try {
             long generation = sessionGeneration.getAsLong();
+            if (askedUnder != generation) {
+                throw new io.axiam.sdk.errors.AuthError(
+                        "the session changed (login, logout or close); it is not refreshed for an earlier one");
+            }
             Cached held = current;
             // §9 rule 6(d): a settled result is only for a caller that still holds the token it
             // replaced. Anyone else refreshes anew.

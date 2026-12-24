@@ -90,6 +90,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `logout()` and `close()` clear every cookie at every path, the CSRF token and any adopted token, whatever the server answers; afterwards an authenticated call fails with `AuthError` before it is sent (contract 9 rule 9).
 - Automatic refresh still works once the access cookie has expired out of the cookie jar.
 - A settled refresh result is handed only to a caller that still holds the token it replaced; anyone else refreshes anew (contract 9 rule 6(d)).
+- A sign-in of any kind becomes the session in one step, once its response has been read: cookies,
+  CSRF token, principal scope and decision memo change together. A response that cannot be read, or
+  an MFA challenge, leaves the earlier session as it was, and a sign-in overtaken by `logout()` or
+  `close()` signs nothing in and throws `AuthError`.
+- A response that arrives after the session changed stores no cookie and no CSRF token, and a refresh
+  made for an earlier session is not sent.
+- A refused `login()` while signed in is no longer refreshed and sent a second time (it counted twice
+  toward lockout), and a decision asked under one session is not remembered for the next.
+- A management call made after the access cookie expired is sent and refreshed instead of failing
+  with "no active session".
 - A replay entry outlasts the window it guards: an AMQP or reactor nonce is still known at the last instant its message is accepted, and a DPoP `jti` is kept 5 s beyond its `iat` window.
 - Spring: the `@AxiamRequire*` annotations accept only the identity `AxiamAuthenticationFilter` verified. Before, any authenticated `Authentication` passed, and `@AxiamRequireAccess` sent its name as `subject_id`. **Upgrade:** put the filter in front of every annotated route.
 - `@AxiamRequireAccess` with an authentication whose name is empty answers `401` without asking

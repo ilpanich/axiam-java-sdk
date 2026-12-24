@@ -24,6 +24,7 @@ import io.axiam.sdk.webauthn.WebauthnWorkspace;
 import io.axiam.sdk.telemetry.TelemetryHook;
 import io.axiam.sdk.internal.Retry;
 import io.axiam.sdk.internal.SessionState;
+import io.axiam.sdk.internal.SignIn;
 import io.axiam.sdk.internal.SingleFlight;
 import io.axiam.sdk.oidc.AuthorizationRequest;
 import io.axiam.sdk.oidc.DeviceAuthorization;
@@ -764,6 +765,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         this.oidcRefreshExecutor = newOidcRefreshExecutor();
         this.session = new SessionState(cookieManager, this.baseUrl, this.tenantId, b.orgSlug, b.orgId);
         this.refreshGuard = new RefreshGuard(this.session::sessionGeneration);
+        this.session.onCredentialsChanged(this.decisionMemo::clear);
         if (b.clientCertPem != null && b.clientKeyPem != null) {
             this.session.useClientCertificate();
         }
@@ -802,7 +804,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // would reject EVERY HTTPS host, including a correctly-presented server
         // certificate. Not overriding keeps verification strict and correct.
         clientBuilder
-                .cookieJar(new JavaNetCookieJar(cookieManager))
+                // read-only: SessionState.guardSessionCookies is the only writer (§9 rule 8)
+                .cookieJar(new JavaNetCookieJar(readOnly(cookieManager)))
                 .sslSocketFactory(sslContext.getSocketFactory(), trustManager)
                 // §6.3: TLS 1.3 only. The socket factory already enables nothing older; the connection
                 // specs say the same, so an overridden client's own specs cannot reintroduce TLS 1.2.
@@ -826,6 +829,22 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         this.sendOnceHttpClient = this.httpClient.newBuilder().retryOnConnectionFailure(false)
                 .authenticator(okhttp3.Authenticator.NONE).followRedirects(false).followSslRedirects(false)
                 .build();
+    }
+
+    /** A cookie handler that sends cookies and stores none. */
+    private static java.net.CookieHandler readOnly(java.net.CookieHandler cookies) {
+        return new java.net.CookieHandler() {
+            @Override
+            public Map<String, List<String>> get(java.net.URI uri, Map<String, List<String>> headers)
+                    throws IOException {
+                return cookies.get(uri, headers);
+            }
+
+            @Override
+            public void put(java.net.URI uri, Map<String, List<String>> headers) {
+                // stored by the session, once it has checked whose answer this is
+            }
+        };
     }
 
     /**
@@ -1633,7 +1652,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public LoginResult login(String email, String password) {
         ensureOpen();
-        onCredentialChange();
+        return login(email, password, session.beginSignIn());
+    }
+
+    private LoginResult login(String email, String password, SignIn signIn) {
         ObjectNode body = MAPPER.createObjectNode();
         body.put("tenant_slug", tenantId);
         UUID orgId = session.configuredOrgId();
@@ -1646,9 +1668,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.put("username_or_email", email);
         body.put("password", password);
 
-        try (Response response = executeJsonPost(LOGIN_PATH, body)) {
+        try (Response response = executeSignIn(LOGIN_PATH, body, false, signIn)) {
             if (response.code() == 200) {
-                return authenticatedFrom(response);
+                return authenticatedFrom(response, signIn);
             }
             if (response.code() == 202) {
                 JsonNode wire = readJson(response);
@@ -1723,16 +1745,16 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public LoginResult verifyMfa(Sensitive mfaToken, String totpCode) {
         ensureOpen();
-        onCredentialChange();
+        SignIn signIn = session.beginSignIn();
         ObjectNode body = MAPPER.createObjectNode();
         body.put("challenge_token", mfaToken.expose());
         body.put("totp_code", totpCode);
 
-        try (Response response = executeJsonPost(MFA_VERIFY_PATH, body)) {
+        try (Response response = executeSignIn(MFA_VERIFY_PATH, body, false, signIn)) {
             if (response.code() != 200) {
                 throw ErrorMapper.fromHttpStatus(response.code(), "MFA verification failed", response);
             }
-            return authenticatedFrom(response);
+            return authenticatedFrom(response, signIn);
         }
     }
 
@@ -1757,6 +1779,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // credential this session already holds, it never establishes a
         // different one, so an adopted device token must survive this call.
         resetDecisionMemoAndScope();
+        long askedUnder = session.sessionGeneration();
         String observedAccess = session.refreshableAccessToken();
         if (observedAccess == null) {
             throw new AuthError("no access token to refresh — call login() first");
@@ -1764,7 +1787,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // CONTRACT.md §5.2.2 rule 4: X-Axiam-Tenant is sent "as normal" on
         // refresh(), like every other authenticated call — never cleared or
         // rewritten to work around the header naming a different tenant.
-        refreshGuard.refreshIfNeeded(observedAccess, () -> session.doHttpRefresh(actingTenant));
+        refreshGuard.refreshIfNeeded(observedAccess, askedUnder,
+                () -> session.doHttpRefresh(actingTenant, askedUnder));
     }
 
     /** {@code CompletableFuture} async twin of {@link #refresh}.
@@ -1911,7 +1935,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public LoginResult loginOpaque(String usernameOrEmail, char[] password) {
         ensureOpen();
-        onCredentialChange();
+        SignIn signIn = session.beginSignIn();
 
         try (LoginExchange exchange = Opaque.startLogin(password)) {
             JsonNode started = opaqueStart(OPAQUE_LOGIN_START_PATH,
@@ -1942,7 +1966,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             }
 
             if (ke3 != null) {
-                return opaqueLoginFinish(started.path("opaque_session").asText(""), ke3);
+                return opaqueLoginFinish(started.path("opaque_session").asText(""), ke3, signIn);
             }
         }
 
@@ -1952,7 +1976,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // attempt is not reported separately, because it is indistinguishable
         // from a wrong password and saying otherwise would claim to know which
         // occurred.
-        return login(usernameOrEmail, new String(password));
+        return login(usernameOrEmail, new String(password), signIn);
     }
 
     /**
@@ -1964,12 +1988,12 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * {@code KE2} that opened perfectly well is not a failed credential check
      * and must never trigger a plaintext retry.
      */
-    private LoginResult opaqueLoginFinish(String opaqueSession, String ke3) {
+    private LoginResult opaqueLoginFinish(String opaqueSession, String ke3, SignIn signIn) {
         ObjectNode body = MAPPER.createObjectNode();
         body.put("opaque_session", opaqueSession);
         body.put("ke3", ke3);
 
-        try (Response response = executeJsonPost(OPAQUE_LOGIN_FINISH_PATH, body)) {
+        try (Response response = executeSignIn(OPAQUE_LOGIN_FINISH_PATH, body, false, signIn)) {
             int code = response.code();
             if (code != 200 && code != 202) {
                 throw ErrorMapper.fromHttpStatus(code, "OPAQUE login/finish failed", response);
@@ -1979,7 +2003,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 return new LoginResult(true,
                         Sensitive.of(wire.path("challenge_token").asText()), null);
             }
-            return authenticatedFrom(response);
+            return authenticatedFrom(response, signIn);
         }
     }
 
@@ -2171,8 +2195,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         return body;
     }
 
-    private AxiamUser buildUser() {
-        String access = session.cachedAccessToken();
+    private static AxiamUser buildUser(@Nullable String access) {
         if (access == null) {
             throw new AuthError("login succeeded but no access token was set");
         }
@@ -2282,6 +2305,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // the original four alone would answer tenant B's check with tenant
         // A's cached decision within the TTL.
         String key = DecisionMemo.key(subjectId, resourceId, action, scope, actingTenant);
+        long askedUnder = session.sessionGeneration();
         AccessResult memoized = decisionMemo.get(key);
         if (memoized != null) {
             return memoized;
@@ -2307,7 +2331,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // Only a decision the server actually returned is memoized: reaching
         // here means success, so §17.1 rule 7's ban on caching a failure is
         // structural rather than a check that could be forgotten.
-        decisionMemo.put(key, result);
+        // never one asked under an earlier session (rule 9)
+        session.ifCurrent(askedUnder, () -> decisionMemo.put(key, result));
         return result;
     }
 
@@ -3128,29 +3153,24 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.put("state", state);
         body.put("code", code);
 
-        // §4 cookie jar (JavaNetCookieJar, shared with the rest of this client)
-        // absorbs the session Set-Cookie automatically, and AuthInterceptor
-        // captures the response's X-CSRF-Token exactly as it does for every
-        // other response through httpClient — the same post-login cookie-jar/
-        // CSRF sync login()/verifyMfa() rely on, with no extra hook needed
-        // here (port-brief-addendum item 16).
-        try (Response response = executeJsonPost(SSO_CALLBACK_PATH, body)) {
+        // §4: the response's cookies and CSRF token become the session once the body has been
+        // read, exactly as for login() (SessionState.adopt).
+        SignIn signIn = session.beginSignIn();
+        try (Response response = executeSignIn(SSO_CALLBACK_PATH, body, false, signIn)) {
             if (!response.isSuccessful()) {
                 throw ErrorMapper.fromHttpStatus(response.code(), "ssoComplete request failed", response);
             }
             JsonNode wire = readJson(response);
             // CONTRACT.md §5.2 rule 1: this response reports no
-            // organization_level/reachable_tenant_ids (§5.2's premise for SSO), so a
-            // scope recorded by an earlier login on this same session must not go on
-            // gating a principal SSO just replaced — reset to "unknown, let the
-            // server's 403 answer" rather than keep answering for whoever logged in
-            // before.
-            session.resetPrincipalScope();
-            return new SsoCompleteResult(
+            // organization_level/reachable_tenant_ids (§5.2's premise for SSO), so adoption
+            // leaves the principal scope unknown and the server's 403 answers.
+            SsoCompleteResult completed = new SsoCompleteResult(
                     wire.path("user_id").asText(),
                     wire.path("session_id").asText(),
                     wire.path("expires_in").asLong(),
                     wire.path("redirect_uri").asText());
+            session.adopt(signIn, null, () -> { });
+            return completed;
         }
     }
 
@@ -3325,18 +3345,19 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * receives (§4, §3).
      */
     private SsoCompleteResult completeFederationSession(String path, ObjectNode body, String operation) {
-        try (Response response = executeJsonPost(path, body)) {
+        SignIn signIn = session.beginSignIn();
+        try (Response response = executeSignIn(path, body, false, signIn)) {
             if (!response.isSuccessful()) {
                 throw ErrorMapper.fromHttpStatus(response.code(), operation + " request failed", response);
             }
             JsonNode wire = readJson(response);
-            // CONTRACT.md §5.2 rule 1 — see ssoComplete's twin comment.
-            session.resetPrincipalScope();
-            return new SsoCompleteResult(
+            SsoCompleteResult completed = new SsoCompleteResult(
                     wire.path("user_id").asText(),
                     wire.path("session_id").asText(),
                     wire.path("expires_in").asLong(),
                     wire.path("redirect_uri").asText());
+            session.adopt(signIn, null, () -> { });
+            return completed;
         }
     }
 
@@ -3754,8 +3775,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                             + "calling it (CONTRACT.md §6.1 rule 7); refusing client-side rather "
                             + "than making a request the server would only 401 for the same reason");
         }
+        SignIn signIn = session.beginSignIn();
         Request request = new Request.Builder()
                 .url(baseUrl + io.axiam.sdk.internal.SessionState.DEVICE_AUTH_PATH)
+                .tag(SignIn.class, signIn)
                 .post(RequestBody.create(new byte[0], JSON))
                 .build();
         try (Response response = httpClient.newCall(request).execute()) {
@@ -3763,7 +3786,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 // CONTRACT 1.52 N4.2 (C-12): a refused device login changes NO
                 // client state — the previous credential (of any kind), the
                 // §17 decision memo and the §5.2 acting-tenant gate are all
-                // left exactly as they were. onCredentialChange() therefore
+                // left exactly as they were. Adoption therefore
                 // runs only below, after this response is known successful,
                 // never before the request like this used to.
                 // Rule 8: every refusal is a 401, mapped to AuthError like any
@@ -3777,8 +3800,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             // §6.1 rules 6/9: this call changes the subject (from whatever this
             // session held, if anything, to the device) exactly as login() does
             // — but only now that the server has actually confirmed it (N4.2).
-            onCredentialChange();
-            session.adoptAccessToken(accessToken);
+            session.adopt(signIn, accessToken, () -> { });
             return new DeviceToken(
                     Sensitive.of(accessToken),
                     wire.path("token_type").asText("Bearer"),
@@ -4552,6 +4574,15 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * {@code Finish}).
      */
     private Response executeJsonPost(String path, ObjectNode body, boolean actingTenantEligible) {
+        return executeRequest(jsonPost(path, body, actingTenantEligible).build());
+    }
+
+    /** As {@link #executeJsonPost(String, ObjectNode, boolean)}, for a call that signs in. */
+    private Response executeSignIn(String path, ObjectNode body, boolean actingTenantEligible, SignIn signIn) {
+        return executeRequest(jsonPost(path, body, actingTenantEligible).tag(SignIn.class, signIn).build());
+    }
+
+    private Request.Builder jsonPost(String path, ObjectNode body, boolean actingTenantEligible) {
         byte[] payload;
         try {
             payload = MAPPER.writeValueAsBytes(body);
@@ -4568,12 +4599,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         if (body.has("current_password")) {
             builder.tag(io.axiam.sdk.internal.NoReplayTag.class, new io.axiam.sdk.internal.NoReplayTag());
         }
-        Request request = builder.build();
-        try {
-            return httpClient.newCall(request).execute();
-        } catch (IOException e) {
-            throw new NetworkError("request failed: " + e.getMessage(), e);
-        }
+        return builder;
     }
 
     /** Execute a prepared request, mapping a transport failure to {@link io.axiam.sdk.errors.NetworkError}. */
@@ -4619,14 +4645,13 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * {@link #opaqueEnrollmentForSelf(char[])} seals against the account's own
      * tenant without a second round trip.
      */
-    private LoginResult authenticatedFrom(Response response) {
+    private LoginResult authenticatedFrom(Response response, SignIn signIn) {
         JsonNode json = readJson(response);
         boolean organizationLevel =
                 json.path("user").path("organization_level").asBoolean(false);
         PrincipalScope scope = principalScopeOf(json);
-        if (scope != null && scope.principalTenantId() != null) {
-            this.principalTenantId = scope.principalTenantId();
-        }
+        // read before adopting: an answer this cannot be read from leaves the old session whole
+        AxiamUser user = buildUser(signIn.accessToken());
         // CONTRACT.md §5.2 rule 1 (contract 1.51): every path that reaches this
         // helper reports organization_level/reachable_tenant_ids in the same
         // response shape a password login does (login, verifyMfa, loginOpaque,
@@ -4634,9 +4659,14 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // through here), so each records REAL scope rather than falling back to
         // "unknown, let the server's 403 answer" — a stronger answer than the
         // reset the two paths below settle for, because it is an actual one.
-        session.recordPrincipalScope(
-                organizationLevel, scope == null ? null : scope.reachableTenantIds());
-        return LoginResult.authenticated(buildUser(), organizationLevel, scope);
+        session.adopt(signIn, null, () -> {
+            if (scope != null && scope.principalTenantId() != null) {
+                this.principalTenantId = scope.principalTenantId();
+            }
+            session.recordPrincipalScope(
+                    organizationLevel, scope == null ? null : scope.reachableTenantIds());
+        });
+        return LoginResult.authenticated(user, organizationLevel, scope);
     }
 
     /**
@@ -5966,9 +5996,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     public LoginResult webauthnSetupRegisterFinish(
             Sensitive setupToken, Sensitive stateToken, String credentialName, String response) {
         ensureOpen();
-        // §17.1 rule 9 / §24.3 rule 4: memo entries are keyed by subject, and
-        // this call — like mfaSetupConfirm — changes the subject.
-        onCredentialChange();
+        // §17.1 rule 9 / §24.3 rule 4: this call — like mfaSetupConfirm — changes the subject.
+        SignIn signIn = session.beginSignIn();
 
         ObjectNode body = MAPPER.createObjectNode();
         body.put("setup_token", setupToken.expose());
@@ -5976,11 +6005,11 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.put("credential_name", credentialName);
         body.set("response", parseAuthenticatorResponse(response, "webauthnSetupRegisterFinish"));
 
-        try (Response http = executeJsonPost(WEBAUTHN_SETUP_REGISTER_FINISH_PATH, body)) {
+        try (Response http = executeSignIn(WEBAUTHN_SETUP_REGISTER_FINISH_PATH, body, false, signIn)) {
             if (http.code() != 200) {
                 throw registerFinishError(http, "webauthnSetupRegisterFinish");
             }
-            return authenticatedFrom(http);
+            return authenticatedFrom(http, signIn);
         }
     }
 
@@ -6059,8 +6088,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      *
      * <p>CONTRACT.md &sect;5.2 rule 1 (contract 1.51, For-C-12 question 5): {@code
      * WebauthnLoginResponse} — what both callers parse — carries no {@code user}
-     * object and so no {@code organization_level}; {@code onCredentialChange()}'s
-     * reset below is therefore the LAST word on this session's principal scope
+     * object and so no {@code organization_level}; adoption's
+     * reset is therefore the LAST word on this session's principal scope
      * after either ceremony, not a stale value from before it. A caller who needs
      * {@code actingTenant(UUID)} to gate meaningfully after a WebAuthn sign-in has
      * nothing more this SDK can read off the wire to gate it on — same as the
@@ -6069,9 +6098,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private WebauthnLoginResult webauthnFinish(
             String path, Sensitive stateToken, String response, String operation) {
         ensureOpen();
-        // §17.1 rule 9 / §24.3 rule 4: memo entries are keyed by subject, and
-        // this call changes the subject.
-        onCredentialChange();
+        // §17.1 rule 9 / §24.3 rule 4: this call changes the subject.
+        SignIn signIn = session.beginSignIn();
 
         ObjectNode body = MAPPER.createObjectNode();
         body.put("state_token", stateToken.expose());
@@ -6080,16 +6108,18 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // §5.2.2 rule 4: sent "as normal" here too — both callers (the 2FA
         // finish and the primary passwordless finish) carry a real session
         // afterward, unlike the setup form.
-        try (Response http = executeJsonPost(path, body, true)) {
+        try (Response http = executeSignIn(path, body, true, signIn)) {
             if (http.code() != 200) {
                 throw ErrorMapper.fromHttpStatus(http.code(), operation + " failed", http);
             }
             JsonNode wire = readJson(http);
-            return new WebauthnLoginResult(
+            WebauthnLoginResult completed = new WebauthnLoginResult(
                     Sensitive.of(wire.path("access_token").asText()),
                     Sensitive.of(wire.path("refresh_token").asText()),
                     UUID.fromString(wire.path("session_id").asText()),
                     wire.path("expires_in").asLong());
+            session.adopt(signIn, null, () -> { });
+            return completed;
         }
     }
 
@@ -6103,7 +6133,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * signed in" is a second thing to get out of step with the jar.
      */
     private void requireWebauthnSession(String operation) {
-        if (session.cachedAccessToken() == null) {
+        if (session.refreshableAccessToken() == null) {
             throw new AuthError(operation
                     + " requires an authenticated session: enrol a passkey while signed in "
                     + "(CONTRACT.md §24.1)");
@@ -6565,17 +6595,17 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public LoginResult mfaSetupConfirm(Sensitive setupToken, String totpCode) {
         ensureOpen();
-        onCredentialChange();
+        SignIn signIn = session.beginSignIn();
         ObjectNode body = MAPPER.createObjectNode();
         body.put("setup_token", setupToken.expose());
         body.put("totp_code", totpCode);
 
         // §5.2.2 rule 4: sent "as normal" here too, matching the reference.
-        try (Response http = executeJsonPost(MFA_SETUP_CONFIRM_PATH, body, true)) {
+        try (Response http = executeSignIn(MFA_SETUP_CONFIRM_PATH, body, true, signIn)) {
             if (http.code() != 200) {
                 throw ErrorMapper.fromHttpStatus(http.code(), "mfaSetupConfirm failed", http);
             }
-            return authenticatedFrom(http);
+            return authenticatedFrom(http, signIn);
         }
     }
 

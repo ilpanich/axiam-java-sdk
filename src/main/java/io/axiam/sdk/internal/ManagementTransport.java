@@ -328,7 +328,8 @@ public final class ManagementTransport {
      * @throws AuthError when no access token is present
      */
     private void requireSession(String operation) {
-        if (session.cachedAccessToken() == null) {
+        // refreshable, not cached: an expired access cookie is renewed by the 401 it leads to
+        if (session.refreshableAccessToken() == null) {
             throw new AuthError(operation
                     + ": no active session — call login() before using the management API");
         }

@@ -78,7 +78,9 @@ public final class AuthInterceptor implements Interceptor {
         Request original = chain.request();
         String encodedPath = original.url().encodedPath();
         // §9 rule 8: the session this request belongs to, read before anything is sent.
-        long sentUnder = session.sessionGeneration();
+        SessionTag made = original.tag(SessionTag.class);
+        long sentUnder = made != null ? made.generation() : session.sessionGeneration();
+        boolean isSignIn = original.tag(io.axiam.sdk.internal.SignIn.class) != null;
         // §9 rule 9: after logout or close an authenticated call fails here, with no wire call.
         if (session.isBaseHost(original.url().host()) && original.header("Authorization") == null
                 && needsSession(encodedPath) && session.isSignedOut()) {
@@ -150,16 +152,18 @@ public final class AuthInterceptor implements Interceptor {
 
         // Non-blocking read — never session/guard.lock() synchronously here.
         String access = session.cachedAccessToken();
-        if (sameHost && !isRefreshCall && !isSessionlessSetupCall && !hasAdoptedDeviceToken
+        if (sameHost && !isRefreshCall && !isSignIn && !isSessionlessSetupCall && !hasAdoptedDeviceToken
                 && !isDeviceAuthCall && !isOauth2Call
                 && access != null && session.isNearExpiry(access, NEAR_EXPIRY_BUFFER_MILLIS)) {
             UUID proactiveActingTenant = actingTenant == null ? null : actingTenant.tenantId();
-            access = guard.refreshIfNeeded(access, () -> session.doHttpRefresh(proactiveActingTenant))
-                    .access();
+            access = guard.refreshIfNeeded(access, sentUnder,
+                    () -> session.doHttpRefresh(proactiveActingTenant, sentUnder)).access();
         }
 
-        Request.Builder builder = original.newBuilder()
-                .tag(SessionTag.class, new SessionTag(sentUnder));
+        Request.Builder builder = original.newBuilder();
+        if (made == null) {
+            builder.tag(SessionTag.class, new SessionTag(sentUnder));
+        }
         if (tenantHeaderEligible) {
             builder.header("X-Tenant-Id", session.tenantId());
         }
@@ -203,13 +207,7 @@ public final class AuthInterceptor implements Interceptor {
                 ? chain.withCookieJar(new LoadSuppressedCookieJar(chain.getCookieJar()))
                 : chain;
 
-        Response response = effectiveChain.proceed(builder.build());
-
-        String newCsrf = response.header("X-CSRF-Token");
-        if (newCsrf != null) {
-            session.setCsrfToken(newCsrf);
-        }
-        return response;
+        return effectiveChain.proceed(builder.build());
     }
 
     /** Whether {@code path} is an operation that acts for the signed-in caller. */

@@ -49,7 +49,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class SessionState {
 
-    private static final String ACCESS_COOKIE = "axiam_access";
+    static final String ACCESS_COOKIE = "axiam_access";
     private static final String REFRESH_COOKIE = "axiam_refresh";
 
     /** The refresh endpoint path — special-cased by {@code AuthInterceptor}/
@@ -87,9 +87,14 @@ public final class SessionState {
     private final @Nullable UUID configuredOrgId;
 
     private final AtomicReference<String> csrfToken = new AtomicReference<>();
-    // CONTRACT.md §9 rule 8: guards generation, and the storing of a refresh response's cookies.
+    // CONTRACT.md §9 rule 8: every write of the jar, the generation and the CSRF token that a
+    // response or a sign-in makes happens under this lock.
     private final Object commitLock = new Object();
     private long generation;
+    // How many times logout or close ran: a sign-in started before one adopts nothing.
+    private long endings;
+    private boolean signInStarted;
+    private volatile Runnable credentialsChanged = () -> { };
     // §9 rule 9: the last access token seen in the jar, for a refresh after the cookie expired.
     private volatile @Nullable Seen lastAccess;
     // Set by logout and close, until a credential arrives.
@@ -387,13 +392,100 @@ public final class SessionState {
      * answered, and by close.
      */
     public void signOut() {
-        clear();
-        // A client that never held a session has nothing to be signed out of.
-        if (lastAccess != null || !cookieManager.getCookieStore().getCookies().isEmpty()) {
-            signedOut = true;
+        synchronized (commitLock) {
+            endings++;
+            // A client that never held or asked for a session has nothing to be signed out of.
+            if (signInStarted || lastAccess != null
+                    || !cookieManager.getCookieStore().getCookies().isEmpty()) {
+                signedOut = true;
+            }
+            clear();
+            cookieManager.getCookieStore().removeAll();
+            lastAccess = null;
         }
-        cookieManager.getCookieStore().removeAll();
-        lastAccess = null;
+    }
+
+    /**
+     * Sets what runs, inside the same step, whenever the session's credentials are replaced or
+     * refreshed (CONTRACT.md &sect;17.1 rule 9).
+     *
+     * @param action the action to run
+     */
+    public void onCredentialsChanged(Runnable action) {
+        credentialsChanged = action;
+    }
+
+    /**
+     * Starts a sign-in. A logout or close from here on stops it from being adopted.
+     *
+     * @return the sign-in to tag the request with
+     */
+    public SignIn beginSignIn() {
+        synchronized (commitLock) {
+            signInStarted = true;
+            return new SignIn(endings);
+        }
+    }
+
+    /**
+     * Makes a successful sign-in the session, in one step (CONTRACT.md &sect;9 rule 8): the earlier
+     * session's cookies go, the response's cookies and CSRF token (or the device token) take their
+     * place, and the generation moves.
+     *
+     * @param signIn      the sign-in being completed
+     * @param deviceToken the &sect;6.1 device token, or {@code null} for a cookie session
+     * @param record      what the caller stores about the new principal, run in the same step
+     * @throws AuthError if a logout or close happened since the sign-in started; nothing changes
+     */
+    public void adopt(SignIn signIn, @Nullable String deviceToken, Runnable record) {
+        synchronized (commitLock) {
+            requireNotEnded(signIn);
+            generation++;
+            CookieStore store = cookieManager.getCookieStore();
+            for (HttpCookie cookie : List.copyOf(store.getCookies())) {
+                String name = cookie.getName();
+                if (name.equals(ACCESS_COOKIE) || name.equals(REFRESH_COOKIE) || name.equals("axiam_csrf")
+                        || name.startsWith("axiam_op")) {
+                    store.remove(null, cookie);
+                }
+            }
+            okhttp3.HttpUrl url = signIn.url();
+            if (url != null) {
+                new okhttp3.JavaNetCookieJar(cookieManager).saveFromResponse(url, signIn.cookies());
+            }
+            csrfToken.set(signIn.csrfToken());
+            adoptedAccessToken.set(deviceToken);
+            principalScope.set(null);
+            signedOut = false;
+            String access = signIn.accessToken();
+            // kept for a refresh after the cookie expired, even if nothing reads it before then
+            lastAccess = deviceToken == null && access != null ? new Seen(generation, access) : null;
+            credentialsChanged.run();
+            record.run();
+        }
+    }
+
+    /**
+     * Runs {@code action} only while the session is still the one that existed at
+     * {@code askedUnder}, atomically with any change of session.
+     *
+     * @param askedUnder a value {@link #sessionGeneration()} returned earlier
+     * @param action     what to run
+     */
+    public void ifCurrent(long askedUnder, Runnable action) {
+        synchronized (commitLock) {
+            if (askedUnder == generation) {
+                action.run();
+            }
+        }
+    }
+
+    private void requireNotEnded(SignIn signIn) {
+        synchronized (commitLock) {
+            if (signIn.endings() != endings) {
+                throw new AuthError("logout or close happened while signing in; nothing was signed in");
+            }
+        }
     }
 
     /**
@@ -588,7 +680,21 @@ public final class SessionState {
      * @return the newly issued {@link TokenPair}
      */
     public TokenPair doHttpRefresh(@Nullable UUID actingTenant) {
-        RefreshAttempt attempt = new RefreshAttempt(sessionGeneration());
+        return doHttpRefresh(actingTenant, sessionGeneration());
+    }
+
+    /**
+     * As {@link #doHttpRefresh(UUID)}, on behalf of the session that existed at {@code askedUnder}:
+     * nothing is sent once that session has been replaced or ended, the check being the last step
+     * before the send (CONTRACT.md &sect;9 rule 8).
+     *
+     * @param actingTenant the tenant this handle acts on, or {@code null} for none
+     * @param askedUnder   the {@link #sessionGeneration()} of the caller that needs the refresh
+     * @return the newly issued {@link TokenPair}
+     */
+    public TokenPair doHttpRefresh(@Nullable UUID actingTenant, long askedUnder) {
+        RefreshAttempt attempt = new RefreshAttempt(askedUnder);
+        requireSameSession(askedUnder);
         String observedAccess = refreshableAccessToken();
         if (observedAccess == null) {
             throw new AuthError("no access token to refresh — call login() first");
@@ -645,7 +751,7 @@ public final class SessionState {
                     ? newClaims.exp() * 1000L
                     : System.currentTimeMillis();
             // Read after the cookies: a newer session's token is never handed out as this one's.
-            requireSameSession(attempt);
+            requireSameSession(askedUnder);
             return new TokenPair(newAccess, newRefresh == null ? "" : newRefresh, expiresAtEpochMs);
         } catch (IOException e) {
             throw new NetworkError("refresh request failed: " + e.getMessage(), e);
@@ -675,46 +781,82 @@ public final class SessionState {
         }
     }
 
-    private void requireSameSession(RefreshAttempt attempt) {
-        if (attempt.generation() != sessionGeneration()) {
-            throw new AuthError("the session changed while it was being refreshed (login, logout or close); "
-                    + "the refresh result was discarded");
+    private void requireSameSession(long askedUnder) {
+        if (askedUnder != sessionGeneration()) {
+            throw new AuthError("the session changed (login, logout or close); the request made for the "
+                    + "earlier session is not sent, and its result is discarded");
         }
     }
 
     /**
-     * The network interceptor behind CONTRACT.md &sect;9 rule 8. It runs below OkHttp's cookie
-     * handling, so it takes the refresh response's cookies and CSRF token off the response and
-     * stores them itself, only while the session that asked is still the current one. Any other
-     * response that sets or clears a session cookie starts a new session.
+     * The one place a response's cookies and CSRF token are stored (CONTRACT.md &sect;9 rule 8); the
+     * client's cookie jar only reads. It runs below OkHttp's own cookie handling, immediately around
+     * the exchange:
+     *
+     * <ul>
+     * <li>a refresh, a replay, and a request of a several-request operation are not sent once their
+     * session is gone, nor is a sign-in after a logout or close;</li>
+     * <li>a sign-in's answer is held for {@link #adopt};</li>
+     * <li>any other answer is stored only while the session it was asked for is current.</li>
+     * </ul>
      *
      * @param chain the OkHttp chain
-     * @return the response, without the session headers when it answered a refresh
+     * @return the response, unchanged
      * @throws IOException if the exchange fails
      */
     public okhttp3.Response guardSessionCookies(okhttp3.Interceptor.Chain chain) throws IOException {
-        RefreshAttempt attempt = chain.request().tag(RefreshAttempt.class);
-        okhttp3.Response response = chain.proceed(chain.request());
-        if (attempt == null) {
-            boolean setsSession = response.headers("Set-Cookie").stream().anyMatch(
-                    c -> c.startsWith(ACCESS_COOKIE + "=") || c.startsWith(REFRESH_COOKIE + "="));
-            if (setsSession) {
-                beginNewSession();
-            }
+        okhttp3.Request request = chain.request();
+        RefreshAttempt attempt = request.tag(RefreshAttempt.class);
+        SignIn signIn = request.tag(SignIn.class);
+        SessionTag sent = request.tag(SessionTag.class);
+        if (signIn != null) {
+            requireNotEnded(signIn);
+        } else if (attempt != null) {
+            requireSameSession(attempt.generation());
+        } else if (sent != null && sent.required()) {
+            requireSameSession(sent.generation());
+        }
+        long askedUnder = attempt != null ? attempt.generation()
+                : sent != null ? sent.generation() : sessionGeneration();
+
+        okhttp3.Response response = chain.proceed(request);
+
+        if (signIn != null) {
+            signIn.hold(response);
             return response;
         }
+        okhttp3.HttpUrl url = response.request().url();
+        List<okhttp3.Cookie> cookies = okhttp3.Cookie.parseAll(url, response.headers());
+        String csrf = response.header("X-CSRF-Token");
         synchronized (commitLock) {
-            if (attempt.generation() == generation) {
-                okhttp3.HttpUrl url = response.request().url();
-                new okhttp3.JavaNetCookieJar(cookieManager)
-                        .saveFromResponse(url, okhttp3.Cookie.parseAll(url, response.headers()));
-                String csrf = response.header("X-CSRF-Token");
-                if (csrf != null) {
-                    csrfToken.set(csrf);
+            if (askedUnder != generation) {
+                return response;
+            }
+            if (!cookies.isEmpty()) {
+                new okhttp3.JavaNetCookieJar(cookieManager).saveFromResponse(url, cookies);
+            }
+            if (csrf != null && isBaseHost(url.host())) {
+                csrfToken.set(csrf);
+            }
+            boolean setsSession = false;
+            for (okhttp3.Cookie cookie : cookies) {
+                if (cookie.name().equals(ACCESS_COOKIE) || cookie.name().equals(REFRESH_COOKIE)) {
+                    setsSession = true;
                 }
             }
+            if (attempt == null && setsSession) {
+                generation++; // cookies re-issued outside a refresh: a refresh in flight is stale
+            }
+            if (setsSession || (attempt != null && response.isSuccessful())) {
+                for (okhttp3.Cookie cookie : cookies) {
+                    if (cookie.name().equals(ACCESS_COOKIE) && !cookie.value().isEmpty()) {
+                        lastAccess = new Seen(generation, cookie.value());
+                    }
+                }
+                credentialsChanged.run();
+            }
         }
-        return response.newBuilder().removeHeader("Set-Cookie").removeHeader("X-CSRF-Token").build();
+        return response;
     }
 
     private @Nullable UUID resolveOrgId(Claims fallbackClaims) {
