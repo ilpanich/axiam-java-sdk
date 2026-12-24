@@ -23,21 +23,43 @@ public final class OneShotRequestBody extends RequestBody {
         this.delegate = delegate;
     }
 
+    /**
+     * The wrapped body's media type.
+     *
+     * @return the media type, or {@code null}
+     */
     @Override
     public MediaType contentType() {
         return delegate.contentType();
     }
 
+    /**
+     * The wrapped body's length.
+     *
+     * @return the length, or {@code -1}
+     * @throws IOException if the length cannot be read
+     */
     @Override
     public long contentLength() throws IOException {
         return delegate.contentLength();
     }
 
+    /**
+     * Writes the wrapped body.
+     *
+     * @param sink where to write
+     * @throws IOException if writing fails
+     */
     @Override
     public void writeTo(BufferedSink sink) throws IOException {
         delegate.writeTo(sink);
     }
 
+    /**
+     * Always {@code true}.
+     *
+     * @return {@code true}
+     */
     @Override
     public boolean isOneShot() {
         return true;
