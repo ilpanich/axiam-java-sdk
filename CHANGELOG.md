@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- `oidcExchange` throws `AuthError` (reason `id_token_missing`) when a nonce is expected or the
+  answer's scope contains `openid` and there is no `id_token`. AXIAM always sends one.
 - A gRPC check made without an access token (before signing in, or when your token supplier
   returns `null`) fails locally with `UNAUTHENTICATED` and is not sent, also with a client
   certificate. Sign in, or call `authenticateDevice()`, first.
@@ -94,6 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A code exchange answered without the ID token it asked for is refused and its tokens are
+  dropped (OIDC Core 3.1.3.3). A refresh is not affected.
 - gRPC: a call with no access token is no longer sent.
 - No request that changes state or spends a single-use credential is re-sent by the HTTP transport
   after a dropped pooled connection (contract 34.2 P11): every sign-in, code and grant exchange,

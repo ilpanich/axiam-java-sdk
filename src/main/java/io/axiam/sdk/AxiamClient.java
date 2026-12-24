@@ -2769,6 +2769,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         appendOidcClientSecret(form);
 
         JsonNode wire = postToken(configuration, form.build(), tenantId);
+        requireIdToken(wire, nonce);
         return buildTokenSet(wire, configuration, nonce);
     }
 
@@ -4656,6 +4657,20 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * the access or refresh token from a response whose ID token was rejected
      * (§12.4 rule 7).
      */
+    /**
+     * OIDC Core 3.1.3.3: a code exchange that asked for {@code openid} (the answer's
+     * {@code scope} says so, or a nonce is expected) is answered with an ID token. Without one
+     * nothing would be checked, so the other tokens are dropped.
+     */
+    private static void requireIdToken(JsonNode wire, @Nullable String nonce) {
+        boolean openid = (nonce != null && !nonce.isEmpty())
+                || java.util.Arrays.asList(wire.path("scope").asText("").split(" ")).contains("openid");
+        if (openid && !wire.hasNonNull("id_token")) {
+            throw new AuthError("the authorization server answered the code exchange without an "
+                    + "id_token; its tokens are discarded", "id_token_missing");
+        }
+    }
+
     private OidcTokenSet buildTokenSet(JsonNode wire, OidcConfiguration configuration, @Nullable String nonce) {
         String idTokenRaw = wire.hasNonNull("id_token") ? wire.get("id_token").asText() : null;
         IdTokenClaims idClaims = null;

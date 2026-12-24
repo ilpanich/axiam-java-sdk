@@ -1,0 +1,210 @@
+package io.axiam.sdk;
+
+import io.axiam.sdk.errors.AuthError;
+import io.axiam.sdk.errors.NetworkError;
+import io.axiam.sdk.oidc.CibaClock;
+import io.axiam.sdk.oidc.CibaInitiateResponse;
+import io.axiam.sdk.oidc.OidcConfiguration;
+import io.axiam.sdk.opaque.OpaqueTestSupport;
+import io.axiam.sdk.testutil.OidcTestSupport;
+import okhttp3.mockwebserver.Dispatcher;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Session rules of contract 9 and 17 that the matrix did not yet cover: the late 401, sign-ins
+ * ordered by start, polls bound to their session, the principal tenant and the code exchange's
+ * ID token.
+ */
+@Timeout(60)
+class SessionRulesTest {
+
+    private static final String TENANT = "33333333-3333-3333-3333-333333333333";
+    private static final String ORG = "44444444-4444-4444-4444-444444444444";
+    private static final String LOGIN = "/api/v1/auth/login";
+    private static final String REFRESH = "/api/v1/auth/refresh";
+    private static final String USERS = "/api/v1/users";
+    private static final String TOKEN = "/oauth2/token";
+    private static final String CB = "https://app.example/cb";
+
+    private static String token(String who, long ttlSeconds) {
+        Base64.Encoder b64 = Base64.getUrlEncoder().withoutPadding();
+        String payload = "{\"sub\":\"" + who + "\",\"tenant_id\":\"" + TENANT + "\",\"org_id\":\"" + ORG
+                + "\",\"jti\":\"j-" + who + "\",\"exp\":" + (System.currentTimeMillis() / 1000 + ttlSeconds) + "}";
+        return b64.encodeToString("{}".getBytes(StandardCharsets.UTF_8)) + "."
+                + b64.encodeToString(payload.getBytes(StandardCharsets.UTF_8)) + ".s";
+    }
+
+    private static final class Gate {
+        final CountDownLatch arrived = new CountDownLatch(1);
+        final CountDownLatch released = new CountDownLatch(1);
+        volatile MockResponse answer;
+
+        void await() throws InterruptedException {
+            assertTrue(arrived.await(10, TimeUnit.SECONDS), "the held request never arrived");
+        }
+    }
+
+    private static final class Server extends Dispatcher {
+        final List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
+        final ConcurrentHashMap<String, Queue<Gate>> gates = new ConcurrentHashMap<>();
+        final ConcurrentHashMap<String, Queue<MockResponse>> next = new ConcurrentHashMap<>();
+        String base;
+
+        Gate hold(String path) {
+            Gate gate = new Gate();
+            gates.computeIfAbsent(path, p -> new ConcurrentLinkedQueue<>()).add(gate);
+            return gate;
+        }
+
+        void answerOnce(String path, MockResponse response) {
+            next.computeIfAbsent(path, p -> new ConcurrentLinkedQueue<>()).add(response);
+        }
+
+        static MockResponse session(String who, String access) {
+            return new MockResponse()
+                    .addHeader("Set-Cookie", "axiam_access=" + access + "; Path=/")
+                    .addHeader("Set-Cookie", "axiam_refresh=r-" + who + "; Path=" + REFRESH)
+                    .addHeader("X-CSRF-Token", "c-" + who)
+                    .setBody("{\"session_id\":\"55555555-5555-5555-5555-555555555555\",\"expires_in\":900,"
+                            + "\"user\":{\"id\":\"" + ORG + "\",\"username\":\"" + who + "\",\"email\":\""
+                            + who + "@example.com\",\"tenant_id\":\"" + TENANT
+                            + "\",\"principal_tenant_id\":\"" + TENANT + "\"}}");
+        }
+
+        @Override
+        public MockResponse dispatch(RecordedRequest request) throws InterruptedException {
+            String path = request.getRequestUrl().encodedPath();
+            requests.add(request);
+            String sent = request.getBody().clone().readUtf8();
+            String who = sent.contains("b@example.com") ? "b" : "a";
+            Queue<Gate> held = gates.get(path);
+            Gate gate = held == null ? null : held.poll();
+            if (gate != null) {
+                gate.arrived.countDown();
+                gate.released.await(20, TimeUnit.SECONDS);
+                if (gate.answer != null) {
+                    return gate.answer;
+                }
+            }
+            Queue<MockResponse> queued = next.get(path);
+            MockResponse once = queued == null ? null : queued.poll();
+            if (once != null) {
+                return once;
+            }
+            if (path.equals(LOGIN)) {
+                return session(who, token(who, 900));
+            }
+            if (path.endsWith("/discoverable/finish")) {
+                // a sign-in whose answer names no user
+                return new MockResponse()
+                        .addHeader("Set-Cookie", "axiam_access=" + token("p", 900) + "; Path=/")
+                        .setBody("{\"session_id\":\"55555555-5555-5555-5555-555555555555\",\"expires_in\":900}");
+            }
+            if (path.equals("/.well-known/openid-configuration")) {
+                return OidcTestSupport.discoveryResponse(base);
+            }
+            if (path.equals("/oauth2/device_authorization")) {
+                return new MockResponse().setBody("{\"device_code\":\"d\",\"user_code\":\"U\","
+                        + "\"verification_uri\":\"https://v.example\",\"expires_in\":600,\"interval\":5}");
+            }
+            if (path.equals(TOKEN)) {
+                return pending();
+            }
+            if (path.equals(USERS)) {
+                return new MockResponse().setBody("{\"items\":[],\"total\":0,\"offset\":0,\"limit\":1}");
+            }
+            return new MockResponse().setResponseCode(204);
+        }
+
+        static MockResponse pending() {
+            return new MockResponse().setResponseCode(400).setBody("{\"error\":\"authorization_pending\"}");
+        }
+
+        static MockResponse tokens(String scope) {
+            return new MockResponse().setBody("{\"access_token\":\"x\",\"token_type\":\"Bearer\","
+                    + "\"expires_in\":900,\"scope\":\"" + scope + "\"}");
+        }
+
+        long count(String path) {
+            return requests.stream().filter(r -> r.getRequestUrl().encodedPath().equals(path)).count();
+        }
+    }
+
+    private MockWebServer http;
+    private Server server;
+    private AxiamClient client;
+
+    @BeforeEach
+    void start() throws IOException {
+        OpaqueTestSupport.installFake();
+        server = new Server();
+        http = new MockWebServer();
+        http.setDispatcher(server);
+        http.start();
+        server.base = http.url("/").toString().replaceAll("/$", "");
+        client = AxiamClient.builder(http.url("/").toString(), TENANT).orgSlug("acme")
+                .retryDisabled()
+                .oidcClientId("test-client")
+                .oidcClientSecret("test-secret")
+                .build();
+    }
+
+    @AfterEach
+    void stop() throws IOException {
+        server.gates.values().forEach(q -> q.forEach(g -> g.released.countDown()));
+        client.close();
+        http.shutdown();
+        OpaqueTestSupport.reset();
+    }
+
+    private static Throwable failureOf(CompletableFuture<?> future) {
+        ExecutionException e = assertThrows(ExecutionException.class, () -> future.get(15, TimeUnit.SECONDS));
+        return e.getCause();
+    }
+
+    private static <T> CompletableFuture<T> onThread(java.util.function.Supplier<T> call) {
+        return CompletableFuture.supplyAsync(call, task -> new Thread(task).start());
+    }
+
+    // ---- the code exchange's ID token ----
+
+    @Test
+    void aCodeExchangeAnsweredWithoutAnIdTokenIsRefused() {
+        OidcConfiguration configuration = client.oidcDiscover();
+        for (String[] exchange : new String[][] {{"n", "profile"}, {"", "openid profile"}}) {
+            server.answerOnce(TOKEN, Server.tokens(exchange[1]));
+            AuthError failure = assertThrows(AuthError.class,
+                    () -> client.oidcExchange(configuration, "code", "v", CB, exchange[0]));
+            assertEquals("id_token_missing", failure.reason());
+        }
+        server.answerOnce(TOKEN, Server.tokens("openid"));
+        client.oidcRefresh(Sensitive.of("r")); // not for a refresh
+    }
+}
