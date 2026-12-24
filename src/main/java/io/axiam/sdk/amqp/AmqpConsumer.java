@@ -8,6 +8,8 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.ConnectionFactory;
 import com.rabbitmq.client.DeliverCallback;
 import com.rabbitmq.client.Delivery;
+
+import io.axiam.sdk.internal.LocalRefusal;
 import org.slf4j.Logger;
 
 import java.io.IOException;
@@ -101,6 +103,7 @@ public final class AmqpConsumer {
      *                   (key_version, issued_at freshness, nonce uniqueness) succeed
      * @param logger     receives the one &sect;8 rule 4 discard event per discarded delivery
      * @throws IOException if {@code basicQos}/{@code basicConsume} fails
+     * @throws io.axiam.sdk.errors.ValidationError when {@code signingKey} is empty; nothing is subscribed
      */
     public static void consume(Channel channel, String queue, EventType type, String tenantId, byte[] signingKey,
                                 Consumer<byte[]> handler, Logger logger) throws IOException {
@@ -123,10 +126,12 @@ public final class AmqpConsumer {
      * @param allowedClockSkew the &plusmn; tolerance applied to a message's {@code issued_at} versus wall-clock
      *                         now; must be positive
      * @throws IOException if {@code basicQos}/{@code basicConsume} fails
+     * @throws io.axiam.sdk.errors.ValidationError when {@code signingKey} is empty; nothing is subscribed
      */
     public static void consume(Channel channel, String queue, EventType type, String tenantId, byte[] signingKey,
                                 Consumer<byte[]> handler, Logger logger,
                                 Duration allowedClockSkew) throws IOException {
+        LocalRefusal.requireSigningKey(signingKey, "amqp.consume");
         channel.basicQos(DEFAULT_PREFETCH);
         NonceStore nonceStore = new NonceStore(allowedClockSkew.multipliedBy(2));
         DeliverCallback deliverCallback = deliverCallback(
@@ -174,6 +179,9 @@ public final class AmqpConsumer {
      * {@code replay}. The nonce is recorded only once every gate has passed. A discard is a nack without
      * requeue and one warning event; the handler is never invoked. No body, however malformed, can make the
      * callback throw.
+     *
+     * <p>When the handler fails and this consumer requeues the message, its nonce is released first
+     * (&sect;8, contract 1.75), so the redelivery is handled rather than discarded as a replay.
      */
     static DeliverCallback deliverCallback(Channel channel, EventType type, String tenantId, byte[] signingKey,
                                             Consumer<byte[]> handler, Logger logger,
@@ -214,12 +222,15 @@ public final class AmqpConsumer {
                 return; // handler is structurally unreachable for a discarded message
             }
 
+            // Read before the handler runs: it is handed the array and may change it.
+            String nonce = MAPPER.readTree(verified).get("nonce").asText();
             try {
                 handler.accept(verified); // handler NEVER sees an unverified/replayed message
                 channel.basicAck(deliveryTag, false);
             } catch (ErrDrop drop) {
                 channel.basicNack(deliveryTag, false, false); // poison message, no requeue
             } catch (Exception transientFailure) {
+                nonceStore.release(nonce); // before the nack, or the redelivery could be refused as a replay
                 channel.basicNack(deliveryTag, false, true); // retryable, requeue
             }
         };

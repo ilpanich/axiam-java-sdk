@@ -545,7 +545,7 @@ public final class JwksVerifier implements AutoCloseable {
         // Each alone refuses every purpose token AXIAM mints; neither may be skipped
         // because the other is present.
         requireAccessTokenTyp(jwt.getHeader());
-        requireNoPurposeClaim(jwt);
+        requireAccessTokenPayload(jwt);
 
         JWTClaimsSet claims;
         try {
@@ -1075,7 +1075,7 @@ public final class JwksVerifier implements AutoCloseable {
      * is refused whatever its value ({@code null} included). Read from the verified payload
      * itself, not from the claims model, which would drop an unknown or null member.
      */
-    private static void requireNoPurposeClaim(SignedJWT jwt) {
+    private static void requireAccessTokenPayload(SignedJWT jwt) {
         JsonNode payload;
         try {
             payload = MAPPER.readTree(jwt.getPayload().toBytes());
@@ -1088,6 +1088,12 @@ public final class JwksVerifier implements AutoCloseable {
         if (payload.has("purpose")) {
             throw new AuthError("token carries a purpose claim and is not an access token "
                     + "(CONTRACT.md §10.1 rule 11)");
+        }
+        // Rule 13 — sub REQUIRED, a non-empty string: an identity with no subject is nobody. Read
+        // from the raw payload, where a number is still a number.
+        JsonNode subject = payload.get("sub");
+        if (subject == null || !subject.isTextual() || subject.textValue().isEmpty()) {
+            throw new AuthError("token has no usable sub claim (CONTRACT.md §10.1 rule 13)");
         }
     }
 

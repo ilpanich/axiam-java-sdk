@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import io.axiam.sdk.internal.LocalRefusal;
 import org.jspecify.annotations.Nullable;
 
 import javax.crypto.Mac;
@@ -56,7 +58,7 @@ public final class Hmac {
      * matches {@code HMAC-SHA256(signingKey, received_bytes_without_that_member)},
      * computed via constant-time comparison.
      *
-     * <p>Never throws: malformed JSON, a missing/null signature, non-hex
+     * <p>No body makes it throw: malformed JSON, a missing/null signature, non-hex
      * signature text, or a wrong-length signature all verify as
      * {@code false} — matching &sect;8.3's strict-mode default that rejects
      * (rather than silently accepts) an unparseable or absent signature.
@@ -64,12 +66,14 @@ public final class Hmac {
      * @param signingKey the per-tenant AMQP signing secret
      * @param body       the raw AMQP delivery body bytes
      * @return {@code true} if the signature is valid, {@code false} otherwise
+     * @throws io.axiam.sdk.errors.ValidationError when {@code signingKey} is empty
      * @deprecated not a consumer gate: it accepts either signed event layout, whereas a consumer checks the one
      *             type it is configured for (CONTRACT.md &sect;8 step 2c, contract 1.69). Use
      *             {@link #verify(byte[], byte[], EventType)}.
      */
     @Deprecated
     public static boolean verify(byte[] signingKey, byte[] body) {
+        LocalRefusal.requireSigningKey(signingKey, "amqp.verify");
         return verifiedCanonical(signingKey, body) != null;
     }
 
@@ -100,14 +104,16 @@ public final class Hmac {
     /**
      * Typed verification: returns the canonical bytes the HMAC covered when {@code body} is a correctly signed
      * message with {@code type}'s layout, else {@code null} (another type's layout, an unsigned or malformed body,
-     * a wrong signature). Never throws.
+     * a wrong signature). No body makes it throw.
      *
      * @param signingKey the per-tenant AMQP signing secret
      * @param body       the raw AMQP delivery body bytes
      * @param type       the one signed event type expected
      * @return the verified canonical bytes, or {@code null}
+     * @throws io.axiam.sdk.errors.ValidationError when {@code signingKey} is empty
      */
     public static byte @Nullable [] verify(byte[] signingKey, byte[] body, EventType type) {
+        LocalRefusal.requireSigningKey(signingKey, "amqp.verify");
         return inspect(signingKey, body, type).canonical();
     }
 

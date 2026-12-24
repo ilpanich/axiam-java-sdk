@@ -153,6 +153,11 @@ public final class AxiamWebhooks {
         Objects.requireNonNull(tolerance, "tolerance");
         Objects.requireNonNull(clock, "clock");
 
+        // §13.3 rule 8: HMAC accepts an empty key, which anyone can sign with. Refused before any MAC.
+        if (secret.expose().isEmpty()) {
+            throw new WebhookVerificationException(Reason.SIGNATURE_MISMATCH, "the webhook secret is empty");
+        }
+
         ParsedHeader parsed = parseHeader(signatureHeader);
 
         long t;

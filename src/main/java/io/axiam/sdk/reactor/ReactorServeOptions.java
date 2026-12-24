@@ -2,6 +2,7 @@ package io.axiam.sdk.reactor;
 
 import com.rabbitmq.client.Channel;
 import io.axiam.sdk.Sensitive;
+import io.axiam.sdk.internal.LocalRefusal;
 import io.axiam.sdk.telemetry.TelemetryHook;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -57,6 +58,10 @@ public final class ReactorServeOptions {
         this.clock = builder.clock;
         this.telemetryHook = builder.telemetryHook;
 
+        // Hex text: empty text is an empty key, refused here rather than per delivery (§8 rule 1).
+        if (builder.signingKeyHex.expose().isEmpty()) {
+            throw LocalRefusal.of("reactor.serve", "signingKey", "the key is empty (CONTRACT.md §8 rule 1)");
+        }
         if ((builder.handler == null) == (builder.listener == null)) {
             throw new IllegalStateException(
                     "supply exactly one of handler(..) (mode: intercept) or listener(..) (mode: listen)");

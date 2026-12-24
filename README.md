@@ -1326,7 +1326,8 @@ try {
 (`AxiamWebhooks.DEFAULT_TOLERANCE`, overridable via the `Duration tolerance`
 overload) and throws `WebhookVerificationException` — never a bare/generic
 exception — on any failure. A `Clock` overload is available for tests that
-need a fixed "now".
+need a fixed "now". An empty secret is refused before any MAC, as `SIGNATURE_MISMATCH` with a
+message saying the secret is empty (§13.3 rule 8).
 
 ## AMQP (§8) — a broker confirm is not evidence that AXIAM saw a message
 
@@ -1358,6 +1359,13 @@ names must be exactly an `AuthzRequest`'s or an `AuditEventMessage`'s declared m
 order (optional members present in place or absent, nothing else). A tenant-signed `AuthzResponse`, a
 cache-invalidation message or a reordered body is nacked without requeue and never reaches the handler.
 There is no lenient mode for an unsigned message.
+
+**Keys and redeliveries (§8, contract 1.75).** An empty signing key is refused with a
+`ValidationError`, by `AmqpConsumer.consume` before it subscribes, by `ReactorServeOptions` at
+`build()`, and by `Hmac.verify`, `ReactorProtocol.verifyEvent` and `ReactorProtocol.signedReply`.
+When the handler throws anything but `ErrDrop` the consumer releases the message's nonce
+(`NonceStore.release`) and requeues it, so the redelivery reaches the handler again; make the
+handler idempotent. A message that was acked, dropped or refused stays spent.
 
 **Typed consume and the discard event (1.4.0; contract 1.69, D-8, D-9, D-10).** A consumer is configured with
 the *one* signed type it consumes and its own tenant:

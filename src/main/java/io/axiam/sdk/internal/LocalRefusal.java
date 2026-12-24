@@ -3,6 +3,8 @@ package io.axiam.sdk.internal;
 import io.axiam.sdk.errors.FieldError;
 import io.axiam.sdk.errors.ValidationError;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.List;
 
 /**
@@ -21,6 +23,20 @@ import java.util.List;
 public final class LocalRefusal {
 
     private LocalRefusal() {
+    }
+
+    /**
+     * Refuses an absent or zero-length HMAC signing key (CONTRACT.md &sect;8 rule 1): HMAC accepts
+     * one, so a consumer whose key was never configured would accept anything signed with it.
+     *
+     * @param key       the key bytes
+     * @param operation the operation that refuses
+     * @throws ValidationError when {@code key} is {@code null} or empty
+     */
+    public static void requireSigningKey(byte @Nullable [] key, String operation) {
+        if (key == null || key.length == 0) {
+            throw of(operation, "signingKey", "the key is empty (CONTRACT.md §8 rule 1)");
+        }
     }
 
     /**

@@ -38,7 +38,7 @@ public final class WebhookVerificationException extends RuntimeException {
          * verify against the supplied secret and body — including the case
          * where every {@code v1=} value failed hex decoding, which fails
          * closed into a mismatch rather than falling back to any other
-         * comparison.
+         * comparison. An empty secret is reported so too (&sect;13.3 rule 8).
          */
         SIGNATURE_MISMATCH,
         /**
@@ -65,6 +65,12 @@ public final class WebhookVerificationException extends RuntimeException {
      */
     public WebhookVerificationException(Reason reason) {
         super("axiam: webhook signature verification failed: " + reason);
+        this.reason = reason;
+    }
+
+    /** As {@link #WebhookVerificationException(Reason)}, saying why in words; {@code detail} never carries the secret. */
+    WebhookVerificationException(Reason reason, String detail) {
+        super("axiam: webhook signature verification failed: " + reason + " (" + detail + ")");
         this.reason = reason;
     }
 

@@ -100,6 +100,17 @@ public final class NonceStore {
     }
 
     /**
+     * Forgets {@code nonce}, so the next {@link #observe} of it reports it fresh. For a consumer
+     * that puts a verified message back on the queue itself (CONTRACT.md &sect;8, contract 1.75),
+     * and only then: never after an ack, a drop or a refusal.
+     *
+     * @param nonce the nonce of the message being requeued
+     */
+    public void release(String nonce) {
+        seenUntil.remove(nonce);
+    }
+
+    /**
      * Best-effort bound enforcement: current number of tracked nonces.
      *
      * @return the number of nonces currently held, expired-but-unpruned included

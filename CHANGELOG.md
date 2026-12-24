@@ -7,7 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- An access token with no `sub`, or a `sub` that is empty or not a string, is now refused.
+- An empty AMQP signing key now fails `AmqpConsumer.consume` and `ReactorServeOptions.build()`
+  with a `ValidationError`; `Hmac.verify`, `ReactorProtocol.verifyEvent` and `signedReply` throw it
+  too (they returned `false`, or threw `IllegalArgumentException`). Set the tenant's AMQP subkey.
+- A requeued AMQP message now reaches the handler again. Make the handler idempotent, and drop a
+  message that can never succeed with `ErrDrop`, which is not requeued.
+
+### Added
+
+- `NonceStore.release(nonce)`.
+
 ### Security
+
+- A message the AMQP consumer requeued after a handler failure was discarded on redelivery as a
+  replay; its nonce is now released before the requeue (H-058).
+- The token verifier requires `sub` to be a non-empty string (§10.1 rule 13).
+- An empty AMQP signing key is refused at construction and in the public primitives, and an empty
+  webhook secret fails as `WebhookVerificationException` instead of `IllegalArgumentException`.
 
 - The zero-config Spring `SecurityFilterChain` no longer disables CSRF protection for the whole
   application (H-079). Requests carrying `Authorization: Bearer` or the `axiam_access` cookie are
