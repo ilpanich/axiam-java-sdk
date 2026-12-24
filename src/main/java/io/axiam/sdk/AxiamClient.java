@@ -23,6 +23,8 @@ import io.axiam.sdk.webauthn.WebauthnLoginResult;
 import io.axiam.sdk.webauthn.WebauthnWorkspace;
 import io.axiam.sdk.telemetry.TelemetryHook;
 import io.axiam.sdk.internal.Retry;
+import io.axiam.sdk.internal.Departure;
+import io.axiam.sdk.internal.Detached;
 import io.axiam.sdk.internal.SessionState;
 import io.axiam.sdk.internal.SignIn;
 import io.axiam.sdk.internal.SingleFlight;
@@ -104,6 +106,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -1806,16 +1810,108 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public void logout() {
         ensureOpen();
-        onCredentialChange();
+        // §9 rule 9: the client is cleared first, whatever the server then answers, so that
+        // neither a slow answer nor a late one can touch what signs in next.
+        Departure departure = session.depart();
+        resetDecisionMemoAndScope();
+        endAtServer(departure);
+    }
+
+    /**
+     * Ends the departed session at the server. {@code POST /auth/logout} needs a valid access
+     * token: without one, or on a {@code 401}, the session is refreshed once for this purpose alone.
+     * A refused refresh means the session is already over.
+     */
+    private void endAtServer(Departure departure) {
+        boolean refreshed = false;
+        if (departure.inFlight() != null) {
+            // never spend the same single-use refresh token twice
+            refreshed = true;
+            Departure renewed = renewedBy(departure, departure.inFlight(), !departure.usable());
+            if (renewed == null) {
+                return;
+            }
+            departure = renewed;
+        } else if (!departure.usable() && departure.canRefresh()) {
+            refreshed = true;
+            Departure renewed = renewedBy(departure, refreshDetached(departure), true);
+            if (renewed == null) {
+                return;
+            }
+            departure = renewed;
+        }
+        Response response = sendLogout(departure);
         try {
-            sendLogout();
+            if (response.code() == 401 && !refreshed && departure.canRefresh()) {
+                response.close();
+                Departure renewed = renewedBy(departure, refreshDetached(departure), true);
+                if (renewed == null) {
+                    return;
+                }
+                response = sendLogout(renewed);
+            }
+            if (response.code() >= 300) {
+                throw ErrorMapper.fromHttpStatus(response.code(), "logout failed", response);
+            }
+            consumeBody(response);
         } finally {
-            session.signOut(); // §9 rule 9: whatever the server answered
+            response.close();
         }
     }
 
-    private void sendLogout() {
-        String access = session.cachedAccessToken();
+    /**
+     * The credentials to log out with after {@code refresh}: {@code null} if it was refused, so
+     * that nothing is left to end. A refresh that failed otherwise is reported, unless the access
+     * token held can still be used.
+     */
+    private @Nullable Departure renewedBy(Departure departure, CompletableFuture<Departure.Answer> refresh,
+            boolean needed) {
+        Departure.Answer answer;
+        try {
+            long deadline = totalTimeoutMillis();
+            answer = deadline == 0 ? refresh.get() : refresh.get(deadline, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new NetworkError("logout interrupted while waiting for the refresh", e);
+        } catch (java.util.concurrent.ExecutionException | TimeoutException e) {
+            if (needed) {
+                throw new NetworkError("logout failed: the refresh it needs did not answer", e);
+            }
+            return departure;
+        }
+        if (answer.status() == 401) {
+            return null;
+        }
+        Departure renewed = answer.status() < 300 ? departure.renewedBy(answer) : null;
+        if (renewed != null) {
+            return renewed;
+        }
+        if (needed) {
+            if (answer.status() >= 300) {
+                throw ErrorMapper.fromHttpStatus(answer.status(), "logout failed: refresh refused", null);
+            }
+            throw new AuthError("logout failed: the refresh set no access token");
+        }
+        return departure;
+    }
+
+    private CompletableFuture<Departure.Answer> refreshDetached(Departure departure) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("tenant_id", departure.tenantId());
+        body.put("org_id", departure.orgId());
+        Request request = detachedPost(io.axiam.sdk.internal.SessionState.REFRESH_PATH, body, departure,
+                departure.refreshCookies(), null);
+        try (Response response = httpClient.newCall(request).execute()) {
+            return CompletableFuture.completedFuture(new Departure.Answer(response.code(),
+                    okhttp3.Cookie.parseAll(response.request().url(), response.headers()),
+                    response.header("X-CSRF-Token")));
+        } catch (IOException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    private Response sendLogout(Departure departure) {
+        String access = departure.access();
         if (access == null) {
             throw new AuthError("no active session to log out");
         }
@@ -1823,16 +1919,40 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         if (claims == null || claims.jti() == null) {
             throw new AuthError("access token has no session id (jti) to log out");
         }
-
         ObjectNode body = MAPPER.createObjectNode();
         body.put("session_id", claims.jti());
+        return executeRequest(detachedPost(LOGOUT_PATH, body, departure, departure.logoutCookies(), access));
+    }
 
-        try (Response response = executeJsonPost(LOGOUT_PATH, body, true)) {
-            if (response.code() >= 300) {
-                throw ErrorMapper.fromHttpStatus(response.code(), "logout failed", response);
-            }
-            consumeBody(response);
+    private Request detachedPost(String path, ObjectNode body, Departure departure,
+            List<okhttp3.Cookie> cookies, @Nullable String bearer) {
+        Request.Builder builder = jsonPost(path, body, true)
+                .tag(Detached.class, new Detached())
+                .header("X-Tenant-Id", session.tenantId());
+        if (actingTenant != null) {
+            builder.header("X-Axiam-Tenant", actingTenant.toString());
         }
+        if (bearer != null) {
+            builder.header("Authorization", "Bearer " + bearer);
+        }
+        if (departure.csrfToken() != null) {
+            builder.header("X-CSRF-Token", departure.csrfToken());
+        }
+        if (!cookies.isEmpty()) {
+            builder.header("Cookie", cookies.stream()
+                    .map(cookie -> cookie.name() + "=" + cookie.value())
+                    .collect(java.util.stream.Collectors.joining("; ")));
+        }
+        return builder.build();
+    }
+
+    /** The whole-call deadline: the call timeout, or else the three phase timeouts together. */
+    private long totalTimeoutMillis() {
+        if (httpClient.callTimeoutMillis() > 0 || httpClient.readTimeoutMillis() == 0) {
+            return httpClient.callTimeoutMillis();
+        }
+        return (long) httpClient.connectTimeoutMillis() + httpClient.readTimeoutMillis()
+                + httpClient.writeTimeoutMillis();
     }
 
     /** {@code CompletableFuture} async twin of {@link #logout}.

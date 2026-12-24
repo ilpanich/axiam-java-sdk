@@ -76,6 +76,7 @@ public final class AuthAuthenticator implements Authenticator {
                 || response.request().tag(io.axiam.sdk.internal.NoReplayTag.class) != null
                 // a refused sign-in is about the credential it carried, not this session
                 || response.request().tag(io.axiam.sdk.internal.SignIn.class) != null
+                || response.request().tag(io.axiam.sdk.internal.Detached.class) != null
                 || responseCount(response) >= 2) {
             return null;
         }

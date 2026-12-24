@@ -98,6 +98,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   made for an earlier session is not sent.
 - A refused `login()` while signed in is no longer refreshed and sent a second time (it counted twice
   toward lockout), and a decision asked under one session is not remembered for the next.
+- `logout()` clears the client before it sends, so a slow or late answer cannot touch what signs in
+  next. When the access token has expired, or the logout is answered `401`, it refreshes once for
+  that purpose alone and logs out with the new token, so the session ends at the server; a refused
+  refresh means it already has. A refresh already in flight is waited for, not repeated. Before, an
+  expired access cookie made `logout()` throw and left the server session alive.
+- A refresh of an earlier session that fails gives its callers `AuthError`, as a successful one does.
 - A management call made after the access cookie expired is sent and refreshed instead of failing
   with "no active session".
 - A replay entry outlasts the window it guards: an AMQP or reactor nonce is still known at the last instant its message is accepted, and a DPoP `jti` is kept 5 s beyond its `iat` window.

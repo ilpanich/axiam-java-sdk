@@ -325,6 +325,26 @@ class SessionMatrixTest {
         }
     }
 
+    @Test
+    void row1_anOldRefreshThatFailsGivesItsWaitersTheAuthenticationError() throws Exception {
+        for (MockResponse old : List.of(new MockResponse().setResponseCode(500),
+                new MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))) {
+            server.who = "a";
+            try (AxiamClient client = builder().readTimeout(Duration.ofSeconds(1)).build()) {
+                client.login("a@example.com", "pw");
+                Gate gate = server.hold(REFRESH);
+                gate.answer = old;
+                CompletableFuture<Void> refresh = client.refreshAsync();
+                gate.await();
+                signInAsB(client, Kind.PASSWORD);
+                gate.release();
+
+                assertInstanceOf(AuthError.class, failureOf(refresh));
+                assertSignedInAs(client, Kind.PASSWORD, "b");
+            }
+        }
+    }
+
     // ---- rows 2 and 3 --------------------------------------------------------------------------
 
     /** An application interceptor of the caller's own holds the refresh after it was created. */
@@ -497,7 +517,274 @@ class SessionMatrixTest {
 
     // ---- row 6 ---------------------------------------------------------------------------------
 
+    @Test
+    void row6_aLateLogoutAnswerDoesNotTouchTheNextSession() throws Exception {
+        List<MockResponse> answers = List.of(
+                new MockResponse().setResponseCode(204),
+                new MockResponse().setResponseCode(204)
+                        .addHeader("Set-Cookie", "axiam_access=; Max-Age=0; Path=/")
+                        .addHeader("Set-Cookie", "axiam_refresh=; Max-Age=0; Path=" + REFRESH),
+                new MockResponse().setResponseCode(500)
+                        .addHeader("Set-Cookie", "axiam_access=; Max-Age=0; Path=/")
+                        .addHeader("X-CSRF-Token", "c-logout"),
+                new MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE));
+        for (MockResponse answer : answers) {
+            server.who = "a";
+            try (AxiamClient client = builder().readTimeout(Duration.ofSeconds(1)).build()) {
+                client.login("a@example.com", "pw");
+                Gate gate = server.hold(LOGOUT);
+                gate.answer = answer;
+                CompletableFuture<Void> logout = client.logoutAsync();
+                gate.await();
+                String sentCookie = server.last(LOGOUT).getHeader("Cookie");
+                assertTrue(sentCookie.contains(server.a), sentCookie);
+                assertEquals("c-a", server.last(LOGOUT).getHeader("X-CSRF-Token"));
+                signInAsB(client, Kind.PASSWORD);
+                gate.release();
+
+                logout.handle((v, t) -> t).get(10, TimeUnit.SECONDS);
+                assertSignedInAs(client, Kind.PASSWORD, "b");
+            }
+        }
+    }
+
     // ---- row 7 ---------------------------------------------------------------------------------
+
+    @Test
+    void row7_logoutClearsBeforeItSends() throws Exception {
+        try (AxiamClient client = signedInAsA()) {
+            Gate gate = server.hold(LOGOUT);
+            CompletableFuture<Void> logout = client.logoutAsync();
+            gate.await();
+
+            assertNoCredential(client);
+            assertRefusedLocally(client);
+            gate.release();
+            logout.get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    // ---- row 17 --------------------------------------------------------------------------------
+
+    /** The access cookie really expires out of the jar; polls rather than assuming how long. */
+    private static void awaitExpiry(AxiamClient... clients) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        for (AxiamClient client : clients) {
+            while (client.session().cachedAccessToken() != null) {
+                assertTrue(System.nanoTime() < deadline, "the access cookie never expired");
+                Thread.sleep(100);
+            }
+        }
+    }
+
+    /** A signed in with an access cookie that has since expired. */
+    private AxiamClient signedInWithAnExpiredCookie() throws InterruptedException {
+        server.accessMaxAge = "; Max-Age=2";
+        AxiamClient client = signedInAsA();
+        server.accessMaxAge = "";
+        awaitExpiry(client);
+        return client;
+    }
+
+    /** A refresh answer whose access token differs from the one the sign-in gave. */
+    private MockResponse renewed(String access) {
+        return new MockResponse()
+                .addHeader("Set-Cookie", "axiam_access=" + access + "; Path=/")
+                .addHeader("Set-Cookie", "axiam_refresh=r-a2; Path=" + REFRESH)
+                .addHeader("X-CSRF-Token", "c-a2");
+    }
+
+    private void assertLoggedOutWith(String access, String csrf) {
+        RecordedRequest logout = server.last(LOGOUT);
+        assertEquals("Bearer " + access, logout.getHeader("Authorization"));
+        assertTrue(logout.getHeader("Cookie").contains("axiam_access=" + access), logout.getHeader("Cookie"));
+        assertEquals(csrf, logout.getHeader("X-CSRF-Token"));
+    }
+
+    private List<String> sessionCalls() {
+        return server.requests.stream()
+                .map(r -> r.getRequestUrl().encodedPath())
+                .filter(p -> p.equals(REFRESH) || p.equals(LOGOUT))
+                .toList();
+    }
+
+    private void assertNothingHeld(AxiamClient client) {
+        assertNoCredential(client);
+        assertRefusedLocally(client);
+    }
+
+    @Test
+    void row17_everySignInKindEndsTheServerSessionOnceItsAccessCookieHasExpired() throws Exception {
+        server.accessMaxAge = "; Max-Age=3";
+        Map<Kind, AxiamClient> clients = new java.util.EnumMap<>(Kind.class);
+        try {
+            for (Kind kind : Kind.values()) {
+                if (kind == Kind.DEVICE) {
+                    continue; // §6.1 rule 6: a device token holds no refresh credential
+                }
+                server.who = "a";
+                AxiamClient client = builder().build();
+                clients.put(kind, client);
+                kind.signIn.accept(client);
+            }
+            awaitExpiry(clients.values().toArray(AxiamClient[]::new));
+            for (Map.Entry<Kind, AxiamClient> each : clients.entrySet()) {
+                server.requests.clear();
+                String fresh = token("a2-" + each.getKey());
+                server.answerOnce(REFRESH, renewed(fresh));
+
+                each.getValue().logout();
+
+                assertEquals(List.of(REFRESH, LOGOUT), sessionCalls(), each.getKey().name());
+                RecordedRequest refresh = server.last(REFRESH);
+                assertTrue(refresh.getHeader("Cookie").contains("axiam_refresh=r-a"), refresh.getHeader("Cookie"));
+                assertEquals("c-a", refresh.getHeader("X-CSRF-Token"));
+                assertTrue(server.bodies.get(refresh).contains(TENANT), server.bodies.get(refresh));
+                assertTrue(server.bodies.get(refresh).contains(ORG), server.bodies.get(refresh));
+                assertLoggedOutWith(fresh, "c-a2");
+                assertNothingHeld(each.getValue());
+            }
+        } finally {
+            clients.values().forEach(AxiamClient::close);
+        }
+    }
+
+    @Test
+    void row17_anExpiredTokenWhoseCookieRemainsIsRefreshedFirst() throws Exception {
+        String stale = B64.encodeToString("{}".getBytes(StandardCharsets.UTF_8)) + "."
+                + B64.encodeToString(("{\"sub\":\"a\",\"tenant_id\":\"" + TENANT + "\",\"org_id\":\"" + ORG
+                        + "\",\"jti\":\"j-a\",\"exp\":1}").getBytes(StandardCharsets.UTF_8)) + ".s";
+        server.answerOnce(LOGIN, server.session("a").setHeader("Set-Cookie", "axiam_access=" + stale + "; Path=/")
+                .addHeader("Set-Cookie", "axiam_refresh=r-a; Path=" + REFRESH));
+        try (AxiamClient client = signedInAsA()) {
+            String fresh = token("a2");
+            server.answerOnce(REFRESH, renewed(fresh));
+
+            client.logout();
+
+            assertEquals(List.of(REFRESH, LOGOUT), sessionCalls());
+            assertLoggedOutWith(fresh, "c-a2");
+        }
+    }
+
+    @Test
+    void row17_aRefusedRefreshMeansTheSessionIsAlreadyOver() throws Exception {
+        try (AxiamClient client = signedInWithAnExpiredCookie()) {
+            server.answerOnce(REFRESH, new MockResponse().setResponseCode(401));
+
+            client.logout();
+
+            assertEquals(List.of(REFRESH), sessionCalls());
+            assertNothingHeld(client);
+        }
+    }
+
+    @Test
+    void row17_aRefreshThatFailsOtherwiseIsReported() throws Exception {
+        for (MockResponse failure : List.of(new MockResponse().setResponseCode(500),
+                new MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START))) {
+            server.who = "a";
+            try (AxiamClient client = signedInWithAnExpiredCookie()) {
+                server.requests.clear();
+                server.answerOnce(REFRESH, failure);
+
+                assertThrows(RuntimeException.class, client::logout);
+
+                assertTrue(server.count(REFRESH) > 0, "the refresh was never attempted");
+                assertEquals(0, server.count(LOGOUT));
+                assertNothingHeld(client);
+            }
+        }
+    }
+
+    @Test
+    void row17_aLogoutAnswered401IsRefreshedAndSentOnceMore() throws Exception {
+        MockResponse refused = new MockResponse().setResponseCode(401);
+        // accepted the second time
+        try (AxiamClient client = signedInAsA()) {
+            String fresh = token("a2");
+            server.answerOnce(LOGOUT, refused);
+            server.answerOnce(REFRESH, renewed(fresh));
+            client.logout();
+            assertEquals(List.of(LOGOUT, REFRESH, LOGOUT), sessionCalls());
+            assertLoggedOutWith(fresh, "c-a2");
+            assertNothingHeld(client);
+        }
+        // refused twice: reported, and no third attempt
+        try (AxiamClient client = signedInAsA()) {
+            server.requests.clear();
+            server.answerOnce(LOGOUT, refused);
+            server.answerOnce(LOGOUT, refused);
+            assertThrows(AuthError.class, client::logout);
+            assertEquals(List.of(LOGOUT, REFRESH, LOGOUT), sessionCalls());
+            assertNothingHeld(client);
+        }
+        // the refresh is refused: the session is over
+        try (AxiamClient client = signedInAsA()) {
+            server.requests.clear();
+            server.answerOnce(LOGOUT, refused);
+            server.answerOnce(REFRESH, refused);
+            client.logout();
+            assertEquals(List.of(LOGOUT, REFRESH), sessionCalls());
+            assertNothingHeld(client);
+        }
+    }
+
+    @Test
+    void row17_logoutWaitsForARefreshInFlightAndUsesItsResult() throws Exception {
+        for (boolean expired : new boolean[] {false, true}) {
+            for (int status : new int[] {200, 401, 500}) {
+                String which = "expired=" + expired + " refresh answered " + status;
+                server.who = "a";
+                try (AxiamClient client = expired ? signedInWithAnExpiredCookie() : signedInAsA()) {
+                    server.requests.clear();
+                    Gate gate = server.hold(REFRESH);
+                    String fresh = token("a2");
+                    gate.answer = status == 200 ? renewed(fresh) : new MockResponse().setResponseCode(status);
+                    CompletableFuture<Void> refresh = client.refreshAsync();
+                    gate.await();
+                    CompletableFuture<Void> logout = client.logoutAsync();
+                    Thread.sleep(200); // time in which a logout that does not wait would send
+                    gate.release();
+                    Throwable failure = logout.handle((v, t) -> t).get(10, TimeUnit.SECONDS);
+
+                    assertEquals(1, server.count(REFRESH), which);
+                    assertInstanceOf(AuthError.class, failureOf(refresh), which);
+                    if (status == 200) {
+                        assertNull(failure, which);
+                        assertLoggedOutWith(fresh, "c-a2");
+                    } else if (status == 401) {
+                        assertNull(failure, which);
+                        assertEquals(0, server.count(LOGOUT), which);
+                    } else if (expired) {
+                        assertNotNull(failure, which);
+                        assertEquals(0, server.count(LOGOUT), which);
+                    } else {
+                        assertNull(failure, which); // the access token was still good
+                        assertLoggedOutWith(server.a, "c-a");
+                    }
+                    assertNothingHeld(client);
+                }
+            }
+        }
+    }
+
+    @Test
+    void row17_theRefreshAheadOfALogoutCommitsNothing() throws Exception {
+        try (AxiamClient client = signedInWithAnExpiredCookie()) {
+            Gate gate = server.hold(REFRESH);
+            String fresh = token("a2");
+            gate.answer = renewed(fresh);
+            CompletableFuture<Void> logout = client.logoutAsync();
+            gate.await();
+            signInAsB(client, Kind.PASSWORD);
+            gate.release();
+            logout.get(10, TimeUnit.SECONDS);
+
+            assertLoggedOutWith(fresh, "c-a2");
+            assertSignedInAs(client, Kind.PASSWORD, "b");
+        }
+    }
 
     // ---- row 8 ---------------------------------------------------------------------------------
 

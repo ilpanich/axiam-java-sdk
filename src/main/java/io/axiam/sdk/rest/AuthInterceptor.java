@@ -77,6 +77,10 @@ public final class AuthInterceptor implements Interceptor {
     public Response intercept(Chain chain) throws IOException {
         Request original = chain.request();
         String encodedPath = original.url().encodedPath();
+        if (original.tag(io.axiam.sdk.internal.Detached.class) != null) {
+            // a logout's own requests: their headers are complete, and the jar is not theirs
+            return chain.withCookieJar(CookieJar.NO_COOKIES).proceed(original);
+        }
         // §9 rule 8: the session this request belongs to, read before anything is sent.
         SessionTag made = original.tag(SessionTag.class);
         long sentUnder = made != null ? made.generation() : session.sessionGeneration();

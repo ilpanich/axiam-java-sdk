@@ -150,13 +150,15 @@ class SessionBoundaryTest {
     }
 
     @Test
-    void logoutWithTheAccessCookieGoneStillClearsTheRefreshCookie() throws Exception {
+    void logoutWithTheAccessCookieGoneRefreshesOnceAndEndsTheSession() throws Exception {
         Server server = new Server();
         server.accessMaxAge = "; Max-Age=3";
         try (MockWebServer http = start(server); AxiamClient client = client(http)) {
             client.login("a@example.com", "pw");
             Thread.sleep(3500);
-            assertThrows(AuthError.class, client::logout);
+            client.logout();
+            assertEquals(List.of("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"),
+                    List.copyOf(server.paths));
             assertNothingLeft(client, http);
         }
     }

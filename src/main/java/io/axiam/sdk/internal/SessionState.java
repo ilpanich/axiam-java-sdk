@@ -50,7 +50,8 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class SessionState {
 
     static final String ACCESS_COOKIE = "axiam_access";
-    private static final String REFRESH_COOKIE = "axiam_refresh";
+    private static final String LOGOUT_PATH = "/api/v1/auth/logout";
+    static final String REFRESH_COOKIE = "axiam_refresh";
 
     /** The refresh endpoint path — special-cased by {@code AuthInterceptor}/
      * {@code AuthAuthenticator} so a refresh call can never recursively
@@ -94,6 +95,8 @@ public final class SessionState {
     // How many times logout or close ran: a sign-in started before one adopts nothing.
     private long endings;
     private boolean signInStarted;
+    // The refresh on the wire, for a logout that must not spend the same token again.
+    private @Nullable RefreshAttempt inFlight;
     private volatile Runnable credentialsChanged = () -> { };
     // §9 rule 9: the last access token seen in the jar, for a refresh after the cookie expired.
     private volatile @Nullable Seen lastAccess;
@@ -402,6 +405,35 @@ public final class SessionState {
             clear();
             cookieManager.getCookieStore().removeAll();
             lastAccess = null;
+        }
+    }
+
+    /**
+     * Logout: detaches the session's credentials and clears the client, in one step, before
+     * anything is sent (CONTRACT.md &sect;9 rule 9).
+     *
+     * @return what the logout request is to be made with
+     */
+    public Departure depart() {
+        synchronized (commitLock) {
+            String access = cachedAccessToken();
+            Claims claims = access == null ? null : decodeUnverifiedClaims(access);
+            boolean usable = access != null && (claims == null || claims.exp() <= 0
+                    || claims.exp() * 1000L > System.currentTimeMillis());
+            String expired = refreshableAccessToken();
+            Claims session = expired == null ? null : decodeUnverifiedClaims(expired);
+            UUID org = session == null ? null : resolveOrgId(session);
+            okhttp3.JavaNetCookieJar jar = new okhttp3.JavaNetCookieJar(cookieManager);
+            Departure departure = new Departure(access, usable, csrfToken.get(),
+                    jar.loadForRequest(okhttp3.HttpUrl.get(baseUrl + LOGOUT_PATH)),
+                    adoptedAccessToken.get() != null ? List.of()
+                            : jar.loadForRequest(okhttp3.HttpUrl.get(baseUrl + REFRESH_PATH)),
+                    session == null ? null : session.tenantId(),
+                    org == null ? null : org.toString(),
+                    inFlight == null ? null : inFlight.answer);
+            inFlight = null;
+            signOut();
+            return departure;
         }
     }
 
@@ -738,6 +770,8 @@ public final class SessionState {
 
         try (Response response = client.newCall(request).execute()) {
             if (!response.isSuccessful()) {
+                // an earlier session's failure is not this one's: its waiters get the AuthError
+                requireSameSession(askedUnder);
                 // §9.3: no retry — RefreshGuard propagates this as-is to every waiter.
                 throw ErrorMapper.fromHttpStatus(response.code(), "token refresh failed", response);
             }
@@ -754,12 +788,24 @@ public final class SessionState {
             requireSameSession(askedUnder);
             return new TokenPair(newAccess, newRefresh == null ? "" : newRefresh, expiresAtEpochMs);
         } catch (IOException e) {
+            requireSameSession(askedUnder);
             throw new NetworkError("refresh request failed: " + e.getMessage(), e);
         }
     }
 
-    /** One refresh call: the session it was started for. */
-    private record RefreshAttempt(long generation) {
+    /** One refresh call: the session it was started for, and what it was answered. */
+    private static final class RefreshAttempt {
+        private final long generation;
+        private final java.util.concurrent.CompletableFuture<Departure.Answer> answer =
+                new java.util.concurrent.CompletableFuture<>();
+
+        RefreshAttempt(long generation) {
+            this.generation = generation;
+        }
+
+        long generation() {
+            return generation;
+        }
     }
 
     /**
@@ -778,6 +824,14 @@ public final class SessionState {
     public void beginNewSession() {
         synchronized (commitLock) {
             generation++;
+        }
+    }
+
+    private void settled(RefreshAttempt attempt) {
+        synchronized (commitLock) {
+            if (inFlight == attempt) {
+                inFlight = null;
+            }
         }
     }
 
@@ -809,17 +863,33 @@ public final class SessionState {
         RefreshAttempt attempt = request.tag(RefreshAttempt.class);
         SignIn signIn = request.tag(SignIn.class);
         SessionTag sent = request.tag(SessionTag.class);
+        if (request.tag(Detached.class) != null) {
+            return chain.proceed(request); // a logout's own requests touch nothing here
+        }
         if (signIn != null) {
             requireNotEnded(signIn);
-        } else if (attempt != null) {
-            requireSameSession(attempt.generation());
-        } else if (sent != null && sent.required()) {
+        } else if (attempt == null && sent != null && sent.required()) {
             requireSameSession(sent.generation());
         }
         long askedUnder = attempt != null ? attempt.generation()
                 : sent != null ? sent.generation() : sessionGeneration();
+        if (attempt != null) {
+            synchronized (commitLock) {
+                requireSameSession(attempt.generation());
+                inFlight = attempt; // sent: a logout from here on waits for it
+            }
+        }
 
-        okhttp3.Response response = chain.proceed(request);
+        okhttp3.Response response;
+        try {
+            response = chain.proceed(request);
+        } catch (IOException | RuntimeException e) {
+            if (attempt != null) {
+                settled(attempt);
+                attempt.answer.completeExceptionally(e);
+            }
+            throw e;
+        }
 
         if (signIn != null) {
             signIn.hold(response);
@@ -829,6 +899,10 @@ public final class SessionState {
         List<okhttp3.Cookie> cookies = okhttp3.Cookie.parseAll(url, response.headers());
         String csrf = response.header("X-CSRF-Token");
         synchronized (commitLock) {
+            if (attempt != null) {
+                settled(attempt);
+                attempt.answer.complete(new Departure.Answer(response.code(), cookies, csrf));
+            }
             if (askedUnder != generation) {
                 return response;
             }
