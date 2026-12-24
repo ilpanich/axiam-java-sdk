@@ -1868,7 +1868,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             boolean needed) {
         Departure.Answer answer;
         try {
-            long deadline = totalTimeoutMillis();
+            long deadline = SessionState.totalTimeoutMillis(httpClient);
             answer = deadline == 0 ? refresh.get() : refresh.get(deadline, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -1901,7 +1901,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.put("org_id", departure.orgId());
         Request request = detachedPost(io.axiam.sdk.internal.SessionState.REFRESH_PATH, body, departure,
                 departure.refreshCookies(), null);
-        try (Response response = httpClient.newCall(request).execute()) {
+        try (Response response = session.withDeadline(httpClient, request).execute()) {
             return CompletableFuture.completedFuture(new Departure.Answer(response.code(),
                     okhttp3.Cookie.parseAll(response.request().url(), response.headers()),
                     response.header("X-CSRF-Token")));
@@ -1944,15 +1944,6 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                     .collect(java.util.stream.Collectors.joining("; ")));
         }
         return builder.build();
-    }
-
-    /** The whole-call deadline: the call timeout, or else the three phase timeouts together. */
-    private long totalTimeoutMillis() {
-        if (httpClient.callTimeoutMillis() > 0 || httpClient.readTimeoutMillis() == 0) {
-            return httpClient.callTimeoutMillis();
-        }
-        return (long) httpClient.connectTimeoutMillis() + httpClient.readTimeoutMillis()
-                + httpClient.writeTimeoutMillis();
     }
 
     /** {@code CompletableFuture} async twin of {@link #logout}.
@@ -3901,7 +3892,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 .tag(SignIn.class, signIn)
                 .post(RequestBody.create(new byte[0], JSON))
                 .build();
-        try (Response response = httpClient.newCall(request).execute()) {
+        try (Response response = session.withDeadline(httpClient, request).execute()) {
             if (!response.isSuccessful()) {
                 // CONTRACT 1.52 N4.2 (C-12): a refused device login changes NO
                 // client state — the previous credential (of any kind), the
@@ -4725,7 +4716,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     /** Execute a prepared request, mapping a transport failure to {@link io.axiam.sdk.errors.NetworkError}. */
     private Response executeRequest(Request request) {
         try {
-            return httpClient.newCall(request).execute();
+            return session.withDeadline(httpClient, request).execute();
         } catch (IOException e) {
             throw new NetworkError("request failed: " + e.getMessage(), e);
         }

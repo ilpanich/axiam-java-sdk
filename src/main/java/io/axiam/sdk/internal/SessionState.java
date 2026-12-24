@@ -768,7 +768,7 @@ public final class SessionState {
             throw new IllegalStateException("SessionState.attachHttpClient() was never called");
         }
 
-        try (Response response = client.newCall(request).execute()) {
+        try (Response response = withDeadline(client, request).execute()) {
             if (!response.isSuccessful()) {
                 // an earlier session's failure is not this one's: its waiters get the AuthError
                 requireSameSession(askedUnder);
@@ -833,6 +833,33 @@ public final class SessionState {
                 inFlight = null;
             }
         }
+    }
+
+    /**
+     * The whole-call deadline of a client: its call timeout, or else its three phase timeouts
+     * together. A phase timeout alone does not end a body that trickles.
+     *
+     * @param client the client
+     * @return the deadline in milliseconds, or {@code 0} for none
+     */
+    public static long totalTimeoutMillis(OkHttpClient client) {
+        if (client.callTimeoutMillis() > 0 || client.readTimeoutMillis() == 0) {
+            return client.callTimeoutMillis();
+        }
+        return (long) client.connectTimeoutMillis() + client.readTimeoutMillis() + client.writeTimeoutMillis();
+    }
+
+    /**
+     * A call on {@code client} bounded by {@link #totalTimeoutMillis}.
+     *
+     * @param client  the client
+     * @param request the request
+     * @return the call, not yet executed
+     */
+    public okhttp3.Call withDeadline(OkHttpClient client, Request request) {
+        okhttp3.Call call = client.newCall(request);
+        call.timeout().timeout(totalTimeoutMillis(client), java.util.concurrent.TimeUnit.MILLISECONDS);
+        return call;
     }
 
     private void requireSameSession(long askedUnder) {

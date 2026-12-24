@@ -1069,6 +1069,33 @@ class SessionMatrixTest {
                 .writeTimeout(Duration.ofMillis(500)).build();
     }
 
+    @Test
+    void row14_aBodyThatNeverEndsIsCutOffByATotalDeadline() throws Exception {
+        for (Kind kind : Kind.values()) {
+            server.who = "a";
+            try (AxiamClient client = impatient(kind)) {
+                server.answerOnce(kind.path, trickle(server.session("a")));
+                CompletableFuture<Void> signIn = CompletableFuture.runAsync(() -> kind.signIn.accept(client));
+                assertNotNull(signIn.handle((v, t) -> t).get(6, TimeUnit.SECONDS), kind.name());
+                assertNoCredential(client);
+            }
+        }
+    }
+
+    @Test
+    void row14_refreshAndLogoutAreNotHeldByTheirBody() throws Exception {
+        try (AxiamClient client = impatient(Kind.PASSWORD)) {
+            server.who = "a";
+            client.login("a@example.com", "pw");
+            server.answerOnce(REFRESH, trickle(server.session("a")));
+            client.refreshAsync().handle((v, t) -> t).get(6, TimeUnit.SECONDS);
+            client.refreshAsync().get(6, TimeUnit.SECONDS); // the flight was released
+            server.answerOnce(LOGOUT, trickle(new MockResponse()));
+            client.logoutAsync().handle((v, t) -> t).get(6, TimeUnit.SECONDS);
+            assertNoCredential(client);
+        }
+    }
+
     // ---- row 15 (and section 9 rule 8's cancelled caller) ---------------------------------------
 
     /**
