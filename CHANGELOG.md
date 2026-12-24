@@ -59,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A DPoP proof with an out-of-range `iat` is refused with an `AuthError`; it raised a
+  `java.time.DateTimeException`.
 - The SSF receiver accepted a captured SET again once the replay window had forgotten it (H-116).
 - The algorithm now comes from the key as well as from the fixed list on every path (§12.4 rule 1,
   contract 1.75): the SSF receiver no longer uses a JWKS key that declares another `alg` (CA-07),
