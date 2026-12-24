@@ -302,13 +302,16 @@ public final class AuthClientInterceptor implements ClientInterceptor {
 
     /** Netty's JDK provider: puts X25519MLKEM768 first on each engine this context creates. */
     private static final class JdkOfferingSslContext extends DelegatingSslContext {
-        JdkOfferingSslContext(SslContext ctx) {
+        private final String @Nullable [] supported;
+
+        JdkOfferingSslContext(JdkSslContext ctx) {
             super(ctx);
+            this.supported = ctx.context().getSupportedSSLParameters().getNamedGroups();
         }
 
         @Override
         protected void initEngine(SSLEngine engine) {
-            io.axiam.sdk.internal.PostQuantumTls.configure(engine);
+            io.axiam.sdk.internal.PostQuantumTls.configure(engine, supported);
         }
     }
 

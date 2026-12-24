@@ -30,7 +30,7 @@ import org.jspecify.annotations.Nullable;
  * broker connection ({@code ReactorConnections}, through {@link TlsSupport#sslContext}). The gRPC
  * transport runs on Netty, usually over BoringSSL, and is configured in
  * {@code grpc.AuthClientInterceptor}; when Netty falls back to the JDK provider it uses
- * {@link #configure(SSLEngine)} from here.
+ * {@link #configure(SSLEngine, String[])} from here.
  *
  * <p>The same wrapper also carries the CONTRACT.md &sect;6.3 (contract 1.73) floor: every socket and
  * engine it hands out has its {@link SSLParameters#setProtocols protocols} set to
@@ -43,8 +43,9 @@ import org.jspecify.annotations.Nullable;
  * or any other system or security property, no {@code SSLContext.setDefault}, no provider
  * registration. {@link #offering(SSLContext)} wraps a context the SDK has just built, and every
  * socket and engine that wrapper hands out has its own {@link SSLParameters#setNamedGroups named
- * groups} set: {@value #HYBRID_GROUP} first, then the runtime's own enabled groups in their own
- * order (X25519, P-256, P-384, ...), so the classical groups stay offered as fallbacks (rule 1) and a
+ * groups} set: {@value #HYBRID_GROUP} first, then {@code SecP256r1MLKEM768} and
+ * {@code SecP384r1MLKEM1024} where the provider supports them, then the runtime's own enabled
+ * groups in their own order (X25519, P-256, P-384, ...), so the classical groups stay offered as fallbacks (rule 1) and a
  * server that does not pick the hybrid group still completes the handshake (rule 2).
  *
  * <h2>Where the runtime cannot</h2>
@@ -60,6 +61,12 @@ public final class PostQuantumTls {
 
     /** The hybrid key-exchange group (IANA {@code NamedGroup} 0x11EC), by its JSSE and IANA name. */
     public static final String HYBRID_GROUP = "X25519MLKEM768";
+
+    /**
+     * The further hybrid groups (&sect;6.2 rule 7, contract 1.75), for a peer limited to the NIST
+     * curves; offered after {@link #HYBRID_GROUP} where the provider supports them (JDK 27).
+     */
+    private static final List<String> FURTHER_HYBRID_GROUPS = List.of("SecP256r1MLKEM768", "SecP384r1MLKEM1024");
 
     private PostQuantumTls() {
     }
@@ -96,7 +103,8 @@ public final class PostQuantumTls {
             return context;
         }
         return wrap(context, supports(context)
-                ? preferredGroups(context.getDefaultSSLParameters().getNamedGroups())
+                ? preferredGroups(context.getDefaultSSLParameters().getNamedGroups(),
+                        context.getSupportedSSLParameters().getNamedGroups())
                 : null);
     }
 
@@ -115,16 +123,17 @@ public final class PostQuantumTls {
      * <p>For an engine created by a context the SDK does not otherwise wrap (Netty's JDK provider).
      * An engine whose enabled groups do not include the group is left as it is.
      *
-     * @param engine a client engine the SDK created, before its handshake
+     * @param engine    a client engine the SDK created, before its handshake
+     * @param supported the named groups the engine's provider supports, or {@code null} if unknown
      * @return true when the group is now offered first on {@code engine}
      */
-    public static boolean configure(SSLEngine engine) {
+    public static boolean configure(SSLEngine engine, String @Nullable [] supported) {
         SSLParameters params = engine.getSSLParameters();
         String[] enabled = params.getNamedGroups();
         if (!contains(enabled, HYBRID_GROUP)) {
             return false;
         }
-        params.setNamedGroups(preferredGroups(enabled));
+        params.setNamedGroups(preferredGroups(enabled, supported));
         engine.setSSLParameters(params);
         return true;
     }
@@ -140,12 +149,14 @@ public final class PostQuantumTls {
     }
 
     /**
-     * The hybrid group first, then {@code enabled} in its own order without it. X25519 and P-256 are
-     * kept wherever the runtime enables them; this never narrows the classical set.
+     * {@link #HYBRID_GROUP}, then the further hybrid groups {@code supported} lists, then
+     * {@code enabled} in its own order. Every classical group stays; a pure ML-KEM group, which has
+     * no classical half, is never offered.
      */
-    static String[] preferredGroups(String @Nullable [] enabled) {
+    static String[] preferredGroups(String @Nullable [] enabled, String @Nullable [] supported) {
         List<String> out = new ArrayList<>();
         out.add(HYBRID_GROUP);
+        FURTHER_HYBRID_GROUPS.stream().filter(group -> contains(supported, group)).forEach(out::add);
         if (enabled == null || enabled.length == 0) {
             // A provider that lists the group as supported but reports no enabled list: name the
             // classical fallbacks explicitly rather than offer the hybrid group alone (rule 1).
@@ -153,7 +164,7 @@ public final class PostQuantumTls {
             return out.toArray(new String[0]);
         }
         for (String g : enabled) {
-            if (!g.equalsIgnoreCase(HYBRID_GROUP)) {
+            if (!contains(out.toArray(new String[0]), g) && !g.toUpperCase(Locale.ROOT).startsWith("MLKEM")) {
                 out.add(g);
             }
         }

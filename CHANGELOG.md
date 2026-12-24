@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Key exchange (contract 1.75, PQ-1): where the JDK supports them (JDK 27), REST and AMQP also
+  offer `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` after `X25519MLKEM768`. gRPC does not
+  (its BoringSSL lacks both). `preferStrongestKex` is not offered.
 - `SsfReceiverConfig.MAX_IAT_AHEAD`, `SsfReceiverConfig.Builder.clock` / `clock()`,
   `MemoryReplayStore(Clock)`.
 - `NonceStore.release(nonce)`.

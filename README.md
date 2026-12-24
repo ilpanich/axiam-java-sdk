@@ -568,6 +568,20 @@ security property, never calls `SSLContext.setDefault`, and never registers a pr
 asserts all of that is unchanged after handshakes. The hybrid group is never *required*: a server
 that picks X25519 gets X25519.
 
+**The two further hybrid groups (rule 7, contract 1.75).** `SecP256r1MLKEM768` and
+`SecP384r1MLKEM1024` serve a peer limited to the NIST curves. Per transport:
+
+| Transport | The two further groups |
+|---|---|
+| REST (incl. JWKS) and AMQP, JSSE | offered after `X25519MLKEM768`, ahead of the classical groups, wherever the JDK's provider lists them (JDK 27). Not on JDK 21, which lists none; verified there only that nothing changes |
+| gRPC, BoringSSL | **declines**, because the BoringSSL in `grpc-netty-shaded` 1.86.0 refuses both names (`UNSUPPORTED_ELLIPTIC_CURVE`) |
+| gRPC, JSSE fallback | as REST |
+
+A list the SDK sets replaces the JVM's, so a deployment-wide `jdk.tls.namedGroups` does not remove
+the hybrid groups from the SDK's connections. **`preferStrongestKex` is not offered** (rule 8):
+the gRPC transport offers `X25519MLKEM768` and cannot order `SecP384r1MLKEM1024` first. None of
+this is a FIPS claim.
+
 **The capability query.** `AxiamClient.postQuantumKexAvailable()` returns a
 `PostQuantumKexAvailability(rest, grpc, amqp)`; `GrpcAuthzClient.postQuantumKexAvailable()`,
 `AuthClientInterceptor.postQuantumKexAvailable()` and `ReactorConnections.postQuantumKexAvailable()`
