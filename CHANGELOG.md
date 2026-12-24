@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- An expected-audience list with a blank member (for example `",axiam:user"`, or a YAML entry whose
+  variable is unset) now counts as not configured, so the guard does not start. Fill in or remove it.
 - Spring default chain: `POST /logout` authenticated by the `axiam_access` cookie now needs Spring
   Security's CSRF token. A Bearer request does not.
 - **Spring: the AXIAM identity is no longer remembered by the HTTP session.** A request

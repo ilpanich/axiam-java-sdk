@@ -278,4 +278,20 @@ class AudienceAndPermissionTokenTest {
         public void delete() {
         }
     }
+
+    // --- a blank member (contract 10.1) ---------------------------------------
+
+    @Test
+    void anAudienceListWithABlankMemberCountsAsNotConfigured() {
+        for (String[] list : new String[][] {{"", "a"}, {"a", " "}}) {
+            LocalVerificationPolicy policy = LocalVerificationPolicy.defaults().withExpectedAudiences(list);
+            assertEquals(List.of(), policy.expectedAudiences());
+            assertThrows(ValidationError.class, () -> filter(policy));
+        }
+        assertThrows(ValidationError.class, () -> new AxiamAutoConfiguration().axiamAuthenticationFilter(
+                "http://localhost:8080", GuardTokens.TENANT, "",
+                new org.springframework.mock.env.MockEnvironment()
+                        .withProperty("axiam.expected-audience", ",axiam:user"),
+                false, false, 60L, ""));
+    }
 }

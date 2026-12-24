@@ -322,7 +322,8 @@ public final class JwksVerifier implements AutoCloseable {
             boolean acceptPermissionTokens) {
 
         /**
-         * Validates the &sect;10.1 rule 7 skew bound and drops unset audiences.
+         * Validates the &sect;10.1 rule 7 skew bound. An audience list with a null or blank member
+         * counts as not configured (&sect;10.1 rule 6): it hides a setting that is missing.
          *
          * @throws IllegalArgumentException if {@code clockSkewSeconds} is negative or above
          *                                  {@link #MAX_CLOCK_SKEW_SECONDS}
@@ -332,8 +333,9 @@ public final class JwksVerifier implements AutoCloseable {
                 throw new IllegalArgumentException("clockSkewSeconds must be between 0 and "
                         + MAX_CLOCK_SKEW_SECONDS + " seconds (CONTRACT.md §10.1 rule 7), got " + clockSkewSeconds);
             }
-            expectedAudiences = expectedAudiences == null ? List.of() : expectedAudiences.stream()
-                    .filter(audience -> audience != null && !audience.isBlank()).toList();
+            expectedAudiences = expectedAudiences == null
+                    || expectedAudiences.stream().anyMatch(audience -> audience == null || audience.isBlank())
+                    ? List.of() : List.copyOf(expectedAudiences);
         }
 
         /**
