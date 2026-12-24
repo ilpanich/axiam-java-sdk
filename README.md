@@ -787,7 +787,7 @@ JWKS verifier the §10 middleware uses).
 | `oidcRefresh(refreshToken, scope, tenantId, configuration)` | `POST /oauth2/token` (`grant_type=refresh_token`) |
 | `loginClientCredentials(scope, tenantId, configuration)` | `POST /oauth2/token` (`grant_type=client_credentials`) |
 | `introspect(token, tokenTypeHint, tenantId, configuration)` | `POST /oauth2/introspect` (confidential clients only) |
-| `revoke(token, tokenTypeHint, tenantId, configuration)` | `POST /oauth2/revoke` (confidential clients only; idempotent) |
+| `revoke(token, tokenTypeHint, tenantId, configuration)` | `POST /oauth2/revoke` (public and confidential clients; idempotent) |
 | `ssoStart(federationConfigId, redirectUri, tenantId, tenantSlug, orgId, orgSlug)` | `POST /api/v1/auth/federation/oidc/start` |
 | `ssoComplete(state, code)` | `POST /api/v1/auth/federation/oidc/callback` (session via `Set-Cookie`) |
 | `ssoProviders(orgId, orgSlug, tenantId, tenantSlug)` | `GET /api/v1/auth/federation/providers` — identifiers in the **query string**, not a body. An **empty list is a success** |

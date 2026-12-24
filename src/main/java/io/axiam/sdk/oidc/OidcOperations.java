@@ -117,7 +117,8 @@ public interface OidcOperations {
      * revokes an access or refresh token. Idempotent: any {@code 200}
      * (including for a token the server has never seen) is success
      * (&sect;12.1 note 5); only a {@code 401} (client authentication failed)
-     * is an error.
+     * is an error. A confidential client sends its secret; a public client, one built without
+     * a secret, sends {@code client_id} alone. {@code introspect} still needs a secret.
      *
      * @param token         the token to revoke
      * @param tokenTypeHint optional RFC 7009 {@code token_type_hint}

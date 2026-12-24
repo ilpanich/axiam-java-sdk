@@ -399,6 +399,22 @@ class SessionRulesTest {
         }
     }
 
+    // ---- revocation by a public client (contract 12.1 rule 4) ----
+
+    @Test
+    void aPublicClientRevokesWithItsClientIdAlone() {
+        try (AxiamClient open = AxiamClient.builder(server.base, TENANT).orgSlug("acme").retryDisabled()
+                .oidcClientId("test-client").build()) {
+            open.revoke("t");
+
+            assertEquals(1, server.count("/oauth2/revoke"));
+            String form = server.requests.get(server.requests.size() - 1).getBody().clone().readUtf8();
+            assertEquals("token=t&client_id=test-client", form);
+            assertThrows(AuthError.class, () -> open.introspect("t"));
+            assertEquals(0, server.count("/oauth2/introspect"));
+        }
+    }
+
     // ---- a poll belongs to the session it was started in ----
 
     /** A clock whose waits run {@code during} instead of sleeping. */

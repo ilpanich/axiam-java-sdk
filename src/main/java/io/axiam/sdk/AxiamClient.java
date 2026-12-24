@@ -3137,8 +3137,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
         FormBody.Builder form = new FormBody.Builder()
                 .add("token", token.expose())
-                .add("client_id", requireOidcClientId())
-                .add("client_secret", requireOidcClientSecret("revoke"));
+                .add("client_id", requireOidcClientId());
+        appendOidcClientSecret(form); // a public client sends client_id alone
         if (tokenTypeHint != null) {
             form.add("token_type_hint", tokenTypeHint);
         }
