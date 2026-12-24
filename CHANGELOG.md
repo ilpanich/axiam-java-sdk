@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A time claim (`exp`, `nbf`, `iat`, a permission entry's `exp`) must be a number from 0 to
   253402300799; `null`, a string or anything else is refused. A fraction is accepted on every path,
   SSF included (`exp` rounds down, `nbf` and `iat` up). AXIAM sends whole seconds.
+- Manifest `plan` and `apply` refuse, before writing anything, a resource for which the server holds
+  two resources of that name under that parent. Before, the first one listed was taken. Rename or
+  remove the duplicate.
 - A manifest with two roles, groups, users or service accounts of one name (username) under
   different keys is refused by `plan` and `apply` before any request. Merge them into one spec.
 - An ID token without a non-empty string `sub` is refused (`invalid_signature`), as is a logout

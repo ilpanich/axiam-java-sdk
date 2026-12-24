@@ -387,9 +387,18 @@ public final class ManifestApi {
             UUID parentId = spec.parent() == null ? null : res.resources.get(spec.parent());
             // A child whose parent is itself pending cannot already exist, so
             // matching it against a root of the same name would be wrong.
-            Resource existing = parentPending ? null : snap.resources.stream()
+            List<Resource> matches = parentPending ? List.of() : snap.resources.stream()
                     .filter(r -> r.name().equals(spec.name()) && Objects.equals(r.parentId(), parentId))
-                    .findFirst().orElse(null);
+                    .toList();
+            if (matches.size() > 1) {
+                // §27.6 rule 2: the identity is the name within the parent; picking one of two
+                // would change, or bind a role on, a resource the manifest may not mean
+                throw new NetworkError("manifest resource '" + key + "' matches " + matches.size()
+                        + " resources named '" + spec.name() + "' under the same parent: "
+                        + matches.stream().map(r -> r.id().toString()).sorted().toList()
+                        + "; rename or remove all but one");
+            }
+            Resource existing = matches.isEmpty() ? null : matches.get(0);
             String summary = "resource '" + spec.name() + "' (" + spec.resourceType() + ")";
             if (existing != null) {
                 res.resources.put(key, existing.id());
