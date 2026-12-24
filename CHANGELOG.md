@@ -89,6 +89,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- No request that changes state or spends a single-use credential is re-sent by the HTTP transport
+  after a dropped pooled connection (contract 34.2 P11): every sign-in, code and grant exchange,
+  account operation and write. Reads behave as before, and a `401` is still refreshed and replayed.
+  **Upgrade note:** where the connection drops after the request was written, the caller now gets
+  `NetworkError` instead of a silent second attempt; whether the server acted is unknown, so check
+  before repeating a write.
 - A refresh that has settled, but whose slot is not yet freed, no longer answers an explicit
   `refresh()` or a `401` that refused the current token (contract 9 rule 6(d)).
 - The transport no longer re-sends a refresh or a logout on a fresh connection when the pooled one

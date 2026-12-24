@@ -286,6 +286,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private final OkHttpClient sendOnceHttpClient;
     /** The client the device and CIBA polls use: OkHttp's silent replay of a POST is off, so the §16 runner alone counts attempts (§16.1: three in total). */
     private final OkHttpClient pollHttpClient;
+    /** {@link #httpClient} without OkHttp's silent re-send: every request that must go out once. */
+    private final OkHttpClient writeHttpClient;
     /**
      * The client every {@code /oauth2/*} form POST rides: {@link #httpClient} with redirects off
      * (CONTRACT.md &sect;12.1 rule 3 -- a {@code 3xx} is a {@link io.axiam.sdk.errors.NetworkError}, never followed, so a
@@ -831,6 +833,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         this.sessionlessHttpClient = io.axiam.sdk.internal.Sessionless.of(this.httpClient);
         this.oauth2HttpClient = this.httpClient.newBuilder().followRedirects(false).followSslRedirects(false).build();
         this.pollHttpClient = this.oauth2HttpClient.newBuilder().retryOnConnectionFailure(false).build();
+        // §34.2 P11. The flag does not gate OkHttp 5's fallback to the next address while
+        // connecting, when nothing has been sent; the 401 authenticator stays.
+        this.writeHttpClient = this.httpClient.newBuilder().retryOnConnectionFailure(false).build();
         this.sendOnceHttpClient = this.httpClient.newBuilder().retryOnConnectionFailure(false)
                 .authenticator(okhttp3.Authenticator.NONE).followRedirects(false).followSslRedirects(false)
                 .build();
@@ -872,6 +877,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         this.sessionlessHttpClient = other.sessionlessHttpClient;
         this.sendOnceHttpClient = other.sendOnceHttpClient;
         this.pollHttpClient = other.pollHttpClient;
+        this.writeHttpClient = other.writeHttpClient;
         this.oauth2HttpClient = other.oauth2HttpClient;
         this.refreshGuard = other.refreshGuard;
         this.oidcRefreshFlights = other.oidcRefreshFlights; // one flight map per session (§9)
@@ -1909,7 +1915,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.put("org_id", departure.orgId());
         Request request = detachedPost(io.axiam.sdk.internal.SessionState.REFRESH_PATH, body, departure,
                 departure.refreshCookies(), null);
-        try (Response response = session.withDeadline(httpClient, request).execute()) {
+        try (Response response = session.withDeadline(transportFor(request), request).execute()) {
             return CompletableFuture.completedFuture(new Departure.Answer(response.code(),
                     okhttp3.Cookie.parseAll(response.request().url(), response.headers()),
                     response.header("X-CSRF-Token")));
@@ -3093,7 +3099,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 preferredEndpoint(config, MtlsEndpointAliases::introspection_endpoint,
                         config.introspection_endpoint()),
                 tenantId);
-        try (Response response = executeFormPost(url, form.build())) {
+        // A read: the transport may still recover it.
+        try (Response response = executeFormPost(oauth2HttpClient, url, form.build())) {
             if (!response.isSuccessful()) {
                 throw ErrorMapper.fromOAuth2Response(response.code(), response, "introspect request failed");
             }
@@ -3907,7 +3914,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 .tag(SignIn.class, signIn)
                 .post(RequestBody.create(new byte[0], JSON))
                 .build();
-        try (Response response = session.withDeadline(httpClient, request).execute()) {
+        try (Response response = session.withDeadline(transportFor(request), request).execute()) {
             if (!response.isSuccessful()) {
                 // CONTRACT 1.52 N4.2 (C-12): a refused device login changes NO
                 // client state — the previous credential (of any kind), the
@@ -4413,7 +4420,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 .header("Authorization", "Bearer " + pat.expose())
                 .method(method, payload)
                 .build();
-        try (Response response = httpClient.newCall(request).execute()) {
+        try (Response response = transportFor(request).newCall(request).execute()) {
             if (!response.isSuccessful()) {
                 throw ErrorMapper.fromOAuth2Response(response.code(), response, fallbackMessage);
             }
@@ -4629,7 +4636,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     }
 
     private Response executeFormPost(String url, RequestBody form) {
-        return executeFormPost(oauth2HttpClient, url, form);
+        // A grant, a code or a revocation is sent once: pollHttpClient is oauth2HttpClient so set.
+        return executeFormPost(pollHttpClient, url, form);
     }
 
     private Response executeFormPost(OkHttpClient client, String url, RequestBody form) {
@@ -4734,10 +4742,21 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     /** Execute a prepared request, mapping a transport failure to {@link io.axiam.sdk.errors.NetworkError}. */
     private Response executeRequest(Request request) {
         try {
-            return session.withDeadline(httpClient, request).execute();
+            return session.withDeadline(transportFor(request), request).execute();
         } catch (IOException e) {
             throw new NetworkError("request failed: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * A read keeps OkHttp's recovery from a dropped pooled connection: {@code GET}, and the two
+     * authorization checks, which change nothing. Everything else is sent once (§34.2 P11).
+     */
+    private OkHttpClient transportFor(Request request) {
+        String path = request.url().encodedPath();
+        boolean read = "GET".equals(request.method()) || path.endsWith(CHECK_PATH)
+                || path.endsWith(BATCH_CHECK_PATH);
+        return read ? httpClient : writeHttpClient;
     }
 
     private static JsonNode readJson(Response response) {
