@@ -30,6 +30,7 @@ import org.springframework.web.servlet.function.ServerResponse;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * Zero-config Spring Boot auto-registration for {@link AxiamAuthenticationFilter}
@@ -105,7 +106,7 @@ public class AxiamAutoConfiguration {
                 // Binder, not @Value: a YAML list arrives as indexed keys, which @Value does not see.
                 Binder.get(environment).bind("axiam.expected-audience", Bindable.listOf(String.class))
                         .map(values -> values.stream().map(String::trim).toList())
-                        .orElse(java.util.List.of()),
+                        .orElse(List.of()),
                 clockSkewSeconds,
                 acceptAnyTenantAudience,
                 acceptPermissionTokens);
@@ -210,18 +211,27 @@ public class AxiamAutoConfiguration {
          * {@code axiam.oidc.enabled=true} a second {@link AxiamClient},
          * {@code axiamOidcClient}, exists as well, so injection by type alone
          * would be ambiguous. Without an {@code axiamClient} bean the
-         * consumer's single {@link AxiamClient}, whatever its name, is used.
+         * consumer's single {@link AxiamClient}, whatever its name, is used;
+         * {@code axiamOidcClient} is used only when there is no other.
          *
-         * @param axiamClient the bean named {@code axiamClient}, if any
-         * @param anyClient   every {@link AxiamClient} bean, for a consumer-defined one under another name
+         * @param axiamClient     the bean named {@code axiamClient}, if any
+         * @param anyClient       every {@link AxiamClient} bean, for a consumer-defined one under another name
+         * @param axiamOidcClient the bean named {@code axiamOidcClient}, if any
          * @return a {@link WebMvcConfigurer} that adds the &sect;11 interceptor
          */
         @Bean
         @ConditionalOnMissingBean(name = "axiamAuthorizationWebMvcConfigurer")
         public WebMvcConfigurer axiamAuthorizationWebMvcConfigurer(
                 @Qualifier("axiamClient") ObjectProvider<AxiamClient> axiamClient,
-                ObjectProvider<AxiamClient> anyClient) {
-            return authorizationWebMvcConfigurer(axiamClient.getIfAvailable(anyClient::getObject));
+                ObjectProvider<AxiamClient> anyClient,
+                @Qualifier("axiamOidcClient") ObjectProvider<AxiamClient> axiamOidcClient) {
+            return authorizationWebMvcConfigurer(axiamClient.getIfAvailable(() -> {
+                AxiamClient oidc = axiamOidcClient.getIfAvailable();
+                List<AxiamClient> others = anyClient.stream().filter(client -> client != oidc).toList();
+                // Several (or none but the OIDC one): by type, which honours @Primary and names
+                // the candidates when it cannot choose.
+                return others.size() == 1 ? others.get(0) : anyClient.getObject();
+            }));
         }
 
         /** The &sect;11 interceptor registration over {@code client}. */

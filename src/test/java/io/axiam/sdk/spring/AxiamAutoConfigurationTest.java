@@ -234,4 +234,31 @@ class AxiamAutoConfigurationTest {
         }
     }
 
+    /** OIDC login plus an application client under its own name: the application's client is used. */
+    @Test
+    void oidcLoginBesideAnApplicationNamedClientStarts() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.getEnvironment().getPropertySources().addFirst(
+                    new org.springframework.core.env.MapPropertySource("t", java.util.Map.of(
+                            "axiam.base-url", "http://localhost:8080",
+                            "axiam.tenant-id", "tenant-a",
+                            "axiam.accept-any-tenant-audience", "true",
+                            "axiam.oidc.enabled", "true",
+                            "axiam.oidc.client-id", "rp",
+                            "axiam.oidc.redirect-uri", "https://app.example/cb")));
+            context.register(NamedClientApp.class);
+            context.register(AxiamAutoConfiguration.AxiamAuthorizationMvcConfiguration.class,
+                    AxiamAutoConfiguration.AxiamOidcMvcConfiguration.class);
+            context.refresh();
+            assertNotNull(context.getBean("axiamAuthorizationWebMvcConfigurer"));
+        }
+    }
+
+    @Configuration
+    static class NamedClientApp {
+        @Bean
+        AxiamClient myAxiamClient() {
+            return AxiamClient.builder("http://localhost:8080", "tenant-a").build();
+        }
+    }
 }

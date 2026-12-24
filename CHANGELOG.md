@@ -65,6 +65,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `requireAudienceDecision`; the two Spring properties; `JwksVerifier.permissions(claims)`;
   `AxiamAuthentication.permissions()`. `RptPermission` is `Serializable`.
 
+### Fixed
+
+- Spring: with `axiam.oidc.enabled=true` and an application `AxiamClient` bean under its own name,
+  the context no longer fails to start with `NoUniqueBeanDefinitionException`.
+  (`axiamAuthorizationWebMvcConfigurer` takes one more argument.)
+
 ### Security
 
 - AMQP consumer: a failed acknowledgement after a successful handler released the message's nonce,
