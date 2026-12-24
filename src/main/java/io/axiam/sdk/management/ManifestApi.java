@@ -51,6 +51,8 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.function.Function;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -319,6 +321,7 @@ public final class ManifestApi {
         UPDATE_GROUP, ASSIGN_ROLE_TO_GROUP, REBIND_ROLE_ON_GROUP, CREATE_USER, UPDATE_USER,
         ASSIGN_ROLE_TO_USER, REBIND_ROLE_ON_USER, ADD_GROUP_MEMBER, CREATE_SERVICE_ACCOUNT,
         UPDATE_SERVICE_ACCOUNT, ASSIGN_ROLE_TO_SERVICE_ACCOUNT, REBIND_ROLE_ON_SERVICE_ACCOUNT,
+        REMOVE_ROLE_FROM_GROUP, REMOVE_ROLE_FROM_USER, REMOVE_ROLE_FROM_SERVICE_ACCOUNT,
         UPDATE_NETWORK_POLICY, CREATE_NETWORK_SEGMENT, UPDATE_NETWORK_SEGMENT,
         CREATE_NETWORK_PROFILE, UPDATE_NETWORK_PROFILE
     }
@@ -349,8 +352,15 @@ public final class ManifestApi {
      * @param existing the server's current assignment for this (role, subject) pair,
      *                 or {@code null} when there is none
      */
+    /**
+     * One step on one (subject, role, resource) assignment. {@code existing} is set for an
+     * {@code Update} and a {@code Remove}; {@code tenantScope} is what a {@code Create} carries;
+     * {@code label} names the role and resource for an error message; {@code holdsRole} says the
+     * subject already had the role somewhere when a {@code Create} was planned.
+     */
     private record BindingChange(String roleKey, @Nullable String resourceKey,
-                                 @Nullable Boolean inherit, @Nullable ExistingBinding existing) {
+                                 @Nullable Boolean inherit, @Nullable ExistingBinding existing,
+                                 @Nullable List<UUID> tenantScope, String label, boolean holdsRole) {
     }
 
     private static List<Step> compute(ManagementManifest m, Snapshot snap, Resolved res) {
@@ -474,14 +484,15 @@ public final class ManifestApi {
         }
 
         for (ManagementManifest.GroupSpec group : m.groups()) {
-            for (ManagementManifest.RoleBinding binding : group.roles()) {
-                ExistingBinding existing = res.roles.containsKey(binding.role())
-                        ? findGroupBinding(snap, res.roles.get(binding.role()), res.groups.get(group.key()))
-                        : null;
-                addBindingStep(out, ManagementPlan.Target.GROUP_ROLE, group.key(),
-                        "on group '" + group.name() + "'", binding, existing, res,
-                        Kind.ASSIGN_ROLE_TO_GROUP, Kind.REBIND_ROLE_ON_GROUP);
-            }
+            UUID groupId = res.groups.get(group.key());
+            addBindingSteps(out, ManagementPlan.Target.GROUP_ROLE, group.key(),
+                    "on group '" + group.name() + "'", group.roles(), res,
+                    roleId -> snap.roleGroups.getOrDefault(roleId, List.of()).stream()
+                            .filter(a -> a.group().id().equals(groupId))
+                            .map(a -> new ExistingBinding(a.resourceId(), a.inherits(), a.tenantScope()))
+                            .toList(),
+                    new BindingKinds(Kind.ASSIGN_ROLE_TO_GROUP, Kind.REBIND_ROLE_ON_GROUP,
+                            Kind.REMOVE_ROLE_FROM_GROUP));
         }
 
         for (ManagementManifest.UserSpec spec : m.users()) {
@@ -501,14 +512,15 @@ public final class ManifestApi {
         }
 
         for (ManagementManifest.UserSpec user : m.users()) {
-            for (ManagementManifest.RoleBinding binding : user.roles()) {
-                ExistingBinding existing = res.roles.containsKey(binding.role())
-                        ? findUserBinding(snap, res.roles.get(binding.role()), res.users.get(user.key()))
-                        : null;
-                addBindingStep(out, ManagementPlan.Target.USER_ROLE, user.key(),
-                        "on user '" + user.username() + "'", binding, existing, res,
-                        Kind.ASSIGN_ROLE_TO_USER, Kind.REBIND_ROLE_ON_USER);
-            }
+            UUID userId = res.users.get(user.key());
+            addBindingSteps(out, ManagementPlan.Target.USER_ROLE, user.key(),
+                    "on user '" + user.username() + "'", user.roles(), res,
+                    roleId -> snap.roleUsers.getOrDefault(roleId, List.of()).stream()
+                            .filter(a -> a.user().id().equals(userId))
+                            .map(a -> new ExistingBinding(a.resourceId(), a.inherits(), a.tenantScope()))
+                            .toList(),
+                    new BindingKinds(Kind.ASSIGN_ROLE_TO_USER, Kind.REBIND_ROLE_ON_USER,
+                            Kind.REMOVE_ROLE_FROM_USER));
         }
 
         for (ManagementManifest.UserSpec user : m.users()) {
@@ -554,15 +566,15 @@ public final class ManifestApi {
         }
 
         for (ManagementManifest.ServiceAccountSpec sa : m.serviceAccounts()) {
-            for (ManagementManifest.RoleBinding binding : sa.roles()) {
-                ExistingBinding existing = res.roles.containsKey(binding.role())
-                        ? findServiceAccountBinding(
-                                snap, res.roles.get(binding.role()), res.serviceAccounts.get(sa.key()))
-                        : null;
-                addBindingStep(out, ManagementPlan.Target.SERVICE_ACCOUNT_ROLE, sa.key(),
-                        "on service account '" + sa.name() + "'", binding, existing, res,
-                        Kind.ASSIGN_ROLE_TO_SERVICE_ACCOUNT, Kind.REBIND_ROLE_ON_SERVICE_ACCOUNT);
-            }
+            UUID accountId = res.serviceAccounts.get(sa.key());
+            addBindingSteps(out, ManagementPlan.Target.SERVICE_ACCOUNT_ROLE, sa.key(),
+                    "on service account '" + sa.name() + "'", sa.roles(), res,
+                    roleId -> snap.roleServiceAccounts.getOrDefault(roleId, List.of()).stream()
+                            .filter(a -> a.serviceAccount().id().equals(accountId))
+                            .map(a -> new ExistingBinding(a.resourceId(), a.inherits(), a.tenantScope()))
+                            .toList(),
+                    new BindingKinds(Kind.ASSIGN_ROLE_TO_SERVICE_ACCOUNT,
+                            Kind.REBIND_ROLE_ON_SERVICE_ACCOUNT, Kind.REMOVE_ROLE_FROM_SERVICE_ACCOUNT));
         }
         computeNetwork(m.network(), snap, res, out);
         return out;
@@ -684,82 +696,102 @@ public final class ManifestApi {
         }
     }
 
-    /** The server's existing binding of {@code roleId} to {@code groupId}, or {@code null}. */
-    private static @Nullable ExistingBinding findGroupBinding(
-            Snapshot snap, @Nullable UUID roleId, @Nullable UUID groupId) {
-        if (roleId == null || groupId == null) {
-            return null;
-        }
-        return snap.roleGroups.getOrDefault(roleId, List.of()).stream()
-                .filter(a -> a.group().id().equals(groupId)).findFirst()
-                .map(a -> new ExistingBinding(a.resourceId(), a.inherits(), a.tenantScope())).orElse(null);
-    }
-
-    /** The server's existing binding of {@code roleId} to {@code userId}, or {@code null}. */
-    private static @Nullable ExistingBinding findUserBinding(
-            Snapshot snap, @Nullable UUID roleId, @Nullable UUID userId) {
-        if (roleId == null || userId == null) {
-            return null;
-        }
-        return snap.roleUsers.getOrDefault(roleId, List.of()).stream()
-                .filter(a -> a.user().id().equals(userId)).findFirst()
-                .map(a -> new ExistingBinding(a.resourceId(), a.inherits(), a.tenantScope())).orElse(null);
-    }
-
-    /** The server's existing binding of {@code roleId} to {@code serviceAccountId}, or {@code null}. */
-    private static @Nullable ExistingBinding findServiceAccountBinding(
-            Snapshot snap, @Nullable UUID roleId, @Nullable UUID serviceAccountId) {
-        if (roleId == null || serviceAccountId == null) {
-            return null;
-        }
-        return snap.roleServiceAccounts.getOrDefault(roleId, List.of()).stream()
-                .filter(a -> a.serviceAccount().id().equals(serviceAccountId)).findFirst()
-                .map(a -> new ExistingBinding(a.resourceId(), a.inherits(), a.tenantScope())).orElse(null);
+    /** The three step kinds of one subject kind. */
+    private record BindingKinds(Kind create, Kind update, Kind remove) {
     }
 
     /**
-     * Emits the Create/Update/NoChange step for one role binding, common to groups,
-     * users and service accounts (CONTRACT.md &sect;27.6.1 item 2, contract 1.51).
+     * Plans one subject's role bindings (CONTRACT.md &sect;27.6.1, contract 1.75). The key is
+     * (subject, role, resource): for each role the subject's {@code roles[]} names, the scopes
+     * listed are the complete list, compared with <em>all</em> the direct assignments of that role.
+     * Within one role the creates come first, then the updates, then the removes, so a moved role
+     * is assigned at its new place before it is unassigned from the old one.
      *
-     * @param out the step list to append to
-     * @param target which kind of binding this is, for the plan's summary
-     * @param subjectKey the subject's manifest key
-     * @param onWhat "on group 'g'" / "on user 'u'" / "on service account 's'", for the summary
-     * @param binding the desired binding
-     * @param existing the server's current binding of this (role, subject) pair, or
-     *                 {@code null} when there is none
-     * @param res manifest keys resolved so far, to name the resource in the summary
-     * @param createKind the Kind that assigns a fresh binding
-     * @param rebindKind the Kind that unassigns then re-assigns a drifted one
+     * @param out      the step list to append to
+     * @param target   which kind of binding this is
+     * @param subject  the subject's manifest key
+     * @param onWhat   "on group 'g'" / "on user 'u'" / "on service account 's'"
+     * @param bindings the subject's stated bindings
+     * @param res      manifest keys resolved so far
+     * @param heldOf   the subject's current assignments of a role id
+     * @param kinds    the step kinds for this subject kind
      */
-    private static void addBindingStep(List<Step> out, ManagementPlan.Target target, String subjectKey,
-            String onWhat, ManagementManifest.RoleBinding binding, @Nullable ExistingBinding existing,
-            Resolved res, Kind createKind, Kind rebindKind) {
-        String summary = "role '" + binding.role() + "' " + onWhat;
-        // CONTRACT 1.52 N6.2 (C-12): a stated `inherit: true` is planned like an
-        // omitted one and MUST NEVER reach the wire as a literal `true` — only a
-        // stated `false` is ever sent; both an omitted and a stated `true`
-        // normalize to `null` (BindingChange's own contract: "null to mean
-        // inheriting, say nothing").
-        Boolean wireInherit = Boolean.FALSE.equals(binding.inherit()) ? Boolean.FALSE : null;
-        BindingChange change = new BindingChange(binding.role(), binding.resource(),
-                wireInherit, existing);
-        if (existing == null) {
-            out.add(step(ManagementPlan.Change.CREATE, target, subjectKey, summary,
-                    createKind, change, subjectKey));
-            return;
+    private static void addBindingSteps(List<Step> out, ManagementPlan.Target target, String subject,
+            String onWhat, List<ManagementManifest.RoleBinding> bindings, Resolved res,
+            Function<UUID, List<ExistingBinding>> heldOf, BindingKinds kinds) {
+        Map<String, List<ManagementManifest.RoleBinding>> byRole = new LinkedHashMap<>();
+        for (ManagementManifest.RoleBinding binding : bindings) {
+            byRole.computeIfAbsent(binding.role(), key -> new ArrayList<>()).add(binding);
         }
-        UUID desiredResourceId = binding.resource() == null ? null : res.resources.get(binding.resource());
-        boolean desiredInherit = binding.inherit() == null || binding.inherit();
-        boolean sameResource = Objects.equals(existing.resourceId(), desiredResourceId);
-        boolean sameInherit = existing.inherits() == desiredInherit;
-        if (sameResource && sameInherit) {
-            out.add(step(ManagementPlan.Change.NO_CHANGE, target, subjectKey, summary,
-                    Kind.NOOP, change, subjectKey));
-        } else {
-            out.add(step(ManagementPlan.Change.UPDATE, target, subjectKey, summary,
-                    rebindKind, change, subjectKey));
+        byRole.forEach((roleKey, stated) -> {
+            UUID roleId = res.roles.get(roleKey);
+            List<ExistingBinding> held = roleId == null ? List.of() : heldOf.apply(roleId);
+            List<ExistingBinding> unlisted = new ArrayList<>(held);
+            List<Step> creates = new ArrayList<>();
+            List<Step> updates = new ArrayList<>();
+            for (ManagementManifest.RoleBinding binding : stated) {
+                UUID resourceId = binding.resource() == null ? null : res.resources.get(binding.resource());
+                // A resource not created yet has no id, and matches no assignment at all.
+                ExistingBinding existing = binding.resource() != null && resourceId == null ? null
+                        : held.stream().filter(a -> Objects.equals(a.resourceId(), resourceId))
+                                .findFirst().orElse(null);
+                // CONTRACT 1.52 N6.2: only a stated `false` ever reaches the wire.
+                Boolean wireInherit = Boolean.FALSE.equals(binding.inherit()) ? Boolean.FALSE : null;
+                String label = "role '" + roleKey + "' "
+                        + (binding.resource() == null ? "tenant-wide" : "on resource '" + binding.resource() + "'");
+                String summary = "role '" + roleKey + "' " + onWhat
+                        + (binding.resource() == null ? "" : " at resource '" + binding.resource() + "'");
+                if (existing == null) {
+                    List<UUID> carried = commonTenantScope(held, subject, onWhat, roleKey);
+                    if (carried != null) {
+                        summary += " (tenant_scope " + carried + ")";
+                    }
+                    creates.add(step(ManagementPlan.Change.CREATE, target, subject, summary, kinds.create(),
+                            new BindingChange(roleKey, binding.resource(), wireInherit, null, carried,
+                                    label, !held.isEmpty()), subject));
+                    continue;
+                }
+                unlisted.remove(existing);
+                boolean same = existing.inherits() == (binding.inherit() == null || binding.inherit());
+                updates.add(step(same ? ManagementPlan.Change.NO_CHANGE : ManagementPlan.Change.UPDATE,
+                        target, subject, summary, same ? Kind.NOOP : kinds.update(),
+                        new BindingChange(roleKey, binding.resource(), wireInherit, existing,
+                                existing.tenantScope(), label, true), subject));
+            }
+            out.addAll(creates);
+            out.addAll(updates);
+            // Tenant-wide first, then ascending resource id, so plans are stable (§27.6 rule 8).
+            unlisted.sort(Comparator.comparing((ExistingBinding a) -> a.resourceId() == null
+                    ? "" : a.resourceId().toString()));
+            for (ExistingBinding extra : unlisted) {
+                String at = extra.resourceId() == null ? "tenant-wide" : "on resource '"
+                        + res.resources.entrySet().stream()
+                                .filter(e -> e.getValue().equals(extra.resourceId()))
+                                .map(Map.Entry::getKey).findFirst()
+                                .orElseGet(() -> extra.resourceId().toString()) + "'";
+                out.add(step(ManagementPlan.Change.REMOVE, target, subject,
+                        "remove role '" + roleKey + "' " + onWhat + " " + at, kinds.remove(),
+                        new BindingChange(roleKey, null, null, extra, null, "role '" + roleKey + "' " + at,
+                                true), subject));
+            }
+        });
+    }
+
+    /**
+     * The {@code tenant_scope} a new assignment of a role carries: the one every assignment the
+     * subject already holds of it has, or {@code null} when it holds none. When they differ there
+     * is no right value, and the plan is refused before any write.
+     */
+    private static @Nullable List<UUID> commonTenantScope(
+            List<ExistingBinding> held, String subject, String onWhat, String roleKey) {
+        if (held.stream().map(a -> a.tenantScope() == null ? null : new HashSet<>(a.tenantScope()))
+                .distinct().count() > 1) {
+            throw LocalRefusal.of("manifest.plan", subject + ".roles",
+                    "the assignments of role '" + roleKey + "' " + onWhat + " have different tenant_scope "
+                            + "values, so none can be carried to a new one; make that assignment with "
+                            + "roles.assignTo*, stating tenant_scope (CONTRACT.md §27.6.1)");
         }
+        return held.isEmpty() ? null : held.get(0).tenantScope();
     }
 
     /** JSON value equality of a stated metadata object against the server's own (never {@code null}). */
@@ -836,7 +868,7 @@ public final class ManifestApi {
                 // verbatim for the caller to branch on, never parsed out of the message.
                 String reasonCode = e instanceof ConflictError conflict ? conflict.reasonCode() : null;
                 applied.add(new ApplyReport.AppliedStep(s.action(),
-                        new ApplyReport.StepOutcome(ApplyReport.Status.FAILED, e.getMessage(),
+                        new ApplyReport.StepOutcome(ApplyReport.Status.FAILED, failureMessage(s, e),
                                 null, null, reasonCode)));
                 stopped = true;
                 continue;
@@ -845,12 +877,27 @@ public final class ManifestApi {
             // on THIS step's outcome, even if a later step of the same apply fails —
             // execute() only marks LATER steps NOT_ATTEMPTED, never this one.
             ApplyReport.Status status = s.kind().name().startsWith("UPDATE")
-                    || s.kind().name().startsWith("REBIND")
+                    || s.kind().name().startsWith("REBIND") || s.kind().name().startsWith("REMOVE")
                     ? ApplyReport.Status.UPDATED : ApplyReport.Status.CREATED;
             applied.add(new ApplyReport.AppliedStep(s.action(),
                     new ApplyReport.StepOutcome(status, null, outcome.createdServiceAccount(), null)));
         }
         return new ApplyReport(applied);
+    }
+
+    /** What a failed step reports: the server's refusal, and what it leaves behind for a binding. */
+    private static @Nullable String failureMessage(Step s, RuntimeException e) {
+        if (s.spec() instanceof BindingChange change) {
+            if (s.action().change() == ManagementPlan.Change.REMOVE) {
+                return e.getMessage() + " -- the assignment of " + change.label() + " remains";
+            }
+            if (s.action().change() == ManagementPlan.Change.CREATE && change.holdsRole()
+                    && e instanceof ConflictError) {
+                return e.getMessage() + " -- giving a subject one role on several scopes needs an AXIAM "
+                        + "server implementing contract 1.75";
+            }
+        }
+        return e.getMessage();
     }
 
     /** What {@link #run} produced, beyond "it did not throw". */
@@ -944,16 +991,15 @@ public final class ManifestApi {
                 api.groups().update(res.groups.get(s.key()),
                         UpdateGroup.builder().description(spec.description()).build());
             }
-            // CONTRACT.md §5.2.3: a manifest has no syntax for naming tenants on a
-            // FRESH assignment, so every one it creates is unrestricted — which is
-            // exactly what the manifests written before the field existed already
-            // meant, and keeps `apply` idempotent against them. A REBIND (below)
-            // carries the server's existing tenant_scope across instead.
+            // CONTRACT.md §27.6.1: a manifest cannot state tenant_scope. A new assignment of a
+            // role the subject holds carries the common one (commonTenantScope), any other
+            // sends none; a REBIND (an inherit change) carries its own.
             case ASSIGN_ROLE_TO_GROUP -> {
                 BindingChange c = (BindingChange) s.spec();
                 api.roles().assignToGroup(res.roles.get(c.roleKey()),
                         new AssignRoleToGroupRequest(res.groups.get(s.related()), c.inherit(),
-                                c.resourceKey() == null ? null : res.resources.get(c.resourceKey()), null));
+                                c.resourceKey() == null ? null : res.resources.get(c.resourceKey()),
+                                c.tenantScope()));
             }
             case REBIND_ROLE_ON_GROUP -> {
                 BindingChange c = (BindingChange) s.spec();
@@ -987,7 +1033,7 @@ public final class ManifestApi {
                 api.roles().assignToUser(res.roles.get(c.roleKey()),
                         new AssignRoleToUserRequest(c.inherit(),
                                 c.resourceKey() == null ? null : res.resources.get(c.resourceKey()),
-                                null, res.users.get(s.related())));
+                                c.tenantScope(), res.users.get(s.related())));
             }
             case REBIND_ROLE_ON_USER -> {
                 BindingChange c = (BindingChange) s.spec();
@@ -1026,7 +1072,7 @@ public final class ManifestApi {
                 api.roles().assignToServiceAccount(res.roles.get(c.roleKey()),
                         new AssignRoleToServiceAccountRequest(c.inherit(),
                                 c.resourceKey() == null ? null : res.resources.get(c.resourceKey()),
-                                res.serviceAccounts.get(s.related()), null));
+                                res.serviceAccounts.get(s.related()), c.tenantScope()));
             }
             case REBIND_ROLE_ON_SERVICE_ACCOUNT -> {
                 BindingChange c = (BindingChange) s.spec();
@@ -1043,6 +1089,21 @@ public final class ManifestApi {
                                 new AssignRoleToServiceAccountRequest(
                                         c.existing().inherits() ? null : false,
                                         c.existing().resourceId(), saId, c.existing().tenantScope())));
+            }
+            case REMOVE_ROLE_FROM_GROUP -> {
+                BindingChange c = (BindingChange) s.spec();
+                api.roles().unassignFromGroup(res.roles.get(c.roleKey()), res.groups.get(s.related()),
+                        strOrNull(c.existing().resourceId()));
+            }
+            case REMOVE_ROLE_FROM_USER -> {
+                BindingChange c = (BindingChange) s.spec();
+                api.roles().unassignFromUser(res.roles.get(c.roleKey()), res.users.get(s.related()),
+                        strOrNull(c.existing().resourceId()));
+            }
+            case REMOVE_ROLE_FROM_SERVICE_ACCOUNT -> {
+                BindingChange c = (BindingChange) s.spec();
+                api.roles().unassignFromServiceAccount(res.roles.get(c.roleKey()),
+                        res.serviceAccounts.get(s.related()), strOrNull(c.existing().resourceId()));
             }
             case UPDATE_NETWORK_POLICY -> {
                 PolicyChange c = (PolicyChange) s.spec();

@@ -12,9 +12,15 @@ import io.axiam.sdk.management.ManagementPlan;
  *
  * <p>A manifest states what should exist. It is not a diff and not a migration:
  * running it against a tenant that already matches writes nothing, and running
- * it twice is the same as running it once. What it never does is delete —
+ * it twice is the same as running it once. It deletes no role, user or resource:
  * something the manifest does not mention is something the manifest has no
- * opinion about, not something it wants gone (&sect;27.6 rule 4).
+ * opinion about (&sect;27.6 rule 4).
+ *
+ * <p>The one exception is a role binding (&sect;27.6.1, contract 1.75). The scopes
+ * listed for a subject and role are the complete list, so an assignment of that
+ * role on any other scope is removed. Run without {@code --apply} first and read
+ * the {@code REMOVE} lines. Several scopes for one role need an AXIAM server
+ * implementing contract 1.75.
  *
  * <p>Run: {@code AXIAM_BASE_URL=... AXIAM_TENANT=... AXIAM_ADMIN=... AXIAM_ADMIN_PASSWORD=...
  * java ManagementManifestExample.java [--apply]}
@@ -47,7 +53,11 @@ public final class ManagementManifestExample {
                 .grant("editor", "purge", "deny")
                 .group("staff", "Staff", "Everyone in the company", "editor")
                 .user("alice", "alice", "alice@example.test", Sensitive.of("correct-horse-battery"))
-                .assignRole("alice", "editor")
+                // One role on two resources. These two are alice's complete list of
+                // scopes for "editor": a tenant-wide "editor" assignment made earlier
+                // would be planned as REMOVE.
+                .assignRole("alice", ManagementManifest.RoleBinding.scoped("editor", "docs"))
+                .assignRole("alice", ManagementManifest.RoleBinding.scoped("editor", "archive"))
                 .addToGroup("alice", "staff")
                 .build();
 

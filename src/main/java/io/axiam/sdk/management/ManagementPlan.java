@@ -49,14 +49,20 @@ public record ManagementPlan(List<PlannedAction> actions) {
         return changes().isEmpty();
     }
 
-    /** Whether reconciling one spec would create, update, or do nothing. */
+    /** Whether reconciling one spec would create, update, remove, or do nothing. */
     public enum Change {
         /** The thing does not exist and would be created. */
         CREATE,
         /** It exists but a field the manifest states has drifted. */
         UPDATE,
         /** It already matches. */
-        NO_CHANGE
+        NO_CHANGE,
+        /**
+         * A role assignment the subject holds on a scope the manifest does not list for that
+         * role, which would be unassigned (CONTRACT.md &sect;27.6.1, contract 1.75). Only role
+         * bindings are ever removed.
+         */
+        REMOVE
     }
 
     /** Which part of the manifest an action came from. */
@@ -96,7 +102,7 @@ public record ManagementPlan(List<PlannedAction> actions) {
     /**
      * One step of a plan.
      *
-     * @param change whether this step creates, updates, or does nothing
+     * @param change whether this step creates, updates, removes, or does nothing
      * @param target what kind of thing it acts on
      * @param key the manifest key it came from, for a human reading the plan
      * @param summary a one-line description, stable across runs so plans diff

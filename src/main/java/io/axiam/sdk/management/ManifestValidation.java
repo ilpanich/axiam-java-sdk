@@ -192,7 +192,7 @@ final class ManifestValidation {
      */
     private static void checkBindings(String subject, List<ManagementManifest.RoleBinding> bindings,
             ManagementManifest.Keys keys, List<String> problems) {
-        Set<String> boundRoles = new HashSet<>();
+        Set<List<String>> bound = new HashSet<>();
         for (ManagementManifest.RoleBinding binding : bindings) {
             if (!keys.roles().contains(binding.role())) {
                 problems.add(subject + " is bound to role '" + binding.role()
@@ -224,14 +224,12 @@ final class ManifestValidation {
                         + "manifest — a global role applies everywhere and has no resource to "
                         + "stop at (the server refuses this with 400)");
             }
-            // §27.6.1: "A subject holds a role at most once" — has_role is
-            // UNIQUE(subject, role) with no resource component, so one role bound
-            // twice to one subject — at two resources, or once plain and once
-            // scoped — describes a state the server cannot hold.
-            if (!boundRoles.add(binding.role())) {
-                problems.add(subject + " is bound to role '" + binding.role()
-                        + "' more than once (has_role is UNIQUE(subject, role); a subject "
-                        + "holds a role at most once, regardless of resource scope)");
+            // §27.6.1 (contract 1.75): the server keys an assignment on (subject, role,
+            // resource), tenant-wide being a resource of its own.
+            if (!bound.add(java.util.Arrays.asList(binding.role(), binding.resource()))) {
+                problems.add(subject + " is bound to role '" + binding.role() + "' "
+                        + (binding.resource() == null ? "tenant-wide" : "on resource '" + binding.resource() + "'")
+                        + " more than once");
             }
         }
     }

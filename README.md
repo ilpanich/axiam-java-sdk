@@ -125,7 +125,7 @@ See [`CONTRACT.md`](CONTRACT.md) for the full cross-language behavioral contract
 | §1.1.1/§10.3 — `validateToken`/`introspectToken` | **Shipped**. `GrpcAuthzClient.validateToken`/`introspectToken` (+ `Async` twins), sharing this client's existing gRPC channel and interceptor; `cnf` modelled as optional and distinct from a present-but-empty confirmation |
 | §10.1 rule 9 fix | **Shipped — a real defect, fixed.** See the callout below |
 | §27.6.1 — manifest `resources[].metadata` | **Shipped.** `ManagementManifest.Builder.metadata(resourceKey, JsonNode)`; drift is JSON value equality of the whole object |
-| §27.6.1 — manifest two-shape role binding | **Shipped.** `ManagementManifest.RoleBinding.role(key)` / `.scoped(role, resource[, inherit])`; a subject bound to one role twice (plain or scoped) is refused before any request; a rebind is unassign-then-assign with the previous binding restored on a failed assign |
+| §27.6.1 — manifest two-shape role binding | **Shipped.** `ManagementManifest.RoleBinding.role(key)` / `.scoped(role, resource[, inherit])`; one role may be bound to a subject on several resources (contract 1.75), and the same subject, role and resource twice is refused before any request; an assignment of a named role on an unlisted scope is a `Remove`, made after the `Create`s; an `inherit` change is unassign-then-assign with the previous binding restored on a failed assign |
 | §27.6.1 — manifest `service_accounts` | **Shipped.** `ManagementManifest.Builder.serviceAccount(key, name, description)`; reconciled by name, which the server does not uniquely enforce — an ambiguous name fails `plan` before any write; the one-time `client_secret` is on `ApplyReport.createdServiceAccounts()`, survives a later action's failure, and `apply` never rotates it |
 
 ### §10.1 rule 9 — a real defect, fixed (contract 1.51, Breaking)
@@ -2514,8 +2514,32 @@ if (!plan.isConverged()) {
   the builder checks back-references as they are made, so a grant naming a role
   that no `role(...)` call has declared is refused at `build()` — before any
   request.
-- **Omission is never deletion.** A manifest states what should exist. A role it
-  does not mention is a role it has no opinion about (§27.6 rule 4).
+- **Omission is never deletion, with one exception: role bindings.** A manifest
+  states what should exist, and `apply` deletes no role, subject or resource
+  (§27.6 rule 4). This SDK has no pruning option.
+- **The scopes listed for a role are the complete list (contract 1.75).** A
+  subject may hold one role on several resources and tenant-wide:
+
+  ```java
+  .assignRole("alice", ManagementManifest.RoleBinding.scoped("editor", "docs"))
+  .assignRole("alice", ManagementManifest.RoleBinding.scoped("editor", "archive"))
+  ```
+
+  For each subject **and** role the manifest names, `apply` **removes** that
+  subject's assignments of the role on any scope it does not list, including
+  ones made outside the manifest. They show in the plan as
+  `Change.REMOVE`; run `plan` first and read them. A role the subject's bindings
+  do not name, and a subject with no bindings, are left alone. Moving a role is a
+  `Create` and a `Remove`, in that order, so nobody loses access both states
+  give; if the `Remove` fails, the subject holds both until the next `apply`.
+- **`tenant_scope`.** A manifest cannot state it. A new assignment of a role the
+  subject already holds carries the existing one; when the existing ones differ,
+  `plan` throws a `ValidationError` and the assignment is made with
+  `roles().assignTo...`. A role the subject did not hold is assigned without one,
+  which in an organization's scope reaches every tenant.
+- **Moves and second scopes need an AXIAM server implementing contract 1.75.** An
+  older server answers `409` to the `Create`; `apply` stops there and the subject
+  keeps what it had.
 - **`apply` stops at the first failure and does not roll back** (§27.6 rule 7).
   Everything before the failure stands; everything after it is reported as
   `NOT_ATTEMPTED`. An automatic rollback would be a second unreviewed batch of

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **`manifest().apply` now removes role assignments.** For each subject and role a manifest names,
+  the scopes listed are the complete list: an assignment of that role on a scope the manifest does
+  not list is unassigned (`Change.REMOVE`). Before, it was left alone or, for a moved binding,
+  replaced. Run `plan` first. Moving a role, or giving one a second scope, **needs an AXIAM server
+  implementing contract 1.75**; against an older server the move that the previous release could make
+  now fails with `409` and changes nothing.
+- A manifest binding moved to another resource plans as `CREATE` and `REMOVE`, no longer `UPDATE`
+  (now only an `inherit` change). `ManagementPlan.Change` gains `REMOVE`, which breaks an exhaustive
+  `switch` over it.
 - **SSF:** a SET whose `iat` is older than the replay window (seven days by default) or more than
   300 s ahead of the receiver's clock is refused as `invalid_request`. Keep the clock synchronized.
   A custom `ReplayStore` is now asked to remember a `jti` for the window plus 600 s.
@@ -35,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Manifests (contract 1.75, RS-1): one role on several resources for one user, group or service
+  account.
 - Key exchange (contract 1.75, PQ-1): where the JDK supports them (JDK 27), REST and AMQP also
   offer `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` after `X25519MLKEM768`. gRPC does not
   (its BoringSSL lacks both). `preferStrongestKex` is not offered.
