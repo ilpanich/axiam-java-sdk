@@ -87,6 +87,9 @@ public final class SessionState {
     private final @Nullable UUID configuredOrgId;
 
     private final AtomicReference<String> csrfToken = new AtomicReference<>();
+    // CONTRACT.md §9 rule 8: guards generation, and the storing of a refresh response's cookies.
+    private final Object commitLock = new Object();
+    private long generation;
     // CONTRACT.md §6.1 rules 6-10 (contract 1.51): the mTLS device login's
     // token. Unlike every other credential this session holds, it never
     // arrives as a Set-Cookie — adopting it means AuthInterceptor sends it as
@@ -414,6 +417,7 @@ public final class SessionState {
      * is cleared by the server's clear-cookie {@code Set-Cookie} response
      * headers, captured automatically by the shared {@link CookieManager}. */
     public void clear() {
+        beginNewSession();
         csrfToken.set(null);
         principalScope.set(null);
         adoptedAccessToken.set(null);
@@ -521,6 +525,7 @@ public final class SessionState {
      * @return the newly issued {@link TokenPair}
      */
     public TokenPair doHttpRefresh(@Nullable UUID actingTenant) {
+        RefreshAttempt attempt = new RefreshAttempt(sessionGeneration());
         String observedAccess = cachedAccessToken();
         if (observedAccess == null) {
             throw new AuthError("no access token to refresh — call login() first");
@@ -549,6 +554,7 @@ public final class SessionState {
 
         Request.Builder requestBuilder = new Request.Builder()
                 .url(baseUrl + REFRESH_PATH)
+                .tag(RefreshAttempt.class, attempt)
                 .post(RequestBody.create(payload, JSON));
         if (actingTenant != null) {
             requestBuilder.tag(io.axiam.sdk.internal.ActingTenantTag.class,
@@ -575,10 +581,77 @@ public final class SessionState {
             long expiresAtEpochMs = newClaims != null && newClaims.exp() > 0
                     ? newClaims.exp() * 1000L
                     : System.currentTimeMillis();
+            // Read after the cookies: a newer session's token is never handed out as this one's.
+            requireSameSession(attempt);
             return new TokenPair(newAccess, newRefresh == null ? "" : newRefresh, expiresAtEpochMs);
         } catch (IOException e) {
             throw new NetworkError("refresh request failed: " + e.getMessage(), e);
         }
+    }
+
+    /** One refresh call: the session it was started for. */
+    private record RefreshAttempt(long generation) {
+    }
+
+    /**
+     * How many times this session has been replaced or ended. A refresh started under an older
+     * value is discarded (CONTRACT.md &sect;9 rule 8).
+     *
+     * @return the current value
+     */
+    public long sessionGeneration() {
+        synchronized (commitLock) {
+            return generation;
+        }
+    }
+
+    /** Marks the session as replaced or ended: a login, a logout or a close. */
+    public void beginNewSession() {
+        synchronized (commitLock) {
+            generation++;
+        }
+    }
+
+    private void requireSameSession(RefreshAttempt attempt) {
+        if (attempt.generation() != sessionGeneration()) {
+            throw new AuthError("the session changed while it was being refreshed (login, logout or close); "
+                    + "the refresh result was discarded");
+        }
+    }
+
+    /**
+     * The network interceptor behind CONTRACT.md &sect;9 rule 8. It runs below OkHttp's cookie
+     * handling, so it takes the refresh response's cookies and CSRF token off the response and
+     * stores them itself, only while the session that asked is still the current one. Any other
+     * response that sets or clears a session cookie starts a new session.
+     *
+     * @param chain the OkHttp chain
+     * @return the response, without the session headers when it answered a refresh
+     * @throws IOException if the exchange fails
+     */
+    public okhttp3.Response guardSessionCookies(okhttp3.Interceptor.Chain chain) throws IOException {
+        RefreshAttempt attempt = chain.request().tag(RefreshAttempt.class);
+        okhttp3.Response response = chain.proceed(chain.request());
+        if (attempt == null) {
+            boolean setsSession = response.headers("Set-Cookie").stream().anyMatch(
+                    c -> c.startsWith(ACCESS_COOKIE + "=") || c.startsWith(REFRESH_COOKIE + "="));
+            if (setsSession) {
+                beginNewSession();
+            }
+            return response;
+        }
+        synchronized (commitLock) {
+            if (attempt.generation() == generation) {
+                okhttp3.HttpUrl url = response.request().url();
+                new okhttp3.JavaNetCookieJar(cookieManager)
+                        .saveFromResponse(url, okhttp3.Cookie.parseAll(url, response.headers()));
+                String csrf = response.header("X-CSRF-Token");
+                if (csrf != null) {
+                    csrfToken.set(csrf);
+                }
+            }
+        }
+        return response.newBuilder().removeHeader("Set-Cookie").removeHeader("X-CSRF-Token").build();
     }
 
     private @Nullable UUID resolveOrgId(Claims fallbackClaims) {

@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
@@ -54,12 +55,36 @@ public final class RefreshGuard {
     // the brief bookkeeping window after the outcome has been published (see
     // the class Javadoc) — so a non-null value does NOT by itself mean a
     // refresh is still on the wire.
-    private final AtomicReference<CompletableFuture<TokenPair>> inFlight = new AtomicReference<>();
+    private final AtomicReference<@Nullable Flight> inFlight = new AtomicReference<>();
 
-    private volatile @Nullable TokenPair current;
+    private volatile @Nullable Cached current;
+
+    // §9 rule 8: a result or a flight of an earlier session is neither handed out nor joined.
+    private final LongSupplier sessionGeneration;
+
+    private record Flight(long generation, CompletableFuture<TokenPair> future) {
+    }
+
+    private record Cached(long generation, TokenPair pair) {
+    }
 
     /** Creates a new, empty refresh guard (no cached token yet). */
     public RefreshGuard() {
+        this(() -> 0L);
+    }
+
+    /**
+     * Creates a guard that forgets what it holds when the session is replaced.
+     *
+     * @param sessionGeneration changes on every login, logout and close
+     */
+    public RefreshGuard(LongSupplier sessionGeneration) {
+        this.sessionGeneration = sessionGeneration;
+    }
+
+    private @Nullable TokenPair held() {
+        Cached snapshot = current;
+        return snapshot == null || snapshot.generation() != sessionGeneration.getAsLong() ? null : snapshot.pair();
     }
 
     /**
@@ -97,15 +122,17 @@ public final class RefreshGuard {
     public TokenPair refreshIfNeeded(String observedAccessToken, Supplier<TokenPair> doRefresh) {
         lock.lock();
         try {
-            TokenPair snapshot = current;
+            long generation = sessionGeneration.getAsLong();
+            TokenPair snapshot = held();
             if (snapshot != null && !snapshot.access().equals(observedAccessToken)) {
                 // Another thread already refreshed while we waited for the
                 // lock — no new refresh needed.
                 return snapshot;
             }
 
-            CompletableFuture<TokenPair> existing = inFlight.get();
-            if (existing != null) {
+            Flight running = inFlight.get();
+            if (running != null && running.generation() == generation) {
+                CompletableFuture<TokenPair> existing = running.future();
                 lock.unlock(); // release before blocking on join()
                 try {
                     return existing.join();
@@ -126,11 +153,12 @@ public final class RefreshGuard {
             }
 
             CompletableFuture<TokenPair> future = new CompletableFuture<>();
-            inFlight.set(future);
+            Flight flight = new Flight(generation, future);
+            inFlight.set(flight);
             lock.unlock(); // perform the actual HTTP call OUTSIDE the lock
             try {
                 TokenPair result = doRefresh.get(); // POST /api/v1/auth/refresh
-                current = result; // cached BEFORE the slot is vacated (see above)
+                current = new Cached(generation, result); // cached BEFORE the slot is vacated (see above)
                 future.complete(result);
                 return result;
             } catch (Throwable t) {
@@ -145,7 +173,7 @@ public final class RefreshGuard {
             } finally {
                 // Reached with the outcome published and the slot still
                 // occupied, on both the success and the failure path.
-                inFlight.compareAndSet(future, null);
+                inFlight.compareAndSet(flight, null);
                 lock.lock(); // re-acquire so the outer finally's unlock() is balanced
             }
         } finally {
@@ -163,7 +191,7 @@ public final class RefreshGuard {
      *         has completed yet
      */
     public Optional<TokenPair> cached() {
-        return Optional.ofNullable(current);
+        return Optional.ofNullable(held());
     }
 
     /**
@@ -174,7 +202,7 @@ public final class RefreshGuard {
      *         completed yet
      */
     public @Nullable String cachedAccessToken() {
-        TokenPair snapshot = current;
+        TokenPair snapshot = held();
         return snapshot == null ? null : snapshot.access();
     }
 }

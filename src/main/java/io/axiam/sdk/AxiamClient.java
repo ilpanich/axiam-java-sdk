@@ -760,10 +760,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         this.decisionMemo.reportClamp(b.decisionMemoTtl, this.telemetry);
 
         CookieManager cookieManager = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
-        this.refreshGuard = new RefreshGuard();
         this.oidcRefreshFlights = new SingleFlight<>();
         this.oidcRefreshExecutor = newOidcRefreshExecutor();
         this.session = new SessionState(cookieManager, this.baseUrl, this.tenantId, b.orgSlug, b.orgId);
+        this.refreshGuard = new RefreshGuard(this.session::sessionGeneration);
 
         X509TrustManager trustManager = buildTrustManager(b.customCaPem);
         KeyManager[] keyManagers = (b.clientCertPem != null && b.clientKeyPem != null)
@@ -812,7 +812,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 .readTimeout(b.readTimeout)
                 .writeTimeout(b.writeTimeout)
                 .addInterceptor(new io.axiam.sdk.rest.AuthInterceptor(refreshGuard, session))
-                .authenticator(new io.axiam.sdk.rest.AuthAuthenticator(refreshGuard, session));
+                .authenticator(new io.axiam.sdk.rest.AuthAuthenticator(refreshGuard, session))
+                .addNetworkInterceptor(session::guardSessionCookies);
 
         this.httpClient = clientBuilder.build();
         this.session.attachHttpClient(this.httpClient);
@@ -942,7 +943,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
         // Every handle owns its own lazily-built OIDC jwks_uri verifiers; each holds an HTTP client with a thread.
         oidcJwksVerifiers.values().forEach(JwksVerifier::close);
-        if (!isPrimaryHandle) {
+        if (isPrimaryHandle) {
+            session.beginNewSession(); // §9 rule 8: a refresh still in flight restores nothing
+        } else {
             // A rebound handle (actingTenant(UUID)/clearActingTenant()) does not own
             // httpClient — every other handle over this same session is still using
             // it, so closing THIS one must not shut the shared transport down under
@@ -996,6 +999,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     private void onCredentialChange() {
         resetDecisionMemoAndScope();
+        session.beginNewSession();
         session.clearAdoptedAccessToken();
     }
 

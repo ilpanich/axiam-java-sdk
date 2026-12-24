@@ -86,6 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A refresh still in flight when the client logs in, logs out or is closed no longer restores the
+  earlier session's tokens, cookies or CSRF token; the callers waiting on it get `AuthError`
+  (CONTRACT.md §9 rule 8).
 - AMQP consumer: a failed acknowledgement after a successful handler released the message's nonce,
   so the redelivery ran the handler a second time. The nonce is now kept.
 - Spring default chain: another site could log a user out with `POST /logout`, because the
