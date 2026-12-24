@@ -1294,7 +1294,7 @@ public final class JwksVerifier implements AutoCloseable {
                 .keyID(header.getKeyID())
                 .keyUses(KeyUse.SIGNATURE, null)
                 .algorithms(JWSAlgorithm.EdDSA, null)
-                .curves(Curve.Ed25519, Curve.Ed448)
+                .curves(Curve.Ed25519)
                 .build();
         JWKSelector selector = new JWKSelector(matcher);
 
@@ -1592,6 +1592,11 @@ public final class JwksVerifier implements AutoCloseable {
                     continue;
                 }
                 wellFormed++;
+                // §12.4 rule 1 (b), (c): only a MISSING alg is unspecified. Nimbus reads a null one
+                // as missing, so the raw member is checked before it parses the key.
+                if (entry.has("alg") && !"EdDSA".equals(entry.get("alg").textValue())) {
+                    continue;
+                }
                 try {
                     usable.add(JWK.parse(entry.toString()));
                 } catch (ParseException | RuntimeException skipped) {

@@ -9,7 +9,6 @@ import com.nimbusds.jose.JWSObject;
 import com.nimbusds.jose.crypto.Ed25519Verifier;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.JWK;
-import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.OctetKeyPair;
 
 import io.axiam.sdk.AxiamClient;
@@ -345,16 +344,24 @@ public final class SsfReceiver {
                     : config.keySource().url();
         }
         JsonNode document = getJson(secureUrl("jwks_uri", jwksUri), "JWKS");
-        JWKSet set;
-        try {
-            set = JWKSet.parse(document.toString());
-        } catch (ParseException e) {
-            throw new NetworkError("the JWKS document could not be parsed: " + e.getMessage(), e);
+        JsonNode entries = document.path("keys");
+        if (!entries.isArray()) {
+            throw new NetworkError("the JWKS document could not be parsed: no keys array", (String) null);
         }
         Map<String, OctetKeyPair> out = new HashMap<>();
-        for (JWK jwk : set.getKeys()) {
-            if (jwk instanceof OctetKeyPair okp && Curve.Ed25519.equals(okp.getCurve()) && okp.getKeyID() != null) {
-                out.put(okp.getKeyID(), okp);
+        for (JsonNode entry : entries) {
+            // §12.4 rule 1 (b), (c): a key is EdDSA by its own alg member, or by being an Ed25519
+            // key with none. The raw member is read: a null alg is present, not missing.
+            if (entry.has("alg") && !"EdDSA".equals(entry.get("alg").textValue())) {
+                continue;
+            }
+            try {
+                if (JWK.parse(entry.toString()) instanceof OctetKeyPair okp
+                        && Curve.Ed25519.equals(okp.getCurve()) && okp.getKeyID() != null) {
+                    out.put(okp.getKeyID(), okp);
+                }
+            } catch (ParseException | RuntimeException skipped) {
+                // one unusable entry does not stop the others
             }
         }
         return out;

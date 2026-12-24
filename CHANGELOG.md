@@ -40,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The algorithm now comes from the key as well as from the fixed list on every path (§12.4 rule 1,
+  contract 1.75): the SSF receiver no longer uses a JWKS key that declares another `alg` (CA-07),
+  and the token verifier no longer selects an Ed448 key. A JWKS with keys of other types keeps
+  working. A key whose `alg` is present and is not `"EdDSA"` (`null` included, which was read as
+  absent) verifies nothing on any path.
 - Route guards admitted any same-tenant audience when none was configured (H-059), and accepted a
   permission token as a full sign-in.
 - A message the AMQP consumer requeued after a handler failure was discarded on redelivery as a
