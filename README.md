@@ -205,7 +205,7 @@ above):
 | 4 | `tenant_id` | **Required** and asserted against the configured tenant; a null/blank configured tenant fails closed |
 | 5 | `iss` | Checked **only** when an expected issuer is configured (optional, unset by default — no issuer is ever assumed) |
 | 6 | `aud` | **A decision every guard makes** (contract 1.75): name the expected audience(s), of which `aud` must contain one, or set `acceptAnyTenantAudience`. With neither, or both, the guard does not start. A user-facing resource server uses `JwksVerifier.RECOMMENDED_RESOURCE_SERVER_AUDIENCE` (`"axiam:user"`), one serving machines `axiam:m2m`; no audience is ever filled in |
-| 7 | clock skew | `JwksVerifier.DEFAULT_CLOCK_SKEW_SECONDS` (60 s), bounded by `MAX_CLOCK_SKEW_SECONDS` (300 s) — an out-of-range value is refused, never silently applied |
+| 7 | clock skew | `JwksVerifier.DEFAULT_CLOCK_SKEW_SECONDS` (60 s), bounded by `MAX_CLOCK_SKEW_SECONDS` (60 s) — an out-of-range value is refused, never silently applied |
 | 9 | `cnf` | A token carrying `cnf` is refused unless the connection's own evidence (the presented client certificate) matches it; `verifyAccessToken` — the signature-only primitive, exempt by name and doc (CONTRACT 1.52 N1, C-12) — refuses any `cnf`-bound token unconditionally instead, having no evidence to check it against |
 | 13 | `sub` | **Required**, a non-empty string |
 | 14 | `permissions` | A token with a `permissions` member (an RPT) is refused unless `acceptPermissionTokens` is set, see below |
