@@ -1356,11 +1356,24 @@ is untouched by design either way.
 
 ## Webhook signature verification (`io.axiam.sdk.webhook`, §13)
 
+AXIAM signs every delivery:
+`X-Axiam-Signature: t=<unix_seconds>,v1=<hex>,v2=<hex>`, where
+`v1 = HMAC-SHA256(secret, "<t>.<raw_body>")` and
+`v2 = HMAC-SHA-512(secret, "axiam-webhook-v2\n<t>\n<X-Axiam-Delivery>\n<X-Axiam-Event>\n<raw_body>")`.
+`v2` covers the delivery id and the event type; `v1` covers neither. After a secret change the server
+signs with the new and the previous secret until the grace window ends.
+
+Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your AXIAM server is 1.75 or later,
+switch on `requireV2(true)`: without it, somebody who captured a delivery can strip the new signature
+and replay the body for up to five minutes under another delivery id.
+
 ```java
 import io.axiam.sdk.Sensitive;
 import io.axiam.sdk.webhook.AxiamWebhooks;
+import io.axiam.sdk.webhook.SignatureVersion;
 import io.axiam.sdk.webhook.WebhookEvent;
 import io.axiam.sdk.webhook.WebhookVerificationException;
+import io.axiam.sdk.webhook.WebhookVerifyOptions;
 
 // request.getBody() MUST be the exact raw bytes received off the wire —
 // never re-serialize a parsed JSON body, since that changes key
@@ -1371,16 +1384,24 @@ try {
     WebhookEvent event = AxiamWebhooks.verify(
             Sensitive.of(webhookSecret),
             request.getHeader("X-Axiam-Signature"),
-            body);
+            body,
+            WebhookVerifyOptions.builder()
+                    .deliveryId(request.getHeader("X-Axiam-Delivery"))
+                    .eventType(request.getHeader("X-Axiam-Event"))
+                    .requireV2(true) // server 1.75 or later
+                    .build());
 
-    // Dedup at-least-once retries using X-Axiam-Delivery (not part of the
-    // MAC — keep a short-lived seen-set keyed on it).
-    String deliveryId = request.getHeader("X-Axiam-Delivery");
-
-    switch (event.type()) {
-        case "user.created" -> { /* ... */ }
-        default -> { /* ignore unknown event types */ }
+    // Deduplicate on (this webhook, deliveryId), from a v2 result only.
+    String key = event.signatureVersion() == SignatureVersion.V2
+            ? "orders-webhook:" + event.deliveryId()
+            : null;
+    if (key == null || !seen.contains(key)) {
+        handle(event); // throws on failure, so the delivery is retried
+        if (key != null) {
+            seen.add(key, Duration.ofHours(24)); // only after the work succeeded
+        }
     }
+    response.setStatus(200);
 } catch (WebhookVerificationException e) {
     // e.reason() is a stable Reason code; e.getMessage() never contains the
     // expected/received signature or the secret.
@@ -1388,12 +1409,15 @@ try {
 }
 ```
 
+**Deduplication.** The SDK ships no store. The key is the webhook plus `deliveryId()`, only from a
+result verified with `v2`; keep it at least as long as the webhook retries and never less than
+24 hours; mark it done after the work succeeded. Never key on the signature, `t` or the body. With a
+`v1` result there is no safe key (`deliveryId()` is `null`). Give each webhook its own secret.
+
 `AxiamWebhooks.verify` defaults to a ±300-second freshness window
-(`AxiamWebhooks.DEFAULT_TOLERANCE`, overridable via the `Duration tolerance`
-overload) and throws `WebhookVerificationException` — never a bare/generic
-exception — on any failure. A `Clock` overload is available for tests that
-need a fixed "now". An empty secret is refused before any MAC, as `SIGNATURE_MISMATCH` with a
-message saying the secret is empty (§13.3 rule 8).
+(`AxiamWebhooks.DEFAULT_TOLERANCE`) and throws `WebhookVerificationException` on any failure. The
+overloads without `WebhookVerifyOptions` check `v1` only. An empty secret is refused before any MAC,
+as `SIGNATURE_MISMATCH` with a message saying the secret is empty (§13.3 rule 8).
 
 ## AMQP (§8) — a broker confirm is not evidence that AXIAM saw a message
 

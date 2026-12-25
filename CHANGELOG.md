@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security: webhook signature v2 (CONTRACT §13, contract 1.75)
+
+- The new `AxiamWebhooks.verify(secret, header, body, WebhookVerifyOptions)` checks the `v2`
+  signature, which covers the delivery id and the event type. With a `v2` present and both headers
+  given, a wrong `v2` is refused whatever `v1` says.
+- New: `WebhookVerifyOptions` (`deliveryId`, `eventType`, `requireV2`, off by default, `tolerance`,
+  `clock`), `SignatureVersion`, `WebhookEvent.deliveryId()` and `signatureVersion()`. Existing
+  `verify` overloads check `v1` only.
+- **Source:** the record `WebhookEvent` has two new components. The 3-argument constructor stays;
+  code that destructures it with a record pattern must name them.
+- **Behaviour changes:** a header without `v1` is no longer refused when it has a `v2` that can be
+  checked; `t` must be digits only; a stale delivery is reported as stale before its signature is
+  checked.
+- Deduplicate on webhook plus `deliveryId()` from a `v2` result only, keep it at least 24 hours,
+  mark it done after the work succeeded.
+- Upgrade order: the server, then the SDK, pass the two headers, then switch `requireV2` on.
+
 ### Upgrade notes
 
 - `logout()` after `authenticateDevice()` sends nothing and succeeds: it discards the device token,
