@@ -3,6 +3,7 @@ package io.axiam.sdk.management;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import io.axiam.sdk.errors.NetworkError;
+import io.axiam.sdk.errors.NotFoundError;
 import io.axiam.sdk.errors.ValidationError;
 
 import org.jspecify.annotations.Nullable;
@@ -234,6 +235,65 @@ class ManifestRoleScopesTest extends ManagementTestBase {
         assertEquals(2, writesLogged().size(), "" + log);
         String message = report.failure().orElseThrow().outcome().message();
         assertTrue(message.contains("resource 'a' remains"), message);
+    }
+
+    // S2-R6: a 1.75 server answers 404 for a role the subject does not hold on that scope. For
+    // apply that is "already removed": the step is done and the run goes on.
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void a404OnARemoveCountsAsRemovedAndTheRunGoesOn(Kind kind) {
+        held.add(new Row(B, true, null));
+        held.add(new Row(A, true, null));
+        held.add(new Row(null, true, null));
+        unassignStatus = 404;
+        tenant(kind);
+        writes(kind);
+
+        ApplyReport report = apply(manifest(kind, on("b")));
+
+        assertTrue(report.isComplete(), () -> "" + report.failure());
+        assertEquals(2, writesLogged().size(), "" + log);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void a404OnTheUnassignOfAChangedInheritGoesOnToAssign(Kind kind) {
+        held.add(new Row(A, true, null));
+        unassignStatus = 404;
+        tenant(kind);
+        writes(kind);
+
+        ApplyReport report = apply(manifest(kind,
+                ManagementManifest.RoleBinding.scoped("editor", "a", false)));
+
+        assertTrue(report.isComplete(), () -> "" + report.failure());
+        assertEquals(1, assigned.size());
+    }
+
+    // The run removed nothing, so a failed assign has nothing to put back.
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void aFailedAssignAfterA404RestoresNothing(Kind kind) {
+        held.add(new Row(A, true, null));
+        unassignStatus = 404;
+        assignStatus = 409;
+        tenant(kind);
+        writes(kind);
+
+        ApplyReport report = apply(manifest(kind,
+                ManagementManifest.RoleBinding.scoped("editor", "a", false)));
+
+        assertFalse(report.isComplete());
+        assertEquals(1, assigned.size(), "" + log);
+    }
+
+    @Test
+    void aDirectUnassignStillReportsA404() {
+        unassignStatus = 404;
+        writes(Kind.GROUP);
+
+        assertThrows(NotFoundError.class,
+                () -> client.management().roles().unassignFromGroup(ROLE, SUBJECT, A.toString()));
     }
 
     @ParameterizedTest

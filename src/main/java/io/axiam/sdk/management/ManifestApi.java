@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.axiam.sdk.internal.LocalRefusal;
 import io.axiam.sdk.errors.ConflictError;
 import io.axiam.sdk.errors.NetworkError;
+import io.axiam.sdk.errors.NotFoundError;
 import io.axiam.sdk.management.models.AddMemberRequest;
 import io.axiam.sdk.management.models.AssignRoleToGroupRequest;
 import io.axiam.sdk.management.models.AssignRoleToServiceAccountRequest;
@@ -1112,18 +1113,18 @@ public final class ManifestApi {
             }
             case REMOVE_ROLE_FROM_GROUP -> {
                 BindingChange c = (BindingChange) s.spec();
-                api.roles().unassignFromGroup(res.roles.get(c.roleKey()), res.groups.get(s.related()),
-                        strOrNull(c.existing().resourceId()));
+                unassigned(() -> api.roles().unassignFromGroup(res.roles.get(c.roleKey()), res.groups.get(s.related()),
+                        strOrNull(c.existing().resourceId())));
             }
             case REMOVE_ROLE_FROM_USER -> {
                 BindingChange c = (BindingChange) s.spec();
-                api.roles().unassignFromUser(res.roles.get(c.roleKey()), res.users.get(s.related()),
-                        strOrNull(c.existing().resourceId()));
+                unassigned(() -> api.roles().unassignFromUser(res.roles.get(c.roleKey()), res.users.get(s.related()),
+                        strOrNull(c.existing().resourceId())));
             }
             case REMOVE_ROLE_FROM_SERVICE_ACCOUNT -> {
                 BindingChange c = (BindingChange) s.spec();
-                api.roles().unassignFromServiceAccount(res.roles.get(c.roleKey()),
-                        res.serviceAccounts.get(s.related()), strOrNull(c.existing().resourceId()));
+                unassigned(() -> api.roles().unassignFromServiceAccount(res.roles.get(c.roleKey()),
+                        res.serviceAccounts.get(s.related()), strOrNull(c.existing().resourceId())));
             }
             case UPDATE_NETWORK_POLICY -> {
                 PolicyChange c = (PolicyChange) s.spec();
@@ -1191,8 +1192,9 @@ public final class ManifestApi {
     /**
      * Reconciles one drifted role binding as unassign-then-assign (CONTRACT.md
      * &sect;27.6.1 item 2, contract 1.51). Not atomic: if {@code assignNew} fails after
-     * {@code unassign} succeeded, {@code restore} re-applies the previous binding on a
-     * best-effort basis before the failure propagates.
+     * {@code unassign} removed the binding, {@code restore} re-applies it on a
+     * best-effort basis before the failure propagates. An {@code unassign} answered
+     * {@code 404} removed nothing, so there is nothing to restore.
      *
      * @param unassign removes the server's current binding
      * @param assignNew applies the manifest's desired binding
@@ -1201,10 +1203,13 @@ public final class ManifestApi {
      *                                       whether {@code restore} held
      */
     private static void rebind(Runnable unassign, Runnable assignNew, Runnable restore) {
-        unassign.run();
+        boolean removed = unassigned(unassign);
         try {
             assignNew.run();
         } catch (RuntimeException assignFailure) {
+            if (!removed) {
+                throw assignFailure;
+            }
             boolean restored;
             try {
                 restore.run();
@@ -1213,6 +1218,22 @@ public final class ManifestApi {
                 restored = false;
             }
             throw new BindingRebindFailedException(assignFailure.getMessage(), restored);
+        }
+    }
+
+    /**
+     * Unassigns for the apply, returning whether THIS call removed the assignment. A
+     * {@code 404} says the subject no longer holds what the plan wanted gone (contract 1.75,
+     * S2-R6), so it counts as done. The body carries only {@code not_found} and a message
+     * for a human, so an unknown role or subject is not told apart from an assignment
+     * already removed; either way nothing is left to remove. Every other failure propagates.
+     */
+    private static boolean unassigned(Runnable unassign) {
+        try {
+            unassign.run();
+            return true;
+        } catch (NotFoundError e) {
+            return false;
         }
     }
 
