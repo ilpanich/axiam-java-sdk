@@ -1084,16 +1084,6 @@ def field_list(schema_name: str, secrets: set[str]) -> tuple[list[dict[str, Any]
     return fields, required, description
 
 
-# Fields the server refuses when present-but-empty, so the record normalises
-# them to null — which `@JsonInclude(NON_NULL)` then drops.
-#
-# Deliberately a name list rather than a rule over every list component: for
-# most of them an empty list is meaningful (a replacement body clearing a
-# list), and normalising it away would make "remove every entry"
-# inexpressible. Only CONTRACT.md §5.2.3's `tenant_scope` has a server that
-# reads `[]` as a contradiction and answers 400.
-OMIT_WHEN_EMPTY = {"tenantScope"}
-
 # CONTRACT.md §27.13 S-10 rule 3 (contract 1.51): `inherit` on the three
 # role-side assignment listings (RoleUserAssignment, RoleGroupAssignment,
 # RoleServiceAccountAssignment) is REQUIRED in the 1.51 schema, but a server
@@ -1203,35 +1193,6 @@ def emit_required_checks(type_name: str, fields: list[dict]) -> list[str]:
     for f in targets:
         out.append(f'        java.util.Objects.requireNonNull({f["name"]}, '
                    f'"{f["wire"]} is required (CONTRACT §27.4 rule 5)");')
-    out.append("    }")
-    return out
-
-
-def emit_omit_when_empty(type_name: str, fields: list[dict]) -> list[str]:
-    """A compact constructor normalising an empty OMIT_WHEN_EMPTY list to null.
-
-    `@JsonInclude(NON_NULL)` already drops the absent case. `List.of()` is the
-    one that needs help: it is the natural thing to pass for "no tenants
-    named", and it would put the refused shape on the wire.
-    """
-    targets = [f for f in fields if f["name"] in OMIT_WHEN_EMPTY]
-    # An assignment REQUEST keeps the empty list, so that the operation can refuse it: dropping
-    # it there would assign the role for every tenant (PRECHECKS).
-    if not targets or type_name.startswith("AssignRoleTo"):
-        return []
-    out = ["", "    /**",
-           "     * CONTRACT.md §5.2.3 rule 1: {@code tenant_scope: []} is refused with 400.",
-           "     *",
-           "     * <p>An assignment that reaches no tenant contributes nothing anywhere, so it is a",
-           "     * grant that does not exist rather than a restriction, and the server declines to",
-           "     * guess which was meant. Normalising to {@code null} here means both spellings of",
-           "     * absent travel the same way — by not appearing, via {@code JsonInclude.NON_NULL}.",
-           "     */"]
-    out.append(f"    public {type_name} {{")
-    for f in targets:
-        out.append(f"        if ({f['name']} != null && {f['name']}.isEmpty()) {{")
-        out.append(f"            {f['name']} = null;")
-        out.append("        }")
     out.append("    }")
     return out
 
@@ -1361,7 +1322,6 @@ def emit_record(name: str, secrets: set[str], replacement: bool, draft: bool = F
         body.append(") {")
         if name in null_checked_schemas() and not draft:
             body.extend(emit_required_checks(type_name, fields))
-        body.extend(emit_omit_when_empty(type_name, fields))
         body.extend(emit_default_empty(name, type_name, fields))
         body.extend(emit_default_true_helpers(fields))
         body.extend(emit_raw_timestamp_accessors(fields, name))

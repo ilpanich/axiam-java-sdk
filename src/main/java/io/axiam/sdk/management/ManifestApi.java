@@ -774,6 +774,9 @@ public final class ManifestApi {
                 }
                 unlisted.remove(existing);
                 boolean same = existing.inherits() == (binding.inherit() == null || binding.inherit());
+                if (!same) {
+                    requireCarriable(existing, subject, onWhat, roleKey);
+                }
                 updates.add(step(same ? ManagementPlan.Change.NO_CHANGE : ManagementPlan.Change.UPDATE,
                         target, subject, summary, same ? Kind.NOOP : kinds.update(),
                         new BindingChange(roleKey, binding.resource(), wireInherit, existing,
@@ -805,6 +808,7 @@ public final class ManifestApi {
      */
     private static @Nullable List<UUID> commonTenantScope(
             List<ExistingBinding> held, String subject, String onWhat, String roleKey) {
+        held.forEach(a -> requireCarriable(a, subject, onWhat, roleKey));
         if (held.stream().map(a -> a.tenantScope() == null ? null : new HashSet<>(a.tenantScope()))
                 .distinct().count() > 1) {
             throw LocalRefusal.of("manifest.plan", subject + ".roles",
@@ -813,6 +817,20 @@ public final class ManifestApi {
                             + "roles.assignTo*, stating tenant_scope (CONTRACT.md §27.6.1)");
         }
         return held.isEmpty() ? null : held.get(0).tenantScope();
+    }
+
+    /**
+     * An assignment the server holds with an empty {@code tenant_scope} cannot be carried to a new
+     * one: left out it would reach every tenant, and an empty list is refused (§5.2.3 rule 1).
+     */
+    private static void requireCarriable(ExistingBinding held, String subject, String onWhat, String roleKey) {
+        List<UUID> scope = held.tenantScope();
+        if (scope != null && scope.isEmpty()) {
+            throw LocalRefusal.of("manifest.plan", subject + ".roles",
+                    "an assignment of role '" + roleKey + "' " + onWhat + " has an empty tenant_scope, "
+                            + "which cannot be carried to a new one; remove or replace that assignment first "
+                            + "(CONTRACT.md §5.2.3 rule 1)");
+        }
     }
 
     /** JSON value equality of a stated metadata object against the server's own (never {@code null}). */

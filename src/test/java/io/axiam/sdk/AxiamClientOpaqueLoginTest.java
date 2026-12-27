@@ -237,6 +237,20 @@ class AxiamClientOpaqueLoginTest {
         }
     }
 
+    @Test
+    @org.junit.jupiter.api.DisplayName("a refused OPAQUE start neither refreshes the session held nor is replayed")
+    void aRefusedLoginStartRefreshesNothing() throws Exception {
+        FakeOpaqueServer fake = new FakeOpaqueServer();
+        fake.loginStartStatus = 401;
+        withClient(fake, (server, client) -> {
+            client.login(USER, new String(PASSWORD));
+            org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.AuthError.class,
+                    () -> client.loginOpaque(USER, PASSWORD.clone()));
+            // The password login and the one start; no refresh and no second start.
+            org.junit.jupiter.api.Assertions.assertEquals(2, server.getRequestCount());
+        });
+    }
+
     // -----------------------------------------------------------------
     // What crosses the wire
     // -----------------------------------------------------------------

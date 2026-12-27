@@ -411,6 +411,22 @@ class ManifestRoleScopesTest extends ManagementTestBase {
 
     @ParameterizedTest
     @EnumSource(Kind.class)
+    void anEmptyTenantScopeHeldByTheServerIsNeverCarriedAsAbsent(Kind kind) {
+        // Carrying it as absent would reach every tenant; sending it would be refused.
+        held.add(new Row(A, true, "[]"));
+        tenant(kind);
+        writes(kind);
+
+        // A new assignment of the role, and a rebind of this one: both refused at plan.
+        assertThrows(RuntimeException.class, () -> apply(manifest(kind, on("a"), on("b"))));
+        assertThrows(RuntimeException.class,
+                () -> plan(manifest(kind, ManagementManifest.RoleBinding.scoped("editor", "a", false))));
+        assertEquals(List.of(), writesLogged());
+        assertEquals(List.of(ManagementPlan.Change.NO_CHANGE), plan(manifest(kind, on("a"))));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
     void differingTenantScopesRefuseAnAdditionAtPlanButNotARemoval(Kind kind) {
         held.add(new Row(A, true, "[\"" + A + "\"]"));
         held.add(new Row(null, true, null));

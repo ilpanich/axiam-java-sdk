@@ -78,6 +78,8 @@ public final class AuthAuthenticator implements Authenticator {
                 || SessionState.isOneTimeProofPath(encodedPath)
                 // a refused sign-in is about the credential it carried, not this session
                 || response.request().tag(io.axiam.sdk.internal.SignIn.class) != null
+                // the OPAQUE login start is part of a sign-in too, and carries no tag
+                || encodedPath.endsWith("/api/v1/auth/opaque/login/start")
                 || response.request().tag(io.axiam.sdk.internal.Detached.class) != null
                 || responseCount(response) >= 2) {
             return null;
