@@ -693,14 +693,28 @@ class SessionMatrixTest {
     }
 
     @Test
-    void row17_aRefusedRefreshMeansTheSessionIsAlreadyOver() throws Exception {
+    void row17_aRefusedRefreshIsAFailureAndNoLogoutIsSent() throws Exception {
         try (AxiamClient client = signedInWithAnExpiredCookie()) {
             server.answerOnce(REFRESH, new MockResponse().setResponseCode(401));
 
-            client.logout();
+            assertThrows(AuthError.class, client::logout);
 
             assertEquals(List.of(REFRESH), sessionCalls());
             assertNothingHeld(client);
+        }
+    }
+
+    @Test
+    void row17_onlyA204IsSuccess() throws Exception {
+        for (int status : new int[] {200, 202}) {
+            server.who = "a";
+            try (AxiamClient client = signedInAsA()) {
+                server.answerOnce(LOGOUT, new MockResponse().setResponseCode(status));
+
+                assertThrows(RuntimeException.class, client::logout);
+
+                assertNothingHeld(client);
+            }
         }
     }
 
@@ -744,12 +758,12 @@ class SessionMatrixTest {
             assertEquals(List.of(LOGOUT, REFRESH, LOGOUT), sessionCalls());
             assertNothingHeld(client);
         }
-        // the refresh is refused: the session is over
+        // the refresh is refused: nothing proves that the session is over
         try (AxiamClient client = signedInAsA()) {
             server.requests.clear();
             server.answerOnce(LOGOUT, refused);
             server.answerOnce(REFRESH, refused);
-            client.logout();
+            assertThrows(AuthError.class, client::logout);
             assertEquals(List.of(LOGOUT, REFRESH), sessionCalls());
             assertNothingHeld(client);
         }
@@ -778,18 +792,39 @@ class SessionMatrixTest {
                     if (status == 200) {
                         assertNull(failure, which);
                         assertLoggedOutWith(fresh, "c-a2");
-                    } else if (status == 401) {
-                        assertNull(failure, which);
-                        assertEquals(0, server.count(LOGOUT), which);
                     } else if (expired) {
                         assertNotNull(failure, which);
                         assertEquals(0, server.count(LOGOUT), which);
                     } else {
-                        assertNull(failure, which); // the access token was still good
+                        assertNull(failure, which); // the held token is sent once, a 401 included
                         assertLoggedOutWith(server.a, "c-a");
                     }
                     assertNothingHeld(client);
                 }
+            }
+        }
+    }
+
+    @Test
+    void row17_aLogoutRefusedAfterARunningRefreshFailedIsReported() throws Exception {
+        for (int status : new int[] {401, 500}) {
+            server.who = "a";
+            try (AxiamClient client = signedInAsA()) {
+                server.requests.clear();
+                server.answerOnce(LOGOUT, new MockResponse().setResponseCode(401));
+                Gate gate = server.hold(REFRESH);
+                gate.answer = new MockResponse().setResponseCode(status);
+                CompletableFuture<Void> refresh = client.refreshAsync();
+                gate.await();
+                CompletableFuture<Void> logout = client.logoutAsync();
+                Thread.sleep(200);
+                gate.release();
+
+                assertNotNull(logout.handle((v, t) -> t).get(10, TimeUnit.SECONDS), "status " + status);
+                assertInstanceOf(AuthError.class, failureOf(refresh));
+                assertEquals(1, server.count(REFRESH));
+                assertEquals(1, server.count(LOGOUT));
+                assertNothingHeld(client);
             }
         }
     }

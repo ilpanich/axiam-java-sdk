@@ -229,6 +229,8 @@ class ProviderLinkStepUpTest {
         offer = client.getProviderLinkOffer(Sensitive.of(OFFER));
         assertNull(offer.externalName());
         assertNull(offer.tenantSlug());
+        answer(200, DESCRIBED.replace("\"federation_config_id\":\"" + CONFIG, "\"federation_config_id\":\"nope"));
+        assertThrows(NetworkError.class, () -> client.getProviderLinkOffer(Sensitive.of(OFFER)));
     }
 
     @Test
@@ -240,6 +242,7 @@ class ProviderLinkStepUpTest {
         assertNull(old.stepUp());
         assertNull(old.firstPassword());
         assertNull(old.links().get(0).canStepUp());
+        assertFalse(old.managed());
         for (String[] row : new String[][] {{"password", "reset_mail", "true"},
                 {"a_method_added_later", "a_route_added_later", "false"}}) {
             answer(200, listing.replace("\"created_at\"", "\"can_step_up\":" + row[2] + ",\"created_at\"")
@@ -298,7 +301,7 @@ class ProviderLinkStepUpTest {
                     assertEquals(refusal.reason(), auth.reasonCode(), where);
                     assertEquals(refusal.error(), auth.errorCode(), where);
                     assertEquals("said", auth.serverMessage(), where);
-                } else if (thrown instanceof AuthzError authz && refusal.status() != 404) {
+                } else if (thrown instanceof AuthzError authz) {
                     assertEquals(refusal.reason(), authz.reasonCode(), where);
                     assertEquals(refusal.error(), authz.errorCode(), where);
                     assertEquals("said", authz.serverMessage(), where);
@@ -306,6 +309,34 @@ class ProviderLinkStepUpTest {
                 assertNoSecret(thrown);
             }
         }
+    }
+
+    /** §38.5 test 11. */
+    @Test
+    void anAccountWhoseLinksAProviderManages() throws Exception {
+        signIn();
+        String managed = "{\"links\":[],\"providers\":[],\"managed\":true}";
+        answer(200, managed);
+        assertTrue(client.listMyProviderLinks().managed());
+
+        for (String name : List.of("startProviderLinkWithProof", "unlinkProviderWithProof",
+                "linkProviderIdTokenWithProof", "acceptProviderLinkOffer")) {
+            answer(403, "{\"error\":\"step_up_unavailable\",\"message\":\"said\","
+                    + "\"reason_code\":\"managed_by_provider\"}");
+            int before = server.getRequestCount();
+            AuthzError refused = assertThrows(AuthzError.class, () -> operations().get(name).accept(client), name);
+            assertEquals("step_up_unavailable", refused.errorCode(), name);
+            assertEquals("managed_by_provider", refused.reasonCode(), name);
+            assertEquals("said", refused.serverMessage(), name);
+            assertEquals(before + 1, server.getRequestCount(), name);
+        }
+
+        // Nothing is refused locally: an administrator's invitation still works.
+        answer(200, START);
+        int before = server.getRequestCount();
+        client.startProviderLinkWithProof(CONFIG, "r", LinkProof.password(Sensitive.of(PW)),
+                Sensitive.of("invitation"));
+        assertEquals(before + 1, server.getRequestCount());
     }
 
     private static void assertNoSecret(Throwable thrown) {

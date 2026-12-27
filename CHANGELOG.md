@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed: only a confirmed logout is success (CONTRACT §9 rule 9, contract 1.75)
+
+- **Upgrade note:** `logout()` now throws when the refresh it needs is refused with `401` (before:
+  it returned), and for any answer of the logout other than `204`. The client is cleared either way.
+  After an exception, do not tell the person that they are signed out.
+- A refresh already running that fails, a `401` included, no longer ends the call: the logout is
+  sent once with the access token held.
+
+### Changed: the webhook signature header is read as the contract says (CONTRACT §13.3)
+
+- An element without `=` is a key with an empty value, so a bare `t` or `v2` counts; only spaces and
+  tabs are removed around keys and values. The 40 shared vectors pass.
+- The README deduplication example answers `503` for a delivery still in progress.
+
+### Added: `MyProviderLinks.managed()` (CONTRACT §38 rule 19)
+
+- `true` when a provider manages the account's links; `false` when the server does not send it.
+
+### Fixed: errors of the linking operations
+
+- A link offer description with a configuration id that is not a UUID is a `NetworkError`, not an
+  `IllegalArgumentException`.
+- A `404` of a linking call keeps the server's `error`, `reason_code` and `message`.
+
 ### Added: provider linking, step-up and link offers (CONTRACT §38, contract 1.75)
 
 - `startProviderLinkStepUp`, `completeProviderLinkStepUp` (`ProviderLinkStepUp`),

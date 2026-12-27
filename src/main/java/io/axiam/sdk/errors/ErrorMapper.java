@@ -80,22 +80,6 @@ public final class ErrorMapper {
     }
 
     /**
-     * Builds the {@link AuthzError} for a 403/409 response, parsing the
-     * server's structured authorization-denied body (CONTRACT.md &sect;2
-     * "Error Construction Rules"):
-     * {@code {"error":"authorization_denied","message":"...","action":"users:get","resource_id":"<uuid>"}}.
-     * {@code action} is present when known; {@code resource_id} is present
-     * only for a resource-scoped denial. Non-authz 403/409 bodies (or a
-     * missing/unparsable body) simply yield the message-only
-     * {@link AuthzError}, since {@code action}/{@code resource_id} are
-     * SHOULD-carry, not MUST-carry, fields.
-     *
-     * <p>Uses {@link Response#peekBody} — a non-destructive read — so this
-     * (unlike {@link #sanitize}) never consumes/closes the live response
-     * body as a side effect of error mapping, leaving it exactly as the
-     * caller received it.
-     */
-    /**
      * The mapping of a refused sign-in through a provider: {@link #fromHttpStatus}, with the link
      * offer of a {@code 409} (CONTRACT.md &sect;38.3).
      *
@@ -116,6 +100,22 @@ public final class ErrorMapper {
         return error;
     }
 
+    /**
+     * The {@code 404} of a call outside the management registry, with the body's {@code error},
+     * {@code reason_code} and {@code message} when it carries them.
+     *
+     * @param operation the operation that found nothing
+     * @param message   the caller-facing message
+     * @param response  the refused response
+     * @return the error to throw
+     */
+    public static NotFoundError notFound(String operation, String message, @Nullable Response response) {
+        NotFoundError error = new NotFoundError(operation, message);
+        JsonNode body = peekBody(response);
+        ((AuthzError) error).attach(text(body, "error"), text(body, "reason_code"), text(body, "message"));
+        return error;
+    }
+
     private static @Nullable JsonNode peekBody(@Nullable Response response) {
         if (response == null || response.body() == null) {
             return null;
@@ -132,6 +132,22 @@ public final class ErrorMapper {
         return value != null && value.isTextual() ? value.asText() : null;
     }
 
+    /**
+     * Builds the {@link AuthzError} for a 403/409 response, parsing the
+     * server's structured authorization-denied body (CONTRACT.md &sect;2
+     * "Error Construction Rules"):
+     * {@code {"error":"authorization_denied","message":"...","action":"users:get","resource_id":"<uuid>"}}.
+     * {@code action} is present when known; {@code resource_id} is present
+     * only for a resource-scoped denial. Non-authz 403/409 bodies (or a
+     * missing/unparsable body) simply yield the message-only
+     * {@link AuthzError}, since {@code action}/{@code resource_id} are
+     * SHOULD-carry, not MUST-carry, fields.
+     *
+     * <p>Uses {@link Response#peekBody} — a non-destructive read — so this
+     * (unlike {@link #sanitize}) never consumes/closes the live response
+     * body as a side effect of error mapping, leaving it exactly as the
+     * caller received it.
+     */
     private static AuthzError authzErrorFromBody(String message, @Nullable Response response) {
         if (response == null || response.body() == null) {
             return new AuthzError(message);

@@ -15,9 +15,14 @@ import java.util.List;
  * @param firstPassword with {@code unavailable}: how the account can get a password
  *                      ({@code reset_mail}, {@code verify_email_first}, {@code administrator} or a
  *                      route added later)
+ * @param managed       a provider manages the accounts it signs in: the account changes none of
+ *                      its links itself, and those calls are refused with reason code
+ *                      {@code managed_by_provider}. Only an administrator can change them (an
+ *                      invitation still works). {@code false} from a server that does not send it
  */
 public record MyProviderLinks(List<LinkedProvider> links, List<LinkableProvider> providers,
-                              @Nullable String stepUp, @Nullable String firstPassword) {
+                              @Nullable String stepUp, @Nullable String firstPassword,
+                              boolean managed) {
 
     /**
      * The members a server older than AXIAM 1.8.0 answers.
@@ -26,6 +31,6 @@ public record MyProviderLinks(List<LinkedProvider> links, List<LinkableProvider>
      * @param providers the providers that could be linked
      */
     public MyProviderLinks(List<LinkedProvider> links, List<LinkableProvider> providers) {
-        this(links, providers, null, null);
+        this(links, providers, null, null, false);
     }
 }

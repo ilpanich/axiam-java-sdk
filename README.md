@@ -132,6 +132,13 @@ See [`CONTRACT.md`](CONTRACT.md) for the full cross-language behavioral contract
 it discards the device token, sends nothing and succeeds. An application that holds a refresh token
 from CIBA or the device grant ends that grant with `revoke(...)`.
 
+**Only a `204` of the logout is success.** An expired or refused access token is renewed once,
+privately, and the logout is sent with the result. Every other answer throws, a refused refresh
+(`401`) included: it does not prove that the session is over, and no logout is then sent. If a
+refresh was already running and failed, the logout is still sent once with the access token held.
+**After a failed `logout()` do not tell the person that they are signed out.** Say that the sign-out
+could not be confirmed: the session may still be live at the server.
+
 ### §10.1 rule 9 — a real defect, fixed (contract 1.51, Breaking)
 
 `JwksVerifier.verifyAccessToken` — the entry point `AxiamAuthenticationFilter` (this
@@ -1398,7 +1405,7 @@ try {
     if (key == null) {
         handle(event);
         response.setStatus(200);
-    } else if (seen.claim(key, Duration.ofMinutes(5))) { // atomic set-if-absent, short lease
+    } else if (seen.claim(key, Duration.ofSeconds(30))) { // atomic set-if-absent, short lease
         try {
             handle(event); // throws on failure, so the delivery is retried
             seen.extend(key, Duration.ofHours(24));
@@ -1408,7 +1415,8 @@ try {
             throw e;
         }
     } else {
-        response.setStatus(seen.isDone(key) ? 200 : 409); // still running: let the sender retry
+        // Done: 2xx, without doing the work again. Still in progress: 503, so the server retries.
+        response.setStatus(seen.isDone(key) ? 200 : 503);
     }
 } catch (WebhookVerificationException e) {
     // e.reason() is a stable Reason code; e.getMessage() never contains the
@@ -1418,13 +1426,15 @@ try {
 ```
 
 **Deduplication.** The SDK ships no store; `seen` above is yours (for example Redis `SET NX PX`).
-The key is the webhook plus `deliveryId()`, only from a result verified with `v2`. Claim it
-atomically with a short lease, do the work, then extend the key to at least 24 hours and at least as
-long as the webhook retries; release it on failure. Checking first and marking afterwards lets two
-concurrent copies both do the work. A copy refused while the first is running is answered with a
-non-2xx status, so that the sender retries it if the first fails. Never key on the signature, `t` or
-the body. With a `v1` result there is no safe key (`deliveryId()` is `null`). Give each webhook its
-own secret.
+The key is the webhook plus `deliveryId()`, only from a result verified with `v2`. A key that is
+**done** is answered `2xx` without doing the work again. One that is **in progress** is answered
+`503`, so the server tries again. A **new** one is claimed atomically with a short lease, then the
+work is done, then the key is marked done and kept at least as long as the webhook retries and never
+under 24 hours; release it when the work fails. A `2xx` for a delivery still in progress loses the
+event if that work fails. The server retries at most `retry_policy.max_retries` times (5 by default,
+possibly 0), so the lease must be shorter than the retry time that remains. Never key on the
+signature, `t` or the body. With a `v1` result there is no safe key (`deliveryId()` is `null`).
+Give each webhook its own secret.
 
 **Event type after `v1`.** `type()` is then the string member `event` of the signed body, and
 AXIAM's user events have no such member, so expect `null`. Do not read the `X-Axiam-Event` header in
@@ -2265,7 +2275,17 @@ The released operations are unchanged; these are added, each with an `Async` twi
 - **Errors.** A `403` is an `AuthzError` with `errorCode()` `step_up_required` or
   `step_up_unavailable`, `reasonCode()` and `serverMessage()`. Whether an account without a password
   can set one by 'forgot password' depends on its providers. Show the server's message, or use
-  `firstPassword()`; do not add advice of your own.
+  `firstPassword()`; do not add advice of your own. What a person can do next depends on the reason
+  code: `sign_in_too_old`, sign out at the provider and try again; `sign_in_time_missing` or
+  `provider_cannot_prove_sign_in`, another linked provider or a password (set with an
+  administrator's help); `managed_by_provider`, only an administrator. A step-up return may carry
+  `error` instead of `code` (`another_identity`, `sign_in_time_missing`, `sign_in_too_old`,
+  `provider_error` or the provider's own): an open set. A refused completion uses up its `state`,
+  and a step-up start for an account that has a password is answered `400`.
+- **Managed accounts.** `listMyProviderLinks().managed()` is `true` when a provider manages the
+  account: it changes none of its links itself, and the server says so with `403`
+  `managed_by_provider`. Show the server's message and offer no other way. The SDK refuses nothing
+  locally: an administrator's invitation still works.
 - **Link offers.** A federation sign-in (`ssoComplete`, `ssoCompleteOauth2`, `ssoCompleteHandoff`)
   whose address already has an account is still refused with `409`; `AuthzError.linkOffer()` may now
   carry an offer. `getProviderLinkOffer` describes it, `declineProviderLinkOffer` deletes it and
@@ -2938,3 +2958,19 @@ memoized identically — asymmetric caching would leak which outcome occurred th
 Failures are never memoized: caching a transport error as a deny would turn a blip into a
 TTL-long outage. The memo is cleared on `login`, `verifyMfa`, `refresh` and `logout`, since
 entries are keyed by subject rather than by session. It is thread-safe.
+
+## Server behaviour to know (AXIAM 1.8.0 or later)
+
+- **Strict revocation over gRPC** refuses what REST refuses, with `UNAUTHENTICATED`: a user's token
+  whose session is over or cannot be read (it fails closed), and a user's token that names no
+  session, such as one of the device grant.
+- **`prompt` and `max_age=0`.** For a client registered to honour them, an authorization request
+  can end in `login_required`. Do not retry it automatically, and never send `axiam_login_hop` or
+  `axiam_consent_hop`.
+- **OPAQUE and the password sign-in.** If you fall back from a failed OPAQUE exchange to a password
+  sign-in, one mistyped password counts as **two** failed attempts.
+- **Apple sign-in settings.** Setting or clearing `apple_team_id` / `apple_key_id` on a federation
+  configuration needs `client_secret` in the same request, else `400`.
+- **Lock reports.** While a report is open, a `users.update` that sets `status` to `Active` or
+  `PendingVerification` answers `409`, as `users.unlock` does. After an unlock do not assume that
+  the account is `Active`: read `account_status` of the answer.

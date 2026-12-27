@@ -61,7 +61,7 @@ class LateRefreshTest {
                     release.await(10, TimeUnit.SECONDS);
                     return session(stale, "c-stale");
                 case "/api/v1/auth/logout":
-                    return new MockResponse()
+                    return new MockResponse().setResponseCode(204)
                             .addHeader("Set-Cookie", "axiam_access=; Max-Age=0; Path=/")
                             .addHeader("Set-Cookie", "axiam_refresh=; Max-Age=0; Path=/");
                 default:

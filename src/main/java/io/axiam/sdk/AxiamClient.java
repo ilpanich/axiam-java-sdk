@@ -1809,6 +1809,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * {@code POST /api/v1/auth/logout} (CONTRACT.md &sect;1) and clears
      * in-memory session state. The session id comes from the current access
      * token's {@code jti} claim.
+     *
+     * <p>The client is cleared whatever happens. Only a {@code 204} is success: after an
+     * exception, do not tell the person that they are signed out, because the session may still be
+     * live at the server.
      */
     public void logout() {
         ensureOpen();
@@ -1824,37 +1828,26 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     /**
      * Ends the departed session at the server. {@code POST /auth/logout} needs a valid access
      * token: without one, or on a {@code 401}, the session is refreshed once for this purpose alone.
-     * A refused refresh means the session is already over.
+     * Only a {@code 204} of the logout is a success: a refused refresh ({@code 401}) does not prove
+     * that the session is over.
      */
     private void endAtServer(Departure departure) {
         boolean refreshed = false;
         if (departure.inFlight() != null) {
             // never spend the same single-use refresh token twice
             refreshed = true;
-            Departure renewed = renewedBy(departure, departure.inFlight(), !departure.usable());
-            if (renewed == null) {
-                return;
-            }
-            departure = renewed;
+            departure = renewedBy(departure, departure.inFlight(), true);
         } else if (!departure.usable() && departure.canRefresh()) {
             refreshed = true;
-            Departure renewed = renewedBy(departure, refreshDetached(departure), true);
-            if (renewed == null) {
-                return;
-            }
-            departure = renewed;
+            departure = renewedBy(departure, refreshDetached(departure), false);
         }
         Response response = sendLogout(departure);
         try {
             if (response.code() == 401 && !refreshed && departure.canRefresh()) {
                 response.close();
-                Departure renewed = renewedBy(departure, refreshDetached(departure), true);
-                if (renewed == null) {
-                    return;
-                }
-                response = sendLogout(renewed);
+                response = sendLogout(renewedBy(departure, refreshDetached(departure), false));
             }
-            if (response.code() >= 300) {
+            if (response.code() != 204) {
                 throw ErrorMapper.fromHttpStatus(response.code(), "logout failed", response);
             }
             consumeBody(response);
@@ -1864,12 +1857,13 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     }
 
     /**
-     * The credentials to log out with after {@code refresh}: {@code null} if it was refused, so
-     * that nothing is left to end. A refresh that failed otherwise is reported, unless the access
-     * token held can still be used.
+     * The credentials to log out with after {@code refresh}. A refresh that failed, a {@code 401}
+     * included, is reported. After one that was already running ({@code inFlight}) the logout is
+     * still sent once with the access token held, if there is one.
      */
-    private @Nullable Departure renewedBy(Departure departure, CompletableFuture<Departure.Answer> refresh,
-            boolean needed) {
+    private Departure renewedBy(Departure departure, CompletableFuture<Departure.Answer> refresh,
+            boolean inFlight) {
+        boolean held = inFlight && departure.access() != null;
         Departure.Answer answer;
         try {
             long deadline = SessionState.totalTimeoutMillis(httpClient);
@@ -1878,25 +1872,22 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             Thread.currentThread().interrupt();
             throw new NetworkError("logout interrupted while waiting for the refresh", e);
         } catch (java.util.concurrent.ExecutionException | TimeoutException e) {
-            if (needed) {
-                throw new NetworkError("logout failed: the refresh it needs did not answer", e);
+            if (held) {
+                return departure;
             }
-            return departure;
-        }
-        if (answer.status() == 401) {
-            return null;
+            throw new NetworkError("logout failed: the refresh it needs did not answer", e);
         }
         Departure renewed = answer.status() < 300 ? departure.renewedBy(answer) : null;
         if (renewed != null) {
             return renewed;
         }
-        if (needed) {
-            if (answer.status() >= 300) {
-                throw ErrorMapper.fromHttpStatus(answer.status(), "logout failed: refresh refused", null);
-            }
-            throw new AuthError("logout failed: the refresh set no access token");
+        if (held) {
+            return departure;
         }
-        return departure;
+        if (answer.status() >= 300) {
+            throw ErrorMapper.fromHttpStatus(answer.status(), "logout failed: refresh refused", null);
+        }
+        throw new AuthError("logout failed: the refresh set no access token");
     }
 
     private CompletableFuture<Departure.Answer> refreshDetached(Departure departure) {
@@ -6511,8 +6502,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         try (Response http = executeRequest(builder.build())) {
             if (!http.isSuccessful()) {
                 if (http.code() == 404) {
-                    throw new io.axiam.sdk.errors.NotFoundError(operation,
-                            operation + ": not found (or not visible to this tenant)");
+                    throw ErrorMapper.notFound(operation,
+                            operation + ": not found (or not visible to this tenant)", http);
                 }
                 throw ErrorMapper.fromHttpStatus(http.code(), operation + " failed", http);
             }
@@ -6575,7 +6566,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             }
         }
         return new MyProviderLinks(List.copyOf(links), List.copyOf(providers),
-                textOrNull(wire, "step_up"), textOrNull(wire, "first_password"));
+                textOrNull(wire, "step_up"), textOrNull(wire, "first_password"),
+                wire != null && wire.path("managed").asBoolean(false));
     }
 
     /** {@code CompletableFuture} async twin of {@link #listMyProviderLinks}.
@@ -6957,10 +6949,16 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.put("offer", offer.expose());
         JsonNode wire = answered("getProviderLinkOffer",
                 linkCall("getProviderLinkOffer", "POST", LINK_OFFER_PATH, body));
-        String config = textOrNull(wire, "federation_config_id");
+        String configId = textOrNull(wire, "federation_config_id");
+        UUID config;
+        try {
+            config = configId == null ? null : UUID.fromString(configId);
+        } catch (IllegalArgumentException e) {
+            throw new NetworkError("getProviderLinkOffer: the server's answer could not be read", e);
+        }
         return new ProviderLinkOffer(wire.path("provider_name").asText(),
                 wire.path("provider_kind").asText(),
-                config == null ? null : UUID.fromString(config),
+                config,
                 wire.path("external_account").asText(), textOrNull(wire, "external_name"),
                 wire.path("email").asText(), wire.path("org_slug").asText(),
                 textOrNull(wire, "tenant_slug"), wire.path("expires_in_secs").asLong());
