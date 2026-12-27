@@ -1,5 +1,11 @@
 package io.axiam.sdk.management;
 
+import java.util.UUID;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+import io.axiam.sdk.management.models.AssignRoleToUserRequest;
+import io.axiam.sdk.management.models.AssignRoleToServiceAccountRequest;
+import io.axiam.sdk.management.models.AssignRoleToGroupRequest;
 import io.axiam.sdk.internal.LocalRefusal;
 import io.axiam.sdk.management.models.ParseSamlSpMetadata;
 import io.axiam.sdk.management.models.SamlServiceProviderDraft;
@@ -36,6 +42,34 @@ final class ManagementChecks {
         if (!xml && !url) {
             throw LocalRefusal.of(operation, "metadata_url",
                     "set exactly one of metadata_xml and metadata_url (CONTRACT.md §29.2)");
+        }
+    }
+
+    /**
+     * &sect;5.2.3 rule 1: the server refuses an empty {@code tenant_scope}, and leaving the
+     * field out instead would assign the role for every tenant of the organization. An empty
+     * list is refused here and nothing is sent; {@code null} means no restriction.
+     *
+     * @param operation the operation name
+     * @param body      the request body
+     */
+    static void tenantScopeNotEmpty(String operation, AssignRoleToUserRequest body) {
+        requireTenants(operation, body.tenantScope());
+    }
+
+    static void tenantScopeNotEmpty(String operation, AssignRoleToGroupRequest body) {
+        requireTenants(operation, body.tenantScope());
+    }
+
+    static void tenantScopeNotEmpty(String operation, AssignRoleToServiceAccountRequest body) {
+        requireTenants(operation, body.tenantScope());
+    }
+
+    private static void requireTenants(String operation, @Nullable List<UUID> scope) {
+        if (scope != null && scope.isEmpty()) {
+            throw LocalRefusal.of(operation, "tenant_scope",
+                    "an empty list names no tenant; pass null to assign for every tenant the role "
+                            + "reaches (CONTRACT.md §5.2.3)");
         }
     }
 

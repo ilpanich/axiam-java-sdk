@@ -556,6 +556,24 @@ public final class SessionState {
         }
     }
 
+    /**
+     * Refuses the challenge or pending setup of a sign-in that was overtaken: nothing may be
+     * continued from it (&sect;9 rule 10).
+     *
+     * @param signIn the sign-in that was answered
+     * @throws AuthError if a logout or close happened since it started, or a sign-in started
+     *                   after it has been adopted
+     */
+    public void requireWanted(SignIn signIn) {
+        synchronized (commitLock) {
+            requireNotEnded(signIn);
+            if (signIn.order() < lastAdopted) {
+                throw new AuthError("a sign-in started after this one has already signed in; "
+                        + "nothing may be continued from this one");
+            }
+        }
+    }
+
     private void requireNotEnded(SignIn signIn) {
         synchronized (commitLock) {
             if (signIn.endings() != endings) {

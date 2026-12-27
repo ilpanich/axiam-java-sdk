@@ -260,6 +260,9 @@ CALL_SITE_NOTES: dict[str, str] = {
 # the request body.
 PRECHECKS: dict[str, str] = {
     "saml.parse_sp_metadata": "parseSpMetadataExactlyOne",
+    "roles.assign_to_user": "tenantScopeNotEmpty",
+    "roles.assign_to_group": "tenantScopeNotEmpty",
+    "roles.assign_to_service_account": "tenantScopeNotEmpty",
 }
 
 # Contract 1.60 B6 / §34.2 P12.9: "cannot be built without" binds the constructor
@@ -1212,7 +1215,9 @@ def emit_omit_when_empty(type_name: str, fields: list[dict]) -> list[str]:
     named", and it would put the refused shape on the wire.
     """
     targets = [f for f in fields if f["name"] in OMIT_WHEN_EMPTY]
-    if not targets:
+    # An assignment REQUEST keeps the empty list, so that the operation can refuse it: dropping
+    # it there would assign the role for every tenant (PRECHECKS).
+    if not targets or type_name.startswith("AssignRoleTo"):
         return []
     out = ["", "    /**",
            "     * CONTRACT.md §5.2.3 rule 1: {@code tenant_scope: []} is refused with 400.",

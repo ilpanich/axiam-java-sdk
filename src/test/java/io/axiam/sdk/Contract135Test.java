@@ -289,16 +289,28 @@ class Contract135Test {
     // -----------------------------------------------------------------
 
     @Test
-    @DisplayName("§5.2.3 rule 1: an empty tenant_scope never reaches the wire")
-    void emptyTenantScopeIsDropped() {
-        // `[]` is refused with 400, and `List.of()` is the natural thing to
-        // pass for "no tenants named", so both spellings of absent must travel
-        // the same way: by not appearing.
-        assertNull(new AssignRoleToUserRequest(null, null, List.of(), UUID.randomUUID()).tenantScope());
-        assertNull(new AssignRoleToGroupRequest(
-                UUID.randomUUID(), null, null, List.of()).tenantScope());
-        assertNull(new AssignRoleToServiceAccountRequest(
-                null, null, UUID.randomUUID(), List.of()).tenantScope());
+    @DisplayName("§5.2.3 rule 1: an empty tenant_scope is refused, not dropped")
+    void emptyTenantScopeIsRefused() throws Exception {
+        // Leaving the field out would assign the role for every tenant, so an empty list is
+        // refused before any request.
+        try (MockWebServer server = new MockWebServer()) {
+            server.start();
+            AxiamClient client = AxiamClient.builder(server.url("/").toString(), "acme")
+                    .retryDisabled().build();
+            client.session().adoptAccessToken("token");
+            var roles = client.management().roles();
+            UUID id = UUID.randomUUID();
+            List<org.junit.jupiter.api.function.Executable> calls = List.of(
+                    () -> roles.assignToUser(id, new AssignRoleToUserRequest(null, null, List.of(), id)),
+                    () -> roles.assignToGroup(id, new AssignRoleToGroupRequest(id, null, null, List.of())),
+                    () -> roles.assignToServiceAccount(id,
+                            new AssignRoleToServiceAccountRequest(null, null, id, List.of())));
+            for (var call : calls) {
+                assertTrue(assertThrows(io.axiam.sdk.errors.ValidationError.class, call)
+                        .getMessage().contains("tenant_scope"));
+            }
+            assertEquals(0, server.getRequestCount());
+        }
     }
 
     @Test

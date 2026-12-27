@@ -266,6 +266,69 @@ class SessionMatrixTest {
         kind.signIn.accept(client);
     }
 
+    // §9 rule 10: a sign-in carries nothing of the session before it.
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void aSignInSendsNothingOfThePreviousSession(Kind kind) {
+        AxiamClient client = builder(kind).build();
+        server.who = "a";
+        server.answerOnce(LOGIN, server.session("a")
+                .addHeader("Set-Cookie", "axiam_csrf=previous; Path=/")
+                .addHeader("Set-Cookie", "axiam_fed_bind=binding; Path=/"));
+        client.login("a@example.com", "pw");
+        int before = server.requests.size();
+
+        signInAsB(client, kind);
+
+        List<RecordedRequest> sent = server.requests.subList(before, server.requests.size());
+        assertFalse(sent.isEmpty());
+        for (RecordedRequest request : sent) {
+            String path = request.getRequestUrl().encodedPath();
+            String cookie = String.valueOf(request.getHeader("Cookie"));
+            assertFalse(cookie.contains("axiam_access"), path);
+            assertFalse(cookie.contains("axiam_refresh"), path);
+            assertFalse(cookie.contains("axiam_csrf"), path);
+            assertNull(request.getHeader("X-CSRF-Token"), path);
+            assertNull(request.getHeader("Authorization"), path);
+            // the setup-token and device calls carry no cookie at all
+            if (kind != Kind.PASSKEY_SETUP && kind != Kind.DEVICE) {
+                assertEquals("axiam_fed_bind=binding", cookie, path);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"202,logout", "202,login", "403,logout", "403,login"})
+    void aLateChallengeIsRefused(int status, String how) throws Exception {
+        AxiamClient client = signedInAsA();
+        Gate gate = server.hold(LOGIN);
+        gate.answer = new MockResponse().setResponseCode(status).setBody(status == 202
+                ? "{\"mfa_required\":true,\"challenge_token\":\"c\"}"
+                : "{\"mfa_setup_required\":true,\"setup_token\":\"s\"}");
+        CompletableFuture<LoginResult> late = client.loginAsync("x@example.com", "pw");
+        gate.await();
+        if (how.equals("logout")) {
+            client.logout();
+        } else {
+            signInAsB(client, Kind.PASSWORD);
+        }
+        gate.release();
+
+        assertInstanceOf(AuthError.class, failureOf(late));
+    }
+
+    @Test
+    void opaqueLoginSurfacesTheMfaSetupBranch() {
+        AxiamClient client = builder().build();
+        server.answerOnce(Kind.OPAQUE.path, new MockResponse().setResponseCode(403)
+                .setBody("{\"mfa_setup_required\":true,\"setup_token\":\"s\"}"));
+
+        LoginResult result = client.loginOpaque("u@example.com", "pw".toCharArray());
+
+        assertTrue(result.mfaSetupRequired());
+    }
+
     private static <T> Throwable failureOf(CompletableFuture<T> future) {
         ExecutionException e = assertThrows(ExecutionException.class, () -> future.get(10, TimeUnit.SECONDS));
         return e.getCause();

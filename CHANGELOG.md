@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: a sign-in sends nothing of the previous session (CONTRACT §9 rule 10)
+
+- A sign-in request, the start of an OPAQUE login included, no longer carries the previous session's
+  access or refresh cookie, CSRF cookie or header, or bearer. The federation binding cookie is still
+  sent.
+- An MFA challenge or pending MFA setup answered after a logout, a close or a later sign-in is now
+  an `AuthError`.
+
+### Fixed: `loginOpaque` surfaces the pending MFA setup (§23.2)
+
+- **Upgrade note:** a `403 mfa_setup_required` from the OPAQUE login is now the same
+  `mfaSetupRequired()` result `login` returns, not an `AuthzError`. Check it before treating a
+  result as signed in, as for `login`.
+
+### Fixed: an empty tenant scope is refused, not dropped (CONTRACT §5.2.3)
+
+- **Upgrade note:** `assignToUser`, `assignToGroup` and `assignToServiceAccount` with
+  `tenantScope = List.of()` now throw `ValidationError` and send nothing. Before, the field was left
+  out, which assigns the role for every tenant it reaches. Pass `null` for that. The three request
+  records no longer turn an empty list into `null`.
+
 ### Added: the rest of contract 1.75
 
 - `tokenExchange(..., clientIp)`: the end user's address as your backend saw it, sent as

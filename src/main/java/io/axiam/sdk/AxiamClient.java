@@ -1681,6 +1681,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             if (response.code() == 202) {
                 JsonNode wire = readJson(response);
                 String challengeToken = wire.path("challenge_token").asText();
+                session.requireWanted(signIn);
                 return new LoginResult(true, Sensitive.of(challengeToken), null);
             }
             if (response.code() == 403) {
@@ -1700,6 +1701,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 // becoming a parse failure.
                 Sensitive setupToken = readSetupToken(response);
                 if (setupToken != null) {
+                    session.requireWanted(signIn);
                     return LoginResult.mfaSetupRequired(setupToken);
                 }
                 throw ErrorMapper.fromHttpStatus(403, "login failed", response);
@@ -2102,11 +2104,20 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
 
         try (Response response = executeSignIn(OPAQUE_LOGIN_FINISH_PATH, body, false, signIn)) {
             int code = response.code();
+            // §23.2: the same 200/202/403 union as login, the pending MFA setup included.
+            if (code == 403) {
+                Sensitive setupToken = readSetupToken(response);
+                if (setupToken != null) {
+                    session.requireWanted(signIn);
+                    return LoginResult.mfaSetupRequired(setupToken);
+                }
+            }
             if (code != 200 && code != 202) {
                 throw ErrorMapper.fromHttpStatus(code, "OPAQUE login/finish failed", response);
             }
             if (code == 202) {
                 JsonNode wire = readJson(response);
+                session.requireWanted(signIn);
                 return new LoginResult(true,
                         Sensitive.of(wire.path("challenge_token").asText()), null);
             }

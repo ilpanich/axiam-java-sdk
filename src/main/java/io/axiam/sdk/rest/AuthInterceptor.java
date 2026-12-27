@@ -90,7 +90,10 @@ public final class AuthInterceptor implements Interceptor {
             }
         }
         long sentUnder = made != null ? made.generation() : session.sessionGeneration();
-        boolean isSignIn = original.tag(io.axiam.sdk.internal.SignIn.class) != null;
+        // §9 rule 10: a sign-in (the OPAQUE start included) carries nothing of the session
+        // before it: no session cookie, CSRF header or bearer.
+        boolean isSignIn = original.tag(io.axiam.sdk.internal.SignIn.class) != null
+                || encodedPath.endsWith("/api/v1/auth/opaque/login/start");
         // §9 rule 9: after logout or close an authenticated call fails here, with no wire call.
         if (session.isBaseHost(original.url().host()) && original.header("Authorization") == null
                 && needsSession(encodedPath) && session.isSignedOut()) {
@@ -184,11 +187,11 @@ public final class AuthInterceptor implements Interceptor {
             // N4.1: the device POST authenticates by mTLS alone — a bearer token
             // (or CSRF token) left over from an earlier cookie/bearer session must
             // not ride along on the very call that means to replace it.
-            if (access != null && !isSessionlessSetupCall && !isDeviceAuthCall && !isOauth2Call) {
+            if (access != null && !isSignIn && !isSessionlessSetupCall && !isDeviceAuthCall && !isOauth2Call) {
                 builder.header("Authorization", "Bearer " + access);
             }
             String csrf = session.csrfToken();
-            if (csrf != null && !isSessionlessSetupCall && !isDeviceAuthCall && !isOauth2Call
+            if (csrf != null && !isSignIn && !isSessionlessSetupCall && !isDeviceAuthCall && !isOauth2Call
                     && STATE_CHANGING_METHODS.contains(original.method())) {
                 builder.header("X-CSRF-Token", csrf);
             }
@@ -212,10 +215,13 @@ public final class AuthInterceptor implements Interceptor {
         // device token is adopted, not only the call that adopted it.
         // CONTRACT.md §6.1 rule 11, §12.1 rule 3 (contract 1.63): no axiam_* session cookie and
         // no X-CSRF-Token on any /oauth2/* request, whatever session the client holds.
-        Chain effectiveChain = (isSessionlessSetupCall || isDeviceAuthCall || isOauth2Call
-                || (sameHost && hasAdoptedDeviceToken))
-                ? chain.withCookieJar(new LoadSuppressedCookieJar(chain.getCookieJar()))
-                : chain;
+        Chain effectiveChain = chain;
+        if (isSessionlessSetupCall || isDeviceAuthCall || isOauth2Call
+                || (sameHost && hasAdoptedDeviceToken && !isSignIn)) {
+            effectiveChain = chain.withCookieJar(new LoadSuppressedCookieJar(chain.getCookieJar()));
+        } else if (isSignIn) {
+            effectiveChain = chain.withCookieJar(new SignInCookieJar(chain.getCookieJar()));
+        }
 
         return effectiveChain.proceed(builder.build());
     }
@@ -234,6 +240,34 @@ public final class AuthInterceptor implements Interceptor {
                 || operation.equals("auth/mfa/enroll") || operation.equals("auth/mfa/confirm")
                 || operation.startsWith("auth/webauthn/register/")
                 || operation.startsWith("auth/webauthn/credentials");
+    }
+
+    /**
+     * The jar of a sign-in (&sect;9 rule 10): the previous session's cookies are not sent; the
+     * others, the federation browser binding among them, are.
+     */
+    private static final class SignInCookieJar implements CookieJar {
+
+        private static final Set<String> SESSION_COOKIES =
+                Set.of("axiam_access", "axiam_refresh", "axiam_csrf");
+
+        private final CookieJar delegate;
+
+        SignInCookieJar(CookieJar delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public void saveFromResponse(HttpUrl url, List<Cookie> cookies) {
+            delegate.saveFromResponse(url, cookies);
+        }
+
+        @Override
+        public List<Cookie> loadForRequest(HttpUrl url) {
+            return delegate.loadForRequest(url).stream()
+                    .filter(cookie -> !SESSION_COOKIES.contains(cookie.name()))
+                    .toList();
+        }
     }
 
     /**
