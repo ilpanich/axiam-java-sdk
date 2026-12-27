@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: a tenant given as a UUID is sent as `tenant_id` (CONTRACT §5.1)
+
+- A client built with a tenant UUID sent it as `tenant_slug`, so the password sign-in failed with
+  "login failed". The password and OPAQUE sign-in, OPAQUE registration, passkey sign-in and
+  password reset now send `tenant_id` for a UUID. A slug is sent as before.
+
+### Added
+
+- `opaque.OpaqueEnrollment.toManagementModel()` gives the type `CreateUserRequest.opaque` takes.
+
 ### Fixed: an empty tenant scope is refused, not dropped (CONTRACT §5.2.3 rule 1)
 
 - A role manifest no longer carries an empty `tenant_scope` the server holds as an absent one, which

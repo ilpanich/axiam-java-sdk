@@ -1663,7 +1663,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
 
     private LoginResult login(String email, String password, SignIn signIn) {
         ObjectNode body = MAPPER.createObjectNode();
-        body.put("tenant_slug", tenantId);
+        putConfiguredTenant(body);
         UUID orgId = session.configuredOrgId();
         String orgSlug = session.configuredOrgSlug();
         if (orgId != null) {
@@ -2299,10 +2299,22 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         return body;
     }
 
+    /**
+     * The tenant the client was constructed with, by the member that fits it (CONTRACT.md
+     * &sect;5.1): a UUID is a {@code tenant_id}, anything else a {@code tenant_slug}.
+     */
+    private void putConfiguredTenant(ObjectNode body) {
+        if (UUID_PATTERN.matcher(tenantId).matches()) {
+            body.put("tenant_id", tenantId);
+        } else {
+            body.put("tenant_slug", tenantId);
+        }
+    }
+
     /** The tenant/org fields every OPAQUE request carries. */
     private ObjectNode opaqueWorkspaceBody() {
         ObjectNode body = MAPPER.createObjectNode();
-        body.put("tenant_slug", tenantId);
+        putConfiguredTenant(body);
         UUID orgId = session.configuredOrgId();
         String orgSlug = session.configuredOrgSlug();
         if (orgId != null) {
@@ -6393,8 +6405,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         String tenantSlug = workspace == null ? null : workspace.tenantSlug();
         if (tenantUuid != null) {
             body.put("tenant_id", tenantUuid.toString());
+        } else if (tenantSlug != null) {
+            body.put("tenant_slug", tenantSlug);
         } else {
-            body.put("tenant_slug", tenantSlug != null ? tenantSlug : tenantId);
+            putConfiguredTenant(body);
         }
         return body;
     }
@@ -7252,8 +7266,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
         if (request.tenantId() != null) {
             body.put("tenant_id", request.tenantId().toString());
+        } else if (request.tenantSlug() != null) {
+            body.put("tenant_slug", request.tenantSlug());
         } else {
-            body.put("tenant_slug", request.tenantSlug() != null ? request.tenantSlug() : tenantId);
+            putConfiguredTenant(body);
         }
         postExpectingNoContent(RESET_PATH, body, "requestPasswordReset");
     }

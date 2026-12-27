@@ -26,6 +26,16 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 public record OpaqueEnrollment(String opaqueSession, String registrationRecord) {
 
     /**
+     * This enrolment as the type the generated management requests carry, for
+     * {@code CreateUserRequest}'s {@code opaque} member.
+     *
+     * @return the same two values
+     */
+    public io.axiam.sdk.management.models.OpaqueEnrollment toManagementModel() {
+        return new io.axiam.sdk.management.models.OpaqueEnrollment(opaqueSession, registrationRecord);
+    }
+
+    /**
      * Renders this enrolment as the JSON object the password-setting endpoints
      * accept.
      *

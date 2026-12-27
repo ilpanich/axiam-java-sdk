@@ -1975,6 +1975,14 @@ OpaqueEnrollment enrolment = client.opaqueEnrollment(newPassword);
 request.set("opaque", enrolment.toJson(mapper));
 ```
 
+The typed management API takes its own type for the same two values; convert with
+`toManagementModel()`:
+
+```java
+io.axiam.sdk.management.models.OpaqueEnrollment opaque =
+        client.opaqueEnrollment(newPassword).toManagementModel(); // CreateUserRequest.opaque
+```
+
 Note the arguments that are gone. There is no `identity`: the SRP version
 required the account's canonical **username**, and an email there produced a
 verifier no login could ever satisfy — and renaming a user invalidated their
