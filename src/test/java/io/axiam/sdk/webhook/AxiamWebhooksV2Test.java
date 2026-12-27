@@ -109,7 +109,7 @@ class AxiamWebhooksV2Test {
 
     @Test
     void everySharedVector() throws IOException {
-        assertEquals(17, VECTORS.get("cases").size());
+        assertEquals(40, VECTORS.get("cases").size());
         for (JsonNode c : VECTORS.get("cases")) {
             run(c);
         }

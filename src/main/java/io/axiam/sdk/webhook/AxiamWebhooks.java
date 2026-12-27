@@ -38,7 +38,8 @@ import java.util.Objects;
  * <p><strong>Deduplication.</strong> The SDK ships no store. The key is the webhook plus
  * {@link WebhookEvent#deliveryId()}, only from a result verified with {@code v2}; keep it at
  * least as long as the webhook retries and never less than 24 hours; mark it done after the
- * work succeeded; never key on the signature, {@code t} or the body.
+ * work succeeded; answer a done key with {@code 2xx} and one still in progress with
+ * {@code 503}; never key on the signature, {@code t} or the body.
  *
  * <p>Without this class every integrator hand-rolls the HMAC comparison (or
  * skips it) &mdash; this is the gap &sect;13 closes.
@@ -267,6 +268,19 @@ public final class AxiamWebhooks {
         }
     }
 
+    /** {@code value} without the spaces and tabs around it. */
+    private static String trimBlanks(String value) {
+        int from = 0;
+        int to = value.length();
+        while (from < to && (value.charAt(from) == ' ' || value.charAt(from) == '\t')) {
+            from++;
+        }
+        while (to > from && (value.charAt(to - 1) == ' ' || value.charAt(to - 1) == '\t')) {
+            to--;
+        }
+        return value.substring(from, to);
+    }
+
     /**
      * Splits {@code header} into comma-separated {@code key=value} pairs and
      * extracts exactly one {@code t} and every {@code v1} and {@code v2} (CONTRACT.md
@@ -288,13 +302,11 @@ public final class AxiamWebhooks {
         List<String> v2 = new ArrayList<>();
 
         for (String part : header.split(",", -1)) {
-            String trimmed = part.strip();
-            int eq = trimmed.indexOf('=');
-            if (eq < 0) {
-                continue;
-            }
-            String key = trimmed.substring(0, eq);
-            String value = trimmed.substring(eq + 1);
+            // An element without "=" is a key with an empty value; spaces and tabs around a key
+            // and a value are removed; unknown keys, the empty one included, are ignored.
+            int eq = part.indexOf('=');
+            String key = trimBlanks(eq < 0 ? part : part.substring(0, eq));
+            String value = eq < 0 ? "" : trimBlanks(part.substring(eq + 1));
             if ("t".equals(key)) {
                 if (haveTimestamp) {
                     // More than one t is ambiguous — fail closed rather
