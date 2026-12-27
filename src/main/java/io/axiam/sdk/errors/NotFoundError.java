@@ -17,8 +17,6 @@ public final class NotFoundError extends AuthzError {
 
     /** The registry operation that found nothing, e.g. {@code "users.get"}. */
     private final String operation;
-    /** The body's {@code error} member. */
-    private final @Nullable String errorCode;
 
     /**
      * Creates a {@code NotFoundError} for a management operation.
@@ -28,7 +26,8 @@ public final class NotFoundError extends AuthzError {
      * @param message the full, caller-facing description
      */
     public NotFoundError(String operation, String message) {
-        this(operation, message, null);
+        super(message);
+        this.operation = operation;
     }
 
     /**
@@ -38,21 +37,11 @@ public final class NotFoundError extends AuthzError {
      * @param message   the full, caller-facing description
      * @param errorCode the {@code error} member of the {@code 404} body, or {@code null}; AXIAM's
      *                  own {@code 404} carries {@code not_found}, a proxy's or an ingress's page
-     *                  carries none and says nothing about the resource
+     *                  carries none and says nothing about the resource ({@link #errorCode()})
      */
     public NotFoundError(String operation, String message, @Nullable String errorCode) {
-        super(message);
-        this.operation = operation;
-        this.errorCode = errorCode;
-    }
-
-    /**
-     * Returns the {@code error} member of the {@code 404} body.
-     *
-     * @return the code, or {@code null} when the body had none
-     */
-    public @Nullable String errorCode() {
-        return errorCode;
+        this(operation, message);
+        attach(errorCode, null, null);
     }
 
     /**

@@ -2,6 +2,7 @@ package io.axiam.sdk.errors;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.axiam.sdk.Sensitive;
 import okhttp3.Headers;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
@@ -64,10 +65,16 @@ public final class ErrorMapper {
      */
     public static RuntimeException fromHttpStatus(int status, String message, @Nullable Response response) {
         if (status == 401) {
-            return new AuthError(message);
+            AuthError error = new AuthError(message);
+            JsonNode body = peekBody(response);
+            error.attach(text(body, "error"), text(body, "reason_code"), text(body, "message"));
+            return error;
         }
         if (status == 403 || status == 409) {
-            return authzErrorFromBody(message, response);
+            AuthzError error = authzErrorFromBody(message, response);
+            JsonNode body = peekBody(response);
+            error.attach(text(body, "error"), text(body, "reason_code"), text(body, "message"));
+            return error;
         }
         return fromHttpResponse(status, message, response);
     }
@@ -88,6 +95,43 @@ public final class ErrorMapper {
      * body as a side effect of error mapping, leaving it exactly as the
      * caller received it.
      */
+    /**
+     * The mapping of a refused sign-in through a provider: {@link #fromHttpStatus}, with the link
+     * offer of a {@code 409} (CONTRACT.md &sect;38.3).
+     *
+     * @param status   the HTTP status
+     * @param message  the caller-facing message
+     * @param response the refused response
+     * @return the error to throw
+     */
+    public static RuntimeException fromFederationSignIn(int status, String message,
+                                                        @Nullable Response response) {
+        RuntimeException error = fromHttpStatus(status, message, response);
+        if (status == 409 && error instanceof AuthzError refused) {
+            String offer = text(peekBody(response), "link_offer");
+            if (offer != null && !offer.isEmpty()) {
+                refused.attachLinkOffer(Sensitive.of(offer));
+            }
+        }
+        return error;
+    }
+
+    private static @Nullable JsonNode peekBody(@Nullable Response response) {
+        if (response == null || response.body() == null) {
+            return null;
+        }
+        try {
+            return JSON.readTree(response.peekBody(MAX_AUTHZ_BODY_PEEK_BYTES).string());
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static @Nullable String text(@Nullable JsonNode body, String member) {
+        JsonNode value = body == null ? null : body.get(member);
+        return value != null && value.isTextual() ? value.asText() : null;
+    }
+
     private static AuthzError authzErrorFromBody(String message, @Nullable Response response) {
         if (response == null || response.body() == null) {
             return new AuthzError(message);

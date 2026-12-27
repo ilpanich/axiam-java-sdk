@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: provider linking, step-up and link offers (CONTRACT §38, contract 1.75)
+
+- `startProviderLinkStepUp`, `completeProviderLinkStepUp` (`ProviderLinkStepUp`),
+  `startProviderLinkWithProof`, `unlinkProviderWithProof`, `startNativeProviderLink`
+  (`ProviderNativeLinkStart`), `linkProviderIdTokenWithProof`, `LinkProof` with
+  `LinkProof.password` and `LinkProof.stepUpToken`; each operation has an `Async` twin.
+- `getProviderLinkOffer` (`ProviderLinkOffer`), `declineProviderLinkOffer`,
+  `acceptProviderLinkOffer`, each with an `Async` twin.
+- `AuthzError.errorCode()`, `reasonCode()`, `serverMessage()`, `linkOffer()`; `AuthError.errorCode()`,
+  `reasonCode()`, `serverMessage()`.
+- **Source:** the records `MyProviderLinks` (`stepUp`, `firstPassword`) and `LinkedProvider`
+  (`canStepUp`) have new components. The old constructors stay; code that destructures them with a
+  record pattern must name the new components.
+- Each new operation is sent once; a `401` starts no refresh.
+
+### Fixed: a provider-link write without a password is not sent again
+
+- `completeProviderLink` (and any §38 write whose body had no `current_password`) was refreshed and
+  re-sent after a `401`. No §38 write is now.
+
 ### Fixed: a manifest `apply` treats a `404` on an unassign as removed
 
 - A 1.75 server answers `404` when a role is unassigned on a scope the subject does not hold it on.

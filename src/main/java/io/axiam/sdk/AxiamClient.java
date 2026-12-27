@@ -59,6 +59,9 @@ import io.axiam.sdk.account.PasswordResetContext;
 import io.axiam.sdk.account.PasswordResetRequest;
 import io.axiam.sdk.account.ProviderLinkResult;
 import io.axiam.sdk.account.ProviderLinkStart;
+import io.axiam.sdk.account.ProviderLinkOffer;
+import io.axiam.sdk.account.ProviderLinkStepUp;
+import io.axiam.sdk.account.ProviderNativeLinkStart;
 import io.axiam.sdk.opaque.KsfParams;
 import io.axiam.sdk.opaque.LoginExchange;
 import io.axiam.sdk.opaque.Opaque;
@@ -3279,7 +3282,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         SignIn signIn = session.beginSignIn();
         try (Response response = executeSignIn(SSO_CALLBACK_PATH, body, false, signIn)) {
             if (!response.isSuccessful()) {
-                throw ErrorMapper.fromHttpStatus(response.code(), "ssoComplete request failed", response);
+                throw ErrorMapper.fromFederationSignIn(response.code(), "ssoComplete request failed", response);
             }
             JsonNode wire = readJson(response);
             // CONTRACT.md §5.2 rule 1: this response reports no
@@ -3469,7 +3472,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         SignIn signIn = session.beginSignIn();
         try (Response response = executeSignIn(path, body, false, signIn)) {
             if (!response.isSuccessful()) {
-                throw ErrorMapper.fromHttpStatus(response.code(), operation + " request failed", response);
+                throw ErrorMapper.fromFederationSignIn(response.code(), operation + " request failed", response);
             }
             JsonNode wire = readJson(response);
             SsoCompleteResult completed = new SsoCompleteResult(
@@ -6477,9 +6480,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private static final String FEDERATION_LINKS_PATH = "/api/v1/users/me/federation-links";
 
     /**
-     * One §38 self-service call. No retry (rule 12): a single attempt, mapped per §38.2, with the
-     * {@code NoReplayTag} on anything carrying {@code current_password} so the §9 guard does not
-     * re-send it. Nothing about the body is ever put in an error message.
+     * One §38 call. No retry (rule 12): a single attempt, mapped per §38.2, with the
+     * {@code NoReplayTag} on every write so the §9 guard does not re-send it. Nothing about the
+     * body is ever put in an error message.
      */
     private @Nullable JsonNode linkCall(String operation, String method, String path,
                                         @Nullable ObjectNode body) {
@@ -6495,10 +6498,11 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 throw new NetworkError(operation + ": failed to encode request", e);
             }
             builder.method(method, RequestBody.create(payload, JSON));
-            if (body.has("current_password")) {
-                builder.tag(io.axiam.sdk.internal.NoReplayTag.class,
-                        new io.axiam.sdk.internal.NoReplayTag());
-            }
+        }
+        // §38.1 rule 12: no write of this section is re-sent after a 401.
+        if (!"GET".equals(method)) {
+            builder.tag(io.axiam.sdk.internal.NoReplayTag.class,
+                    new io.axiam.sdk.internal.NoReplayTag());
         }
         if (actingTenant != null) {
             builder.tag(io.axiam.sdk.internal.ActingTenantTag.class,
@@ -6528,7 +6532,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 n.path("provider_kind").asText(),
                 n.path("external_account").asText(),
                 email == null || email.isNull() ? null : email.asText(),
-                n.path("created_at").asText());
+                n.path("created_at").asText(),
+                n.path("can_step_up").isBoolean() ? n.path("can_step_up").asBoolean() : null);
     }
 
     private static ProviderLinkResult linkResultOf(@Nullable JsonNode wire) {
@@ -6569,7 +6574,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                         n.path("linkable_with_native_token").asBoolean(false)));
             }
         }
-        return new MyProviderLinks(List.copyOf(links), List.copyOf(providers));
+        return new MyProviderLinks(List.copyOf(links), List.copyOf(providers),
+                textOrNull(wire, "step_up"), textOrNull(wire, "first_password"));
     }
 
     /** {@code CompletableFuture} async twin of {@link #listMyProviderLinks}.
@@ -6727,6 +6733,301 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             String provider, Sensitive idToken, Sensitive nonce, Sensitive currentPassword) {
         return CompletableFuture.supplyAsync(
                 () -> linkProviderIdToken(provider, idToken, nonce, currentPassword));
+    }
+
+    private static final String LINK_OFFER_PATH = "/api/v1/auth/federation/link-offer";
+
+    private static @Nullable String textOrNull(@Nullable JsonNode wire, String member) {
+        JsonNode value = wire == null ? null : wire.get(member);
+        return value != null && value.isTextual() ? value.asText() : null;
+    }
+
+    private static JsonNode answered(String operation, @Nullable JsonNode wire) {
+        if (wire == null) {
+            throw new NetworkError(operation + ": the server's answer was empty");
+        }
+        return wire;
+    }
+
+    private static ProviderLinkStart linkStartOf(String operation, @Nullable JsonNode answer) {
+        JsonNode wire = answered(operation, answer);
+        return new ProviderLinkStart(wire.path("authorize_url").asText(),
+                wire.path("state").asText(), wire.path("expires_in_secs").asLong());
+    }
+
+    private static void prove(ObjectNode body, LinkProof proof) {
+        body.put(proof.member(), proof.value().expose());
+    }
+
+    /**
+     * {@code POST /api/v1/users/me/federation-links/step-up/start} (contract 1.75): a new sign-in
+     * at a provider that is already linked, to confirm a change without a password.
+     *
+     * <p>Send the browser to {@code authorizeUrl} and finish with
+     * {@link #completeProviderLinkStepUp} <strong>on this same client</strong>: the start sets the
+     * browser-binding cookie. Sent once. A {@code 403} with {@code step_up_unavailable} says why in
+     * {@code reasonCode()}.
+     *
+     * @param linkId      the link whose provider to sign in at
+     * @param redirectUri the callback, verbatim
+     * @return the URL to send the browser to, the state, and its lifetime
+     */
+    public ProviderLinkStart startProviderLinkStepUp(UUID linkId, String redirectUri) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("link_id", linkId.toString());
+        body.put("redirect_uri", redirectUri);
+        return linkStartOf("startProviderLinkStepUp", linkCall("startProviderLinkStepUp", "POST",
+                FEDERATION_LINKS_PATH + "/step-up/start", body));
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #startProviderLinkStepUp}.
+     *
+     * @param linkId as for {@link #startProviderLinkStepUp}
+     * @param redirectUri as for {@link #startProviderLinkStepUp}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderLinkStart> startProviderLinkStepUpAsync(UUID linkId, String redirectUri) {
+        return CompletableFuture.supplyAsync(() -> startProviderLinkStepUp(linkId, redirectUri));
+    }
+
+    /**
+     * {@code POST /api/v1/users/me/federation-links/step-up/complete} (contract 1.75). Returns the
+     * token to pass, as {@link LinkProof#stepUpToken}, to one change. Sent once.
+     *
+     * @param state the state from {@link #startProviderLinkStepUp}
+     * @param code  the provider's authorization code
+     * @return the step-up token and its lifetime
+     */
+    public ProviderLinkStepUp completeProviderLinkStepUp(String state, Sensitive code) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("state", state);
+        body.put("code", code.expose());
+        JsonNode wire = answered("completeProviderLinkStepUp", linkCall("completeProviderLinkStepUp",
+                "POST", FEDERATION_LINKS_PATH + "/step-up/complete", body));
+        return new ProviderLinkStepUp(Sensitive.of(wire.path("step_up_token").asText()),
+                wire.path("expires_in_secs").asLong());
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #completeProviderLinkStepUp}.
+     *
+     * @param state as for {@link #completeProviderLinkStepUp}
+     * @param code as for {@link #completeProviderLinkStepUp}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderLinkStepUp> completeProviderLinkStepUpAsync(String state, Sensitive code) {
+        return CompletableFuture.supplyAsync(() -> completeProviderLinkStepUp(state, code));
+    }
+
+    /**
+     * {@link #startProviderLink} with a {@link LinkProof} in place of the password (contract 1.75).
+     * Sent once.
+     *
+     * @param federationConfigId the provider to link
+     * @param redirectUri        the callback, verbatim
+     * @param proof              the password or the step-up token
+     * @param invitationToken    an administrator's invitation token, or {@code null}
+     * @return the URL to send the browser to, the state, and its lifetime
+     */
+    public ProviderLinkStart startProviderLinkWithProof(UUID federationConfigId, String redirectUri,
+                                                        LinkProof proof,
+                                                        @Nullable Sensitive invitationToken) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("federation_config_id", federationConfigId.toString());
+        body.put("redirect_uri", redirectUri);
+        prove(body, proof);
+        if (invitationToken != null) {
+            body.put("invitation_token", invitationToken.expose());
+        }
+        return linkStartOf("startProviderLinkWithProof", linkCall("startProviderLinkWithProof",
+                "POST", FEDERATION_LINKS_PATH + "/start", body));
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #startProviderLinkWithProof}.
+     *
+     * @param federationConfigId as for {@link #startProviderLinkWithProof}
+     * @param redirectUri as for {@link #startProviderLinkWithProof}
+     * @param proof as for {@link #startProviderLinkWithProof}
+     * @param invitationToken as for {@link #startProviderLinkWithProof}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderLinkStart> startProviderLinkWithProofAsync(UUID federationConfigId, String redirectUri, LinkProof proof, @Nullable Sensitive invitationToken) {
+        return CompletableFuture.supplyAsync(() -> startProviderLinkWithProof(federationConfigId, redirectUri, proof, invitationToken));
+    }
+
+    /**
+     * {@link #unlinkProvider} with a {@link LinkProof} in place of the password (contract 1.75).
+     * Sent once.
+     *
+     * @param linkId the link to remove
+     * @param proof  the password or the step-up token
+     */
+    public void unlinkProviderWithProof(UUID linkId, LinkProof proof) {
+        ObjectNode body = MAPPER.createObjectNode();
+        prove(body, proof);
+        linkCall("unlinkProviderWithProof", "DELETE", FEDERATION_LINKS_PATH + "/" + linkId, body);
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #unlinkProviderWithProof}.
+     *
+     * @param linkId as for {@link #unlinkProviderWithProof}
+     * @param proof as for {@link #unlinkProviderWithProof}
+     * @return a future completing when the call succeeds
+     */
+    public CompletableFuture<Void> unlinkProviderWithProofAsync(UUID linkId, LinkProof proof) {
+        return CompletableFuture.runAsync(() -> unlinkProviderWithProof(linkId, proof));
+    }
+
+    /**
+     * {@code POST /api/v1/users/me/federation-links/native/start} (contract 1.75): begin a native
+     * link. Give {@code nonceSha256} to the provider's SDK, then call
+     * {@link #linkProviderIdTokenWithProof} with the {@code nonce} and {@code state}. Sent once.
+     *
+     * @param provider the provider configuration UUID or slug
+     * @return the state, the nonce pair and the lifetime
+     */
+    public ProviderNativeLinkStart startNativeProviderLink(String provider) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("provider", provider);
+        JsonNode wire = answered("startNativeProviderLink", linkCall("startNativeProviderLink",
+                "POST", FEDERATION_LINKS_PATH + "/native/start", body));
+        return new ProviderNativeLinkStart(wire.path("state").asText(),
+                Sensitive.of(wire.path("nonce").asText()), wire.path("nonce_sha256").asText(),
+                wire.path("expires_in_secs").asLong());
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #startNativeProviderLink}.
+     *
+     * @param provider as for {@link #startNativeProviderLink}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderNativeLinkStart> startNativeProviderLinkAsync(String provider) {
+        return CompletableFuture.supplyAsync(() -> startNativeProviderLink(provider));
+    }
+
+    /**
+     * {@link #linkProviderIdToken} with a {@link LinkProof} and, after
+     * {@link #startNativeProviderLink}, its {@code state} (contract 1.75). Sent once.
+     *
+     * @param provider the provider configuration UUID or slug
+     * @param idToken  the provider's ID token
+     * @param nonce    the raw nonce
+     * @param proof    the password or the step-up token
+     * @param state    the state of {@link #startNativeProviderLink}, or {@code null} to send none
+     * @return the link and whether it already existed
+     */
+    public ProviderLinkResult linkProviderIdTokenWithProof(String provider, Sensitive idToken,
+                                                           Sensitive nonce, LinkProof proof,
+                                                           @Nullable String state) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("provider", provider);
+        body.put("id_token", idToken.expose());
+        body.put("nonce", nonce.expose());
+        if (state != null) {
+            body.put("state", state);
+        }
+        prove(body, proof);
+        return linkResultOf(linkCall("linkProviderIdTokenWithProof", "POST",
+                FEDERATION_LINKS_PATH + "/native", body));
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #linkProviderIdTokenWithProof}.
+     *
+     * @param provider as for {@link #linkProviderIdTokenWithProof}
+     * @param idToken as for {@link #linkProviderIdTokenWithProof}
+     * @param nonce as for {@link #linkProviderIdTokenWithProof}
+     * @param proof as for {@link #linkProviderIdTokenWithProof}
+     * @param state as for {@link #linkProviderIdTokenWithProof}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderLinkResult> linkProviderIdTokenWithProofAsync(String provider, Sensitive idToken, Sensitive nonce, LinkProof proof, @Nullable String state) {
+        return CompletableFuture.supplyAsync(() -> linkProviderIdTokenWithProof(provider, idToken, nonce, proof, state));
+    }
+
+    /**
+     * {@code POST /api/v1/auth/federation/link-offer} (contract 1.75, &sect;38.3): who the offer of
+     * a refused sign-in would link. No session is needed, but the offer works only on the client
+     * (cookie jar) of that sign-in.
+     *
+     * @param offer {@code AuthzError.linkOffer()}
+     * @return who would be linked; an offer that is gone is an {@code AuthError} whose
+     *         {@code reasonCode()} is {@code link_offer_invalid}
+     */
+    public ProviderLinkOffer getProviderLinkOffer(Sensitive offer) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("offer", offer.expose());
+        JsonNode wire = answered("getProviderLinkOffer",
+                linkCall("getProviderLinkOffer", "POST", LINK_OFFER_PATH, body));
+        String config = textOrNull(wire, "federation_config_id");
+        return new ProviderLinkOffer(wire.path("provider_name").asText(),
+                wire.path("provider_kind").asText(),
+                config == null ? null : UUID.fromString(config),
+                wire.path("external_account").asText(), textOrNull(wire, "external_name"),
+                wire.path("email").asText(), wire.path("org_slug").asText(),
+                textOrNull(wire, "tenant_slug"), wire.path("expires_in_secs").asLong());
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #getProviderLinkOffer}.
+     *
+     * @param offer as for {@link #getProviderLinkOffer}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderLinkOffer> getProviderLinkOfferAsync(Sensitive offer) {
+        return CompletableFuture.supplyAsync(() -> getProviderLinkOffer(offer));
+    }
+
+    /**
+     * {@code POST /api/v1/auth/federation/link-offer/decline} (contract 1.75): drop the offer.
+     * Succeeds too when it is already gone. No session is needed.
+     *
+     * @param offer the offer
+     */
+    public void declineProviderLinkOffer(Sensitive offer) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("offer", offer.expose());
+        linkCall("declineProviderLinkOffer", "POST", LINK_OFFER_PATH + "/decline", body);
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #declineProviderLinkOffer}.
+     *
+     * @param offer as for {@link #declineProviderLinkOffer}
+     * @return a future completing when the call succeeds
+     */
+    public CompletableFuture<Void> declineProviderLinkOfferAsync(Sensitive offer) {
+        return CompletableFuture.runAsync(() -> declineProviderLinkOffer(offer));
+    }
+
+    /**
+     * {@code POST /api/v1/users/me/federation-links/offer/complete} (contract 1.75): link the
+     * offered identity to the signed-in account.
+     *
+     * <p>Call it after an ordinary sign-in (MFA included) on the client of the refused sign-in.
+     * Pass a proof when a {@code 403} asks for it ({@code reasonCode()} {@code current_password},
+     * or {@code errorCode()} {@code step_up_required}). A {@code 409} with
+     * {@code signed_in_to_another_account} leaves the offer usable. Sent once; show the person
+     * {@code link().externalAccount()}.
+     *
+     * @param offer the offer
+     * @param proof the password or step-up token, or {@code null} to send none
+     * @return the link and whether it already existed
+     */
+    public ProviderLinkResult acceptProviderLinkOffer(Sensitive offer, @Nullable LinkProof proof) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("offer", offer.expose());
+        if (proof != null) {
+            prove(body, proof);
+        }
+        return linkResultOf(linkCall("acceptProviderLinkOffer", "POST",
+                FEDERATION_LINKS_PATH + "/offer/complete", body));
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #acceptProviderLinkOffer}.
+     *
+     * @param offer as for {@link #acceptProviderLinkOffer}
+     * @param proof as for {@link #acceptProviderLinkOffer}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderLinkResult> acceptProviderLinkOfferAsync(Sensitive offer, @Nullable LinkProof proof) {
+        return CompletableFuture.supplyAsync(() -> acceptProviderLinkOffer(offer, proof));
     }
 
     /**

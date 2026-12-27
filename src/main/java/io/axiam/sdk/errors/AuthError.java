@@ -35,6 +35,13 @@ public class AuthError extends RuntimeException {
      */
     private final @Nullable String reason;
 
+    /** The refused answer's {@code error} member. */
+    private @Nullable String errorCode;
+    /** The refused answer's {@code reason_code} member. */
+    private @Nullable String bodyReasonCode;
+    /** The refused answer's {@code message} member. */
+    private @Nullable String serverMessage;
+
     /**
      * Creates a new {@code AuthError} with the given message and no reason code.
      *
@@ -66,5 +73,40 @@ public class AuthError extends RuntimeException {
      */
     public @Nullable String reason() {
         return reason;
+    }
+
+    /** Keeps the refused answer's members; none goes into {@link #getMessage()}. */
+    void attach(@Nullable String code, @Nullable String reason, @Nullable String said) {
+        this.errorCode = code;
+        this.bodyReasonCode = reason;
+        this.serverMessage = said;
+    }
+
+    /**
+     * Returns the {@code error} member of a refused REST call's body (contract 1.75).
+     *
+     * @return the code, or {@code null} when the body had none
+     */
+    public @Nullable String errorCode() {
+        return errorCode;
+    }
+
+    /**
+     * Returns the {@code reason_code} member of a refused REST call's body (contract 1.75).
+     * Branch on this, never on a message.
+     *
+     * @return the code, or {@code null} when the body had none
+     */
+    public @Nullable String reasonCode() {
+        return bodyReasonCode;
+    }
+
+    /**
+     * Returns the server's own {@code message} (contract 1.75), for a person to read.
+     *
+     * @return the message, or {@code null} when the body had none
+     */
+    public @Nullable String serverMessage() {
+        return serverMessage;
     }
 }
