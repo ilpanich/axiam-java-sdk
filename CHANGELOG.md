@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Vendored `CONTRACT.md`, `openapi.json` and `management-registry.json` are the final 1.75
   (207 operations).
 
+### Documentation
+
+- The directory attribute mapped to `external_id` must be one users cannot write; `restartRequired`
+  can be `true` beside a number; only AXIAM's own `404` counts as a removed assignment; a transport
+  of your own with a named reply queue needs `AXIAM__AMQP__AUTHZ_REPLY_QUEUES`.
+
 ### Changed: only a confirmed logout is success (CONTRACT §9 rule 9, contract 1.75)
 
 - **Upgrade note:** `logout()` now throws when the refresh it needs is refused with `401` (before:

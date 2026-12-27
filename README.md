@@ -127,7 +127,7 @@ See [`CONTRACT.md`](CONTRACT.md) for the full cross-language behavioral contract
 | §1.1.1/§10.3 — `validateToken`/`introspectToken` | **Shipped**. `GrpcAuthzClient.validateToken`/`introspectToken` (+ `Async` twins), sharing this client's existing gRPC channel and interceptor; `cnf` modelled as optional and distinct from a present-but-empty confirmation |
 | §10.1 rule 9 fix | **Shipped — a real defect, fixed.** See the callout below |
 | §27.6.1 — manifest `resources[].metadata` | **Shipped.** `ManagementManifest.Builder.metadata(resourceKey, JsonNode)`; drift is JSON value equality of the whole object |
-| §27.6.1 — manifest two-shape role binding | **Shipped.** `ManagementManifest.RoleBinding.role(key)` / `.scoped(role, resource[, inherit])`; one role may be bound to a subject on several resources (contract 1.75), and the same subject, role and resource twice is refused before any request; an assignment of a named role on an unlisted scope is a `Remove`, made after the `Create`s; only a change of `inherit` on the same scope is unassign-then-assign, with the previous binding restored on a failed assign and both outcomes reported. If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role with a `deny` grant widens access. A `404` on an unassign means the assignment is already gone (AXIAM 1.8.0 or later answers it for a scope the subject does not hold the role on): `apply` counts it as removed and goes on, restoring nothing it did not remove; the response does not tell an unknown role or subject apart from that. Other errors are reported as before, and a direct `unassignFrom*` call still throws `NotFoundError`. Two resources of one name under one parent are refused |
+| §27.6.1 — manifest two-shape role binding | **Shipped.** `ManagementManifest.RoleBinding.role(key)` / `.scoped(role, resource[, inherit])`; one role may be bound to a subject on several resources (contract 1.75), and the same subject, role and resource twice is refused before any request; an assignment of a named role on an unlisted scope is a `Remove`, made after the `Create`s; only a change of `inherit` on the same scope is unassign-then-assign, with the previous binding restored on a failed assign and both outcomes reported. If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role with a `deny` grant widens access. AXIAM's own `404` on an unassign (`error` is `not_found`) means the assignment is already gone (AXIAM 1.8.0 or later answers it for a scope the subject does not hold the role on): `apply` counts it as removed and goes on, restoring nothing it did not remove; the response does not tell an unknown role or subject apart from that. Any other `404`, a gateway's for example, fails the step, and other errors are reported as before, and a direct `unassignFrom*` call still throws `NotFoundError`. Two resources of one name under one parent are refused |
 | §27.6.1 — manifest `service_accounts` | **Shipped.** `ManagementManifest.Builder.serviceAccount(key, name, description)`; reconciled by name, which the server does not uniquely enforce — an ambiguous name fails `plan` before any write; the one-time `client_secret` is on `ApplyReport.createdServiceAccounts()`, survives a later action's failure, and `apply` never rotates it |
 
 `logout()` ends only a session that this client's own sign-in created. After `authenticateDevice()`
@@ -1541,6 +1541,10 @@ narrower. Where more than one service of a tenant publishes authorization
 requests, each uses its own `AuthzRequester` (so its own private reply queue) and
 the broker should deny SDK principals read access on `axiam.authz.request`.
 
+If you supply your own `AuthzRequester.Transport` and it replies to a **named** queue (neither a
+broker-named `amq.gen-…` one nor direct reply-to), the operator must list that queue in the
+server's `AXIAM__AMQP__AUTHZ_REPLY_QUEUES`, or every check times out.
+
 **Server version.** The AMQP authorization requester requires an AXIAM server of 1.68 or
 later (contract 1.68). Such a server signs every authorization response with the tenant's AMQP
 subkey and answers on the requester's private `reply_to` queue. A server older than 1.68 ignores
@@ -2615,6 +2619,8 @@ Eight things worth knowing:
   `MtlsTrustAnchorResponse.trustedAnchors()` is `null` when nothing was
   reloaded, which is *not* zero: "the listener trusts no CAs" and "there was no
   listener to ask" are different states, and only one is a problem.
+  `restartRequired()` can be `true` beside a number (another listener could not be
+  reloaded), so do not derive one from the other; `message()` explains.
   `Certificate.boundServiceAccountId()` is resolved by `certificates().list()`
   and `null` on `get`; the SDK does not issue a second request to fill it in.
 
@@ -2731,6 +2737,10 @@ client.directory().update(UpdateDirectoryConfig.builder()
 // set is a replacement: start from the read (bind_secret absent = keep it).
 SetDirectoryConfig body = ReplacementBodies.from(client.directory().get());
 ```
+
+The directory attribute mapped to `user_attribute_map.external_id` is what binds an
+AXIAM account to its directory entry, so it must be one users cannot write on their
+own entry. Keep the defaults, `entryUUID` / `objectGUID`.
 
 `DirectoryConfig` has no secret member, and a `bind_secret` in a response is
 dropped. `linkAccount` signs the account's owner out everywhere; `delete` stops the

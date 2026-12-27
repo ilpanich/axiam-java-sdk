@@ -3,6 +3,7 @@ package io.axiam.sdk.management;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.axiam.sdk.errors.ConflictError;
+import io.axiam.sdk.errors.NotFoundError;
 import io.axiam.sdk.management.models.AccountLockReport;
 import io.axiam.sdk.management.models.FederationConfigResponse;
 import io.axiam.sdk.management.models.UserStatus;
@@ -80,5 +81,41 @@ class Contract175VendorTest extends ManagementTestBase {
         assertEquals(Boolean.FALSE, got.managesAccounts());
         assertEquals(List.of(), got.tokenExchange().allowedClientIds());
         assertEquals(Boolean.FALSE, got.tokenExchange().singleUse());
+    }
+
+    /** §27.9: against a server that puts at most 200 rows on a page, the walk skips none. */
+    @Test
+    void theWalkAdvancesByTheRowsReceived() {
+        java.util.List<String> offsets = new java.util.ArrayList<>();
+        mountDynamic("GET", "/api/v1/users", 200, recorded -> {
+            int offset = Integer.parseInt(recorded.query().getOrDefault("offset", "0"));
+            offsets.add(String.valueOf(offset));
+            StringBuilder items = new StringBuilder();
+            for (int i = offset; i < Math.min(offset + 200, 450); i++) {
+                items.append(items.length() == 0 ? "" : ",").append(user(i));
+            }
+            return "{\"items\":[" + items + "],\"total\":450,\"offset\":" + offset + ",\"limit\":200}";
+        });
+
+        var rows = client.users().listAll(PageRequest.of(500));
+
+        assertEquals(List.of("0", "200", "400"), offsets);
+        assertEquals(450, rows.stream().map(row -> row.id()).distinct().count());
+        assertEquals(450, rows.size());
+    }
+
+    private static String user(int i) {
+        return String.format("{\"id\":\"%08d-0000-4000-8000-000000000000\",\"tenant_id\":\"%s\","
+                + "\"username\":\"u%d\",\"email\":\"u%d@example.test\",\"email_verified\":true,"
+                + "\"failed_login_attempts\":0,\"is_locked\":false,\"metadata\":{},\"mfa_enabled\":false,"
+                + "\"status\":\"Active\",\"created_at\":\"2026-12-27T00:00:00Z\","
+                + "\"updated_at\":\"2026-12-27T00:00:00Z\"}", i, TENANT_ID, i, i);
+    }
+
+    @Test
+    void anUnknownRegistrationTokenIsNotFound() {
+        UUID id = UUID.randomUUID();
+        mount("DELETE", TOKENS + "/" + id, 404, "{\"error\":\"not_found\",\"message\":\"Resource not found\"}");
+        assertThrows(NotFoundError.class, () -> client.oauth2Clients().revokeRegistrationToken(id));
     }
 }

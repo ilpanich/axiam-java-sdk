@@ -2,6 +2,7 @@ package io.axiam.sdk;
 
 import io.axiam.sdk.testutil.OidcTestSupport;
 import io.axiam.sdk.errors.AuthError;
+import io.axiam.sdk.errors.NetworkError;
 import io.axiam.sdk.management.ManagementManifest;
 import io.axiam.sdk.opaque.OpaqueTestSupport;
 import io.axiam.sdk.testutil.TestCerts;
@@ -711,7 +712,7 @@ class SessionMatrixTest {
             try (AxiamClient client = signedInAsA()) {
                 server.answerOnce(LOGOUT, new MockResponse().setResponseCode(status));
 
-                assertThrows(RuntimeException.class, client::logout);
+                assertThrows(NetworkError.class, client::logout);
 
                 assertNothingHeld(client);
             }

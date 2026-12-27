@@ -1272,6 +1272,16 @@ def emit_default_true_helpers(fields: list[dict]) -> list[str]:
     return out
 
 
+#: What the contract says a schema means and the spec's description does not.
+SCHEMA_NOTES = {
+    "UserAttributeMap": (
+        "`external_id` is what binds an AXIAM account to its directory entry, so map it only "
+        "to an attribute that users cannot write on their own entry (the default is "
+        "`entryUUID` / `objectGUID`)."
+    ),
+}
+
+
 def emit_record(name: str, secrets: set[str], replacement: bool, draft: bool = False) -> str:
     """A Java record for an object schema, plus a builder when it is sparse.
 
@@ -1316,6 +1326,8 @@ def emit_record(name: str, secrets: set[str], replacement: bool, draft: bool = F
         if not all(f["required"] for f in fields):
             text += (" An optional component left null is omitted and takes its default, not "
                      "the value stored.")
+    if name in SCHEMA_NOTES:
+        text += "\n\n" + SCHEMA_NOTES[name]
 
     tags = []
     for f in fields:

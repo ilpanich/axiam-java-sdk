@@ -420,6 +420,19 @@ class McpGuardTest {
         }
     }
 
+    /** §28.5 rule 2: a resource is one audience, so several of them do not name it. */
+    @Test
+    void constructingTheFilterWithResourceMetadataUrlAndSeveralAudiencesFailsAtConstruction() throws Exception {
+        OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
+        try (MockWebServer server = startJwksServer(keyPair)) {
+            JwksVerifier several = new JwksVerifier(server.url("/").toString(),
+                    JwksVerifier.LocalVerificationPolicy.defaults().withExpectedAudiences(RESOURCE, "https://other.example"));
+            ValidationError e = assertThrows(ValidationError.class,
+                    () -> new AxiamAuthenticationFilter(several, CONFIGURED_TENANT, METADATA_URL));
+            assertTrue(e.getMessage().contains("expectedAudience"));
+        }
+    }
+
     @Test
     void constructingTheInterceptorWithResourceMetadataUrlAndNoExpectedAudienceFailsAtConstruction() throws Exception {
         try (AxiamClient client = AxiamClient.builder("https://axiam.example.com", "acme").build()) {
