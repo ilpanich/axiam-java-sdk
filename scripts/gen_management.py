@@ -2150,6 +2150,7 @@ def emit_test() -> str:
     canonical_all: list[str] = []
     lines = [BANNER.rstrip("\n"), "package io.axiam.sdk.management;", "",
              "import org.junit.jupiter.api.Test;", "",
+             "import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;",
              "import static org.junit.jupiter.api.Assertions.assertEquals;", ""]
     lines.extend(javadoc(
         "Generated §27 surface conformance: every operation is reached once.\n\n"
@@ -2174,12 +2175,12 @@ def emit_test() -> str:
             lines.append(f"    void {test_name}() throws Exception {{")
             lines.append(f'        mount("{op["method"]}", "{route}", {op["response"]["status"]}, '
                          f'{example_response(op)});')
-            lines.append(f"        {call};")
+            lines.append(f"        assertDoesNotThrow(() -> {call});")
             if op["paginated"]:
                 lead = ", ".join(a for a in args if a != "PageRequest.of(50)")
                 tail = f"{lead}, " if lead else ""
-                lines.append(f"        client.management().{member(namespace)}()."
-                             f"{member(opname)}All({tail}PageRequest.of(50));")
+                lines.append(f"        assertDoesNotThrow(() -> client.management().{member(namespace)}()."
+                             f"{member(opname)}All({tail}PageRequest.of(50)));")
             lines.append("    }")
             lines.append("")
 

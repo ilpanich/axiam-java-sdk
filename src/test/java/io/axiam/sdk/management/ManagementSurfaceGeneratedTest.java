@@ -5,6 +5,7 @@ package io.axiam.sdk.management;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
@@ -21,1476 +22,1476 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     @Test
     void organizationsList() throws Exception {
         mount("GET", "/api/v1/organizations", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": {}, \"name\": \"example\", \"slug\": \"example\", \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().organizations().list(PageRequest.of(50));
-        client.management().organizations().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().organizations().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().organizations().listAll(PageRequest.of(50)));
     }
 
     /** Exercises organizations.get. */
     @Test
     void organizationsGet() throws Exception {
         mount("GET", "/api/v1/organizations/" + ORG_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": {}, \"name\": \"example\", \"slug\": \"example\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().organizations().get();
+        assertDoesNotThrow(() -> client.management().organizations().get());
     }
 
     /** Exercises organizations.update. */
     @Test
     void organizationsUpdate() throws Exception {
         mount("PUT", "/api/v1/organizations/" + ORG_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": {}, \"name\": \"example\", \"slug\": \"example\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().organizations().update(new io.axiam.sdk.management.models.UpdateOrganizationRequest(null, null, null));
+        assertDoesNotThrow(() -> client.management().organizations().update(new io.axiam.sdk.management.models.UpdateOrganizationRequest(null, null, null)));
     }
 
     /** Exercises tenants.list. */
     @Test
     void tenantsList() throws Exception {
         mount("GET", "/api/v1/organizations/" + ORG_ID + "/tenants", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": {}, \"name\": \"example\", \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"slug\": \"example\", \"status\": \"Active\", \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().tenants().list(PageRequest.of(50));
-        client.management().tenants().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().tenants().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().tenants().listAll(PageRequest.of(50)));
     }
 
     /** Exercises tenants.create. */
     @Test
     void tenantsCreate() throws Exception {
         mount("POST", "/api/v1/organizations/" + ORG_ID + "/tenants", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": {}, \"name\": \"example\", \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"slug\": \"example\", \"status\": \"Active\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().tenants().create(new io.axiam.sdk.management.models.CreateTenantRequest(null, "example", "example"));
+        assertDoesNotThrow(() -> client.management().tenants().create(new io.axiam.sdk.management.models.CreateTenantRequest(null, "example", "example")));
     }
 
     /** Exercises tenants.get. */
     @Test
     void tenantsGet() throws Exception {
         mount("GET", "/api/v1/organizations/" + ORG_ID + "/tenants/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": {}, \"name\": \"example\", \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"slug\": \"example\", \"status\": \"Active\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().tenants().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().tenants().get(EXAMPLE_ID));
     }
 
     /** Exercises tenants.update. */
     @Test
     void tenantsUpdate() throws Exception {
         mount("PUT", "/api/v1/organizations/" + ORG_ID + "/tenants/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": {}, \"name\": \"example\", \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"slug\": \"example\", \"status\": \"Active\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().tenants().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateTenant(null, null, null, null));
+        assertDoesNotThrow(() -> client.management().tenants().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateTenant(null, null, null, null)));
     }
 
     /** Exercises tenants.delete. */
     @Test
     void tenantsDelete() throws Exception {
         mount("DELETE", "/api/v1/organizations/" + ORG_ID + "/tenants/" + EXAMPLE_ID + "", 204, "");
-        client.management().tenants().delete(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().tenants().delete(EXAMPLE_ID));
     }
 
     /** Exercises tenants.export_audit. */
     @Test
     void tenantsExportAudit() throws Exception {
         mount("POST", "/api/v1/organizations/" + ORG_ID + "/tenants/" + EXAMPLE_ID + "/audit-export", 200, "");
-        client.management().tenants().exportAudit(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().tenants().exportAudit(EXAMPLE_ID));
     }
 
     /** Exercises users.list. */
     @Test
     void usersList() throws Exception {
         mount("GET", "/api/v1/users", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"email\": \"example\", \"email_verified\": true, \"failed_login_attempts\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_locked\": true, \"metadata\": null, \"mfa_enabled\": true, \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"username\": \"example\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().users().list(PageRequest.of(50));
-        client.management().users().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().users().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().users().listAll(PageRequest.of(50)));
     }
 
     /** Exercises users.create. */
     @Test
     void usersCreate() throws Exception {
         mount("POST", "/api/v1/users", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"email\": \"example\", \"email_verified\": true, \"failed_login_attempts\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_locked\": true, \"metadata\": null, \"mfa_enabled\": true, \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"username\": \"example\"}");
-        client.management().users().create(new io.axiam.sdk.management.models.CreateUserRequest("example", null, null, io.axiam.sdk.Sensitive.of("example"), "example"));
+        assertDoesNotThrow(() -> client.management().users().create(new io.axiam.sdk.management.models.CreateUserRequest("example", null, null, io.axiam.sdk.Sensitive.of("example"), "example")));
     }
 
     /** Exercises users.get. */
     @Test
     void usersGet() throws Exception {
         mount("GET", "/api/v1/users/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"email\": \"example\", \"email_verified\": true, \"failed_login_attempts\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_locked\": true, \"metadata\": null, \"mfa_enabled\": true, \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"username\": \"example\"}");
-        client.management().users().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().users().get(EXAMPLE_ID));
     }
 
     /** Exercises users.update. */
     @Test
     void usersUpdate() throws Exception {
         mount("PUT", "/api/v1/users/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"email\": \"example\", \"email_verified\": true, \"failed_login_attempts\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_locked\": true, \"metadata\": null, \"mfa_enabled\": true, \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"username\": \"example\"}");
-        client.management().users().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateUserRequest(io.axiam.sdk.Sensitive.of("example"), null, null, null, null));
+        assertDoesNotThrow(() -> client.management().users().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateUserRequest(io.axiam.sdk.Sensitive.of("example"), null, null, null, null)));
     }
 
     /** Exercises users.delete. */
     @Test
     void usersDelete() throws Exception {
         mount("DELETE", "/api/v1/users/" + EXAMPLE_ID + "", 204, "");
-        client.management().users().delete(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().users().delete(EXAMPLE_ID));
     }
 
     /** Exercises users.list_mfa_methods. */
     @Test
     void usersListMfaMethods() throws Exception {
         mount("GET", "/api/v1/users/" + EXAMPLE_ID + "/mfa-methods", 200, "[{\"created_at\": \"example\", \"method_id\": \"example\", \"method_type\": \"Totp\", \"name\": \"example\"}]");
-        client.management().users().listMfaMethods(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().users().listMfaMethods(EXAMPLE_ID));
     }
 
     /** Exercises users.delete_mfa_method. */
     @Test
     void usersDeleteMfaMethod() throws Exception {
         mount("DELETE", "/api/v1/users/" + EXAMPLE_ID + "/mfa-methods/example", 204, "");
-        client.management().users().deleteMfaMethod(EXAMPLE_ID, "example", null);
+        assertDoesNotThrow(() -> client.management().users().deleteMfaMethod(EXAMPLE_ID, "example", null));
     }
 
     /** Exercises users.reset_mfa. */
     @Test
     void usersResetMfa() throws Exception {
         mount("POST", "/api/v1/users/" + EXAMPLE_ID + "/reset-mfa", 204, "");
-        client.management().users().resetMfa(EXAMPLE_ID, null);
+        assertDoesNotThrow(() -> client.management().users().resetMfa(EXAMPLE_ID, null));
     }
 
     /** Exercises users.unlock. */
     @Test
     void usersUnlock() throws Exception {
         mount("POST", "/api/v1/users/" + EXAMPLE_ID + "/unlock", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"email\": \"example\", \"email_verified\": true, \"failed_login_attempts\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_locked\": true, \"metadata\": null, \"mfa_enabled\": true, \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"username\": \"example\"}");
-        client.management().users().unlock(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().users().unlock(EXAMPLE_ID));
     }
 
     /** Exercises users.list_roles. */
     @Test
     void usersListRoles() throws Exception {
         mount("GET", "/api/v1/users/" + EXAMPLE_ID + "/roles", 200, "[{\"role\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}, \"source\": \"direct\"}]");
-        client.management().users().listRoles(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().users().listRoles(EXAMPLE_ID));
     }
 
     /** Exercises users.list_sessions. */
     @Test
     void usersListSessions() throws Exception {
         mount("GET", "/api/v1/users/" + EXAMPLE_ID + "/sessions", 200, "[{\"amr\": [], \"authenticated_at\": \"example\", \"created_at\": \"example\", \"expires_at\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"refresh_replay_grace_accepted\": 1, \"refresh_replay_refused\": 1, \"refresh_replay_verdict\": \"example\"}]");
-        client.management().users().listSessions(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().users().listSessions(EXAMPLE_ID));
     }
 
     /** Exercises users.list_lock_reports. */
     @Test
     void usersListLockReports() throws Exception {
         mount("GET", "/api/v1/account-lock-reports", 200, "{\"items\": [{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().users().listLockReports(null, PageRequest.of(50));
-        client.management().users().listLockReportsAll(null, PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().users().listLockReports(null, PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().users().listLockReportsAll(null, PageRequest.of(50)));
     }
 
     /** Exercises users.get_lock_report. */
     @Test
     void usersGetLockReport() throws Exception {
         mount("GET", "/api/v1/account-lock-reports/" + EXAMPLE_ID + "", 200, "{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().users().getLockReport(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().users().getLockReport(EXAMPLE_ID));
     }
 
     /** Exercises users.resolve_lock_report. */
     @Test
     void usersResolveLockReport() throws Exception {
         mount("POST", "/api/v1/account-lock-reports/" + EXAMPLE_ID + "/unlock", 200, "{\"account_status\": \"Active\", \"password_reset_sent\": true, \"report\": {\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}}");
-        client.management().users().resolveLockReport(EXAMPLE_ID, new io.axiam.sdk.management.models.UnlockRequest(io.axiam.sdk.management.models.UnlockOutcome.RESTORE_PREVIOUS, null));
+        assertDoesNotThrow(() -> client.management().users().resolveLockReport(EXAMPLE_ID, new io.axiam.sdk.management.models.UnlockRequest(io.axiam.sdk.management.models.UnlockOutcome.RESTORE_PREVIOUS, null)));
     }
 
     /** Exercises users.invite_provider_link. */
     @Test
     void usersInviteProviderLink() throws Exception {
         mount("POST", "/api/v1/users/" + EXAMPLE_ID + "/federation-link-invitations", 201, "{\"expires_at\": \"2026-08-26T00:00:00Z\", \"federation_config_id\": \"11111111-1111-4111-8111-111111111111\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"mail_sent\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().users().inviteProviderLink(EXAMPLE_ID, new io.axiam.sdk.management.models.CreateFederationLinkInvitationRequest(EXAMPLE_ID));
+        assertDoesNotThrow(() -> client.management().users().inviteProviderLink(EXAMPLE_ID, new io.axiam.sdk.management.models.CreateFederationLinkInvitationRequest(EXAMPLE_ID)));
     }
 
     /** Exercises groups.list. */
     @Test
     void groupsList() throws Exception {
         mount("GET", "/api/v1/groups", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().groups().list(PageRequest.of(50));
-        client.management().groups().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().groups().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().groups().listAll(PageRequest.of(50)));
     }
 
     /** Exercises groups.create. */
     @Test
     void groupsCreate() throws Exception {
         mount("POST", "/api/v1/groups", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().groups().create(new io.axiam.sdk.management.models.CreateGroupRequest("example", null, "example"));
+        assertDoesNotThrow(() -> client.management().groups().create(new io.axiam.sdk.management.models.CreateGroupRequest("example", null, "example")));
     }
 
     /** Exercises groups.get. */
     @Test
     void groupsGet() throws Exception {
         mount("GET", "/api/v1/groups/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().groups().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().groups().get(EXAMPLE_ID));
     }
 
     /** Exercises groups.update. */
     @Test
     void groupsUpdate() throws Exception {
         mount("PUT", "/api/v1/groups/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().groups().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateGroup(null, null, null));
+        assertDoesNotThrow(() -> client.management().groups().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateGroup(null, null, null)));
     }
 
     /** Exercises groups.delete. */
     @Test
     void groupsDelete() throws Exception {
         mount("DELETE", "/api/v1/groups/" + EXAMPLE_ID + "", 204, "");
-        client.management().groups().delete(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().groups().delete(EXAMPLE_ID));
     }
 
     /** Exercises groups.list_members. */
     @Test
     void groupsListMembers() throws Exception {
         mount("GET", "/api/v1/groups/" + EXAMPLE_ID + "/members", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"email\": \"example\", \"email_verified\": true, \"failed_login_attempts\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_locked\": true, \"metadata\": null, \"mfa_enabled\": true, \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"username\": \"example\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().groups().listMembers(EXAMPLE_ID, PageRequest.of(50));
-        client.management().groups().listMembersAll(EXAMPLE_ID, PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().groups().listMembers(EXAMPLE_ID, PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().groups().listMembersAll(EXAMPLE_ID, PageRequest.of(50)));
     }
 
     /** Exercises groups.add_member. */
     @Test
     void groupsAddMember() throws Exception {
         mount("POST", "/api/v1/groups/" + EXAMPLE_ID + "/members", 204, "");
-        client.management().groups().addMember(EXAMPLE_ID, new io.axiam.sdk.management.models.AddMemberRequest(EXAMPLE_ID));
+        assertDoesNotThrow(() -> client.management().groups().addMember(EXAMPLE_ID, new io.axiam.sdk.management.models.AddMemberRequest(EXAMPLE_ID)));
     }
 
     /** Exercises groups.remove_member. */
     @Test
     void groupsRemoveMember() throws Exception {
         mount("DELETE", "/api/v1/groups/" + EXAMPLE_ID + "/members/" + EXAMPLE_ID + "", 204, "");
-        client.management().groups().removeMember(EXAMPLE_ID, EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().groups().removeMember(EXAMPLE_ID, EXAMPLE_ID));
     }
 
     /** Exercises groups.list_roles. */
     @Test
     void groupsListRoles() throws Exception {
         mount("GET", "/api/v1/groups/" + EXAMPLE_ID + "/roles", 200, "[{\"role\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}}]");
-        client.management().groups().listRoles(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().groups().listRoles(EXAMPLE_ID));
     }
 
     /** Exercises groups.list_service_accounts. */
     @Test
     void groupsListServiceAccounts() throws Exception {
         mount("GET", "/api/v1/groups/" + EXAMPLE_ID + "/service-accounts", 200, "{\"items\": [{\"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().groups().listServiceAccounts(EXAMPLE_ID, PageRequest.of(50));
-        client.management().groups().listServiceAccountsAll(EXAMPLE_ID, PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().groups().listServiceAccounts(EXAMPLE_ID, PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().groups().listServiceAccountsAll(EXAMPLE_ID, PageRequest.of(50)));
     }
 
     /** Exercises groups.add_service_account. */
     @Test
     void groupsAddServiceAccount() throws Exception {
         mount("POST", "/api/v1/groups/" + EXAMPLE_ID + "/service-accounts", 204, "");
-        client.management().groups().addServiceAccount(EXAMPLE_ID, new io.axiam.sdk.management.models.AddServiceAccountMemberRequest(EXAMPLE_ID));
+        assertDoesNotThrow(() -> client.management().groups().addServiceAccount(EXAMPLE_ID, new io.axiam.sdk.management.models.AddServiceAccountMemberRequest(EXAMPLE_ID)));
     }
 
     /** Exercises groups.remove_service_account. */
     @Test
     void groupsRemoveServiceAccount() throws Exception {
         mount("DELETE", "/api/v1/groups/" + EXAMPLE_ID + "/service-accounts/" + EXAMPLE_ID + "", 204, "");
-        client.management().groups().removeServiceAccount(EXAMPLE_ID, EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().groups().removeServiceAccount(EXAMPLE_ID, EXAMPLE_ID));
     }
 
     /** Exercises roles.list. */
     @Test
     void rolesList() throws Exception {
         mount("GET", "/api/v1/roles", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().roles().list(PageRequest.of(50));
-        client.management().roles().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().roles().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().roles().listAll(PageRequest.of(50)));
     }
 
     /** Exercises roles.create. */
     @Test
     void rolesCreate() throws Exception {
         mount("POST", "/api/v1/roles", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().roles().create(new io.axiam.sdk.management.models.CreateRoleRequest("example", true, "example"));
+        assertDoesNotThrow(() -> client.management().roles().create(new io.axiam.sdk.management.models.CreateRoleRequest("example", true, "example")));
     }
 
     /** Exercises roles.get. */
     @Test
     void rolesGet() throws Exception {
         mount("GET", "/api/v1/roles/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().roles().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().roles().get(EXAMPLE_ID));
     }
 
     /** Exercises roles.update. */
     @Test
     void rolesUpdate() throws Exception {
         mount("PUT", "/api/v1/roles/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().roles().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateRole(null, null, null));
+        assertDoesNotThrow(() -> client.management().roles().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateRole(null, null, null)));
     }
 
     /** Exercises roles.delete. */
     @Test
     void rolesDelete() throws Exception {
         mount("DELETE", "/api/v1/roles/" + EXAMPLE_ID + "", 204, "");
-        client.management().roles().delete(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().roles().delete(EXAMPLE_ID));
     }
 
     /** Exercises roles.list_users. */
     @Test
     void rolesListUsers() throws Exception {
         mount("GET", "/api/v1/roles/" + EXAMPLE_ID + "/users", 200, "[{\"inherit\": true, \"user\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"email\": \"example\", \"email_verified\": true, \"failed_login_attempts\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_locked\": true, \"metadata\": null, \"mfa_enabled\": true, \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"username\": \"example\"}}]");
-        client.management().roles().listUsers(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().roles().listUsers(EXAMPLE_ID));
     }
 
     /** Exercises roles.assign_to_user. */
     @Test
     void rolesAssignToUser() throws Exception {
         mount("POST", "/api/v1/roles/" + EXAMPLE_ID + "/users", 204, "");
-        client.management().roles().assignToUser(EXAMPLE_ID, new io.axiam.sdk.management.models.AssignRoleToUserRequest(null, null, null, EXAMPLE_ID));
+        assertDoesNotThrow(() -> client.management().roles().assignToUser(EXAMPLE_ID, new io.axiam.sdk.management.models.AssignRoleToUserRequest(null, null, null, EXAMPLE_ID)));
     }
 
     /** Exercises roles.unassign_from_user. */
     @Test
     void rolesUnassignFromUser() throws Exception {
         mount("DELETE", "/api/v1/roles/" + EXAMPLE_ID + "/users/" + EXAMPLE_ID + "", 204, "");
-        client.management().roles().unassignFromUser(EXAMPLE_ID, EXAMPLE_ID, null);
+        assertDoesNotThrow(() -> client.management().roles().unassignFromUser(EXAMPLE_ID, EXAMPLE_ID, null));
     }
 
     /** Exercises roles.list_groups. */
     @Test
     void rolesListGroups() throws Exception {
         mount("GET", "/api/v1/roles/" + EXAMPLE_ID + "/groups", 200, "[{\"group\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}, \"inherit\": true}]");
-        client.management().roles().listGroups(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().roles().listGroups(EXAMPLE_ID));
     }
 
     /** Exercises roles.assign_to_group. */
     @Test
     void rolesAssignToGroup() throws Exception {
         mount("POST", "/api/v1/roles/" + EXAMPLE_ID + "/groups", 204, "");
-        client.management().roles().assignToGroup(EXAMPLE_ID, new io.axiam.sdk.management.models.AssignRoleToGroupRequest(EXAMPLE_ID, null, null, null));
+        assertDoesNotThrow(() -> client.management().roles().assignToGroup(EXAMPLE_ID, new io.axiam.sdk.management.models.AssignRoleToGroupRequest(EXAMPLE_ID, null, null, null)));
     }
 
     /** Exercises roles.unassign_from_group. */
     @Test
     void rolesUnassignFromGroup() throws Exception {
         mount("DELETE", "/api/v1/roles/" + EXAMPLE_ID + "/groups/" + EXAMPLE_ID + "", 204, "");
-        client.management().roles().unassignFromGroup(EXAMPLE_ID, EXAMPLE_ID, null);
+        assertDoesNotThrow(() -> client.management().roles().unassignFromGroup(EXAMPLE_ID, EXAMPLE_ID, null));
     }
 
     /** Exercises roles.list_permissions. */
     @Test
     void rolesListPermissions() throws Exception {
         mount("GET", "/api/v1/roles/" + EXAMPLE_ID + "/permissions", 200, "[{\"effect\": \"allow\", \"permission\": {\"action\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}, \"scope_ids\": [], \"scopes\": []}]");
-        client.management().roles().listPermissions(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().roles().listPermissions(EXAMPLE_ID));
     }
 
     /** Exercises roles.grant_permission. */
     @Test
     void rolesGrantPermission() throws Exception {
         mount("POST", "/api/v1/roles/" + EXAMPLE_ID + "/permissions", 204, "");
-        client.management().roles().grantPermission(EXAMPLE_ID, new io.axiam.sdk.management.models.GrantPermissionRequest(null, EXAMPLE_ID, null));
+        assertDoesNotThrow(() -> client.management().roles().grantPermission(EXAMPLE_ID, new io.axiam.sdk.management.models.GrantPermissionRequest(null, EXAMPLE_ID, null)));
     }
 
     /** Exercises roles.revoke_permission. */
     @Test
     void rolesRevokePermission() throws Exception {
         mount("DELETE", "/api/v1/roles/" + EXAMPLE_ID + "/permissions/" + EXAMPLE_ID + "", 204, "");
-        client.management().roles().revokePermission(EXAMPLE_ID, EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().roles().revokePermission(EXAMPLE_ID, EXAMPLE_ID));
     }
 
     /** Exercises roles.list_service_accounts. */
     @Test
     void rolesListServiceAccounts() throws Exception {
         mount("GET", "/api/v1/roles/" + EXAMPLE_ID + "/service-accounts", 200, "[{\"inherit\": true, \"service_account\": {\"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}}]");
-        client.management().roles().listServiceAccounts(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().roles().listServiceAccounts(EXAMPLE_ID));
     }
 
     /** Exercises roles.assign_to_service_account. */
     @Test
     void rolesAssignToServiceAccount() throws Exception {
         mount("POST", "/api/v1/roles/" + EXAMPLE_ID + "/service-accounts", 204, "");
-        client.management().roles().assignToServiceAccount(EXAMPLE_ID, new io.axiam.sdk.management.models.AssignRoleToServiceAccountRequest(null, null, EXAMPLE_ID, null));
+        assertDoesNotThrow(() -> client.management().roles().assignToServiceAccount(EXAMPLE_ID, new io.axiam.sdk.management.models.AssignRoleToServiceAccountRequest(null, null, EXAMPLE_ID, null)));
     }
 
     /** Exercises roles.unassign_from_service_account. */
     @Test
     void rolesUnassignFromServiceAccount() throws Exception {
         mount("DELETE", "/api/v1/roles/" + EXAMPLE_ID + "/service-accounts/" + EXAMPLE_ID + "", 204, "");
-        client.management().roles().unassignFromServiceAccount(EXAMPLE_ID, EXAMPLE_ID, null);
+        assertDoesNotThrow(() -> client.management().roles().unassignFromServiceAccount(EXAMPLE_ID, EXAMPLE_ID, null));
     }
 
     /** Exercises permissions.list. */
     @Test
     void permissionsList() throws Exception {
         mount("GET", "/api/v1/permissions", 200, "{\"items\": [{\"action\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().permissions().list(PageRequest.of(50));
-        client.management().permissions().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().permissions().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().permissions().listAll(PageRequest.of(50)));
     }
 
     /** Exercises permissions.create. */
     @Test
     void permissionsCreate() throws Exception {
         mount("POST", "/api/v1/permissions", 201, "{\"action\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().permissions().create(new io.axiam.sdk.management.models.CreatePermissionRequest("example", "example"));
+        assertDoesNotThrow(() -> client.management().permissions().create(new io.axiam.sdk.management.models.CreatePermissionRequest("example", "example")));
     }
 
     /** Exercises permissions.get. */
     @Test
     void permissionsGet() throws Exception {
         mount("GET", "/api/v1/permissions/" + EXAMPLE_ID + "", 200, "{\"action\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().permissions().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().permissions().get(EXAMPLE_ID));
     }
 
     /** Exercises permissions.update. */
     @Test
     void permissionsUpdate() throws Exception {
         mount("PUT", "/api/v1/permissions/" + EXAMPLE_ID + "", 200, "{\"action\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().permissions().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdatePermissionRequest(null, null));
+        assertDoesNotThrow(() -> client.management().permissions().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdatePermissionRequest(null, null)));
     }
 
     /** Exercises permissions.delete. */
     @Test
     void permissionsDelete() throws Exception {
         mount("DELETE", "/api/v1/permissions/" + EXAMPLE_ID + "", 204, "");
-        client.management().permissions().delete(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().permissions().delete(EXAMPLE_ID));
     }
 
     /** Exercises resources.list. */
     @Test
     void resourcesList() throws Exception {
         mount("GET", "/api/v1/resources", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"name\": \"example\", \"resource_type\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().resources().list(PageRequest.of(50));
-        client.management().resources().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().resources().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().resources().listAll(PageRequest.of(50)));
     }
 
     /** Exercises resources.create. */
     @Test
     void resourcesCreate() throws Exception {
         mount("POST", "/api/v1/resources", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"name\": \"example\", \"resource_type\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().resources().create(new io.axiam.sdk.management.models.CreateResourceRequest(null, "example", null, "example"));
+        assertDoesNotThrow(() -> client.management().resources().create(new io.axiam.sdk.management.models.CreateResourceRequest(null, "example", null, "example")));
     }
 
     /** Exercises resources.get. */
     @Test
     void resourcesGet() throws Exception {
         mount("GET", "/api/v1/resources/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"name\": \"example\", \"resource_type\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().resources().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().resources().get(EXAMPLE_ID));
     }
 
     /** Exercises resources.update. */
     @Test
     void resourcesUpdate() throws Exception {
         mount("PUT", "/api/v1/resources/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"name\": \"example\", \"resource_type\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().resources().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateResourceRequest(null, null, null, null));
+        assertDoesNotThrow(() -> client.management().resources().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateResourceRequest(null, null, null, null)));
     }
 
     /** Exercises resources.delete. */
     @Test
     void resourcesDelete() throws Exception {
         mount("DELETE", "/api/v1/resources/" + EXAMPLE_ID + "", 204, "");
-        client.management().resources().delete(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().resources().delete(EXAMPLE_ID));
     }
 
     /** Exercises resources.list_children. */
     @Test
     void resourcesListChildren() throws Exception {
         mount("GET", "/api/v1/resources/" + EXAMPLE_ID + "/children", 200, "[{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"name\": \"example\", \"resource_type\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}]");
-        client.management().resources().listChildren(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().resources().listChildren(EXAMPLE_ID));
     }
 
     /** Exercises resources.list_ancestors. */
     @Test
     void resourcesListAncestors() throws Exception {
         mount("GET", "/api/v1/resources/" + EXAMPLE_ID + "/ancestors", 200, "[{\"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"name\": \"example\", \"resource_type\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}]");
-        client.management().resources().listAncestors(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().resources().listAncestors(EXAMPLE_ID));
     }
 
     /** Exercises scopes.list. */
     @Test
     void scopesList() throws Exception {
         mount("GET", "/api/v1/resources/" + EXAMPLE_ID + "/scopes", 200, "[{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"resource_id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}]");
-        client.management().scopes().list(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().scopes().list(EXAMPLE_ID));
     }
 
     /** Exercises scopes.create. */
     @Test
     void scopesCreate() throws Exception {
         mount("POST", "/api/v1/resources/" + EXAMPLE_ID + "/scopes", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"resource_id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().scopes().create(EXAMPLE_ID, new io.axiam.sdk.management.models.CreateScopeRequest("example", "example"));
+        assertDoesNotThrow(() -> client.management().scopes().create(EXAMPLE_ID, new io.axiam.sdk.management.models.CreateScopeRequest("example", "example")));
     }
 
     /** Exercises scopes.get. */
     @Test
     void scopesGet() throws Exception {
         mount("GET", "/api/v1/resources/" + EXAMPLE_ID + "/scopes/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"resource_id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().scopes().get(EXAMPLE_ID, EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().scopes().get(EXAMPLE_ID, EXAMPLE_ID));
     }
 
     /** Exercises scopes.update. */
     @Test
     void scopesUpdate() throws Exception {
         mount("PUT", "/api/v1/resources/" + EXAMPLE_ID + "/scopes/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"resource_id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().scopes().update(EXAMPLE_ID, EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateScopeRequest(null, null));
+        assertDoesNotThrow(() -> client.management().scopes().update(EXAMPLE_ID, EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateScopeRequest(null, null)));
     }
 
     /** Exercises scopes.delete. */
     @Test
     void scopesDelete() throws Exception {
         mount("DELETE", "/api/v1/resources/" + EXAMPLE_ID + "/scopes/" + EXAMPLE_ID + "", 204, "");
-        client.management().scopes().delete(EXAMPLE_ID, EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().scopes().delete(EXAMPLE_ID, EXAMPLE_ID));
     }
 
     /** Exercises service_accounts.list. */
     @Test
     void serviceAccountsList() throws Exception {
         mount("GET", "/api/v1/service-accounts", 200, "{\"items\": [{\"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().serviceAccounts().list(PageRequest.of(50));
-        client.management().serviceAccounts().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().serviceAccounts().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().serviceAccounts().listAll(PageRequest.of(50)));
     }
 
     /** Exercises service_accounts.create. */
     @Test
     void serviceAccountsCreate() throws Exception {
         mount("POST", "/api/v1/service-accounts", 201, "{\"client_id\": \"example\", \"client_secret\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().serviceAccounts().create(new io.axiam.sdk.management.models.CreateServiceAccountRequest(null, "example"));
+        assertDoesNotThrow(() -> client.management().serviceAccounts().create(new io.axiam.sdk.management.models.CreateServiceAccountRequest(null, "example")));
     }
 
     /** Exercises service_accounts.get. */
     @Test
     void serviceAccountsGet() throws Exception {
         mount("GET", "/api/v1/service-accounts/" + EXAMPLE_ID + "", 200, "{\"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().serviceAccounts().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().serviceAccounts().get(EXAMPLE_ID));
     }
 
     /** Exercises service_accounts.update. */
     @Test
     void serviceAccountsUpdate() throws Exception {
         mount("PUT", "/api/v1/service-accounts/" + EXAMPLE_ID + "", 200, "{\"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().serviceAccounts().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateServiceAccount(null, null, null));
+        assertDoesNotThrow(() -> client.management().serviceAccounts().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateServiceAccount(null, null, null)));
     }
 
     /** Exercises service_accounts.delete. */
     @Test
     void serviceAccountsDelete() throws Exception {
         mount("DELETE", "/api/v1/service-accounts/" + EXAMPLE_ID + "", 204, "");
-        client.management().serviceAccounts().delete(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().serviceAccounts().delete(EXAMPLE_ID));
     }
 
     /** Exercises service_accounts.rotate_secret. */
     @Test
     void serviceAccountsRotateSecret() throws Exception {
         mount("POST", "/api/v1/service-accounts/" + EXAMPLE_ID + "/rotate-secret", 200, "{\"client_secret\": \"example\"}");
-        client.management().serviceAccounts().rotateSecret(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().serviceAccounts().rotateSecret(EXAMPLE_ID));
     }
 
     /** Exercises service_accounts.bind_certificate. */
     @Test
     void serviceAccountsBindCertificate() throws Exception {
         mount("POST", "/api/v1/service-accounts/" + EXAMPLE_ID + "/bind-certificate", 200, "");
-        client.management().serviceAccounts().bindCertificate(EXAMPLE_ID, new io.axiam.sdk.management.models.BindCertificate(EXAMPLE_ID));
+        assertDoesNotThrow(() -> client.management().serviceAccounts().bindCertificate(EXAMPLE_ID, new io.axiam.sdk.management.models.BindCertificate(EXAMPLE_ID)));
     }
 
     /** Exercises service_accounts.list_roles. */
     @Test
     void serviceAccountsListRoles() throws Exception {
         mount("GET", "/api/v1/service-accounts/" + EXAMPLE_ID + "/roles", 200, "[{\"role\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}}]");
-        client.management().serviceAccounts().listRoles(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().serviceAccounts().listRoles(EXAMPLE_ID));
     }
 
     /** Exercises service_accounts.list_groups. */
     @Test
     void serviceAccountsListGroups() throws Exception {
         mount("GET", "/api/v1/service-accounts/" + EXAMPLE_ID + "/groups", 200, "[{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}]");
-        client.management().serviceAccounts().listGroups(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().serviceAccounts().listGroups(EXAMPLE_ID));
     }
 
     /** Exercises certificates.list. */
     @Test
     void certificatesList() throws Exception {
         mount("GET", "/api/v1/certificates", 200, "{\"items\": [{\"cert_type\": \"User\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"issuer_ca_id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"metadata\": {}, \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().certificates().list(PageRequest.of(50));
-        client.management().certificates().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().certificates().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().certificates().listAll(PageRequest.of(50)));
     }
 
     /** Exercises certificates.generate. */
     @Test
     void certificatesGenerate() throws Exception {
         mount("POST", "/api/v1/certificates", 201, "{\"cert_type\": \"User\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"issuer_ca_id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"metadata\": {}, \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"private_key_pem\": \"example\"}");
-        client.management().certificates().generate(new io.axiam.sdk.management.models.CreateCertificateRequest(io.axiam.sdk.management.models.CertificateType.USER, EXAMPLE_ID, io.axiam.sdk.management.models.KeyAlgorithm.RSA4096, null, "example", null, null, 1));
+        assertDoesNotThrow(() -> client.management().certificates().generate(new io.axiam.sdk.management.models.CreateCertificateRequest(io.axiam.sdk.management.models.CertificateType.USER, EXAMPLE_ID, io.axiam.sdk.management.models.KeyAlgorithm.RSA4096, null, "example", null, null, 1)));
     }
 
     /** Exercises certificates.sign_csr. */
     @Test
     void certificatesSignCsr() throws Exception {
         mount("POST", "/api/v1/certificates/sign-csr", 201, "{\"cert_type\": \"User\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"issuer_ca_id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"metadata\": {}, \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().certificates().signCsr(new io.axiam.sdk.management.models.SignCertificateCsrRequest(io.axiam.sdk.management.models.CertificateType.USER, "example", EXAMPLE_ID, null, null, null, 1));
+        assertDoesNotThrow(() -> client.management().certificates().signCsr(new io.axiam.sdk.management.models.SignCertificateCsrRequest(io.axiam.sdk.management.models.CertificateType.USER, "example", EXAMPLE_ID, null, null, null, 1)));
     }
 
     /** Exercises certificates.get. */
     @Test
     void certificatesGet() throws Exception {
         mount("GET", "/api/v1/certificates/" + EXAMPLE_ID + "", 200, "{\"cert_type\": \"User\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"issuer_ca_id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"metadata\": {}, \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().certificates().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().certificates().get(EXAMPLE_ID));
     }
 
     /** Exercises certificates.revoke. */
     @Test
     void certificatesRevoke() throws Exception {
         mount("POST", "/api/v1/certificates/" + EXAMPLE_ID + "/revoke", 200, "");
-        client.management().certificates().revoke(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().certificates().revoke(EXAMPLE_ID));
     }
 
     /** Exercises ca_certificates.list. */
     @Test
     void caCertificatesList() throws Exception {
         mount("GET", "/api/v1/organizations/" + ORG_ID + "/ca-certificates", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().caCertificates().list(PageRequest.of(50));
-        client.management().caCertificates().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().caCertificates().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().caCertificates().listAll(PageRequest.of(50)));
     }
 
     /** Exercises ca_certificates.generate. */
     @Test
     void caCertificatesGenerate() throws Exception {
         mount("POST", "/api/v1/organizations/" + ORG_ID + "/ca-certificates", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\"}");
-        client.management().caCertificates().generate(new io.axiam.sdk.management.models.CreateCaCertificateRequest(null, null, null, io.axiam.sdk.management.models.KeyAlgorithm.RSA4096, "example", 1));
+        assertDoesNotThrow(() -> client.management().caCertificates().generate(new io.axiam.sdk.management.models.CreateCaCertificateRequest(null, null, null, io.axiam.sdk.management.models.KeyAlgorithm.RSA4096, "example", 1)));
     }
 
     /** Exercises ca_certificates.import_ca. */
     @Test
     void caCertificatesImportCa() throws Exception {
         mount("POST", "/api/v1/organizations/" + ORG_ID + "/ca-certificates/import", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\"}");
-        client.management().caCertificates().importCa(new io.axiam.sdk.management.models.ImportCaCertificateRequest(io.axiam.sdk.Sensitive.of("example"), "example"));
+        assertDoesNotThrow(() -> client.management().caCertificates().importCa(new io.axiam.sdk.management.models.ImportCaCertificateRequest(io.axiam.sdk.Sensitive.of("example"), "example")));
     }
 
     /** Exercises ca_certificates.get. */
     @Test
     void caCertificatesGet() throws Exception {
         mount("GET", "/api/v1/organizations/" + ORG_ID + "/ca-certificates/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\"}");
-        client.management().caCertificates().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().caCertificates().get(EXAMPLE_ID));
     }
 
     /** Exercises ca_certificates.revoke. */
     @Test
     void caCertificatesRevoke() throws Exception {
         mount("POST", "/api/v1/organizations/" + ORG_ID + "/ca-certificates/" + EXAMPLE_ID + "/revoke", 200, "");
-        client.management().caCertificates().revoke(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().caCertificates().revoke(EXAMPLE_ID));
     }
 
     /** Exercises ca_certificates.migrate_custody. */
     @Test
     void caCertificatesMigrateCustody() throws Exception {
         mount("POST", "/api/v1/organizations/" + ORG_ID + "/ca-certificates/" + EXAMPLE_ID + "/migrate-custody", 200, "{\"ca_certificate_id\": \"11111111-1111-4111-8111-111111111111\", \"key_custody\": \"example\", \"previous_custody\": \"example\"}");
-        client.management().caCertificates().migrateCustody(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().caCertificates().migrateCustody(EXAMPLE_ID));
     }
 
     /** Exercises ca_certificates.set_mtls_trust_anchor. */
     @Test
     void caCertificatesSetMtlsTrustAnchor() throws Exception {
         mount("PUT", "/api/v1/organizations/" + ORG_ID + "/ca-certificates/" + EXAMPLE_ID + "/mtls-trust-anchor", 200, "{\"ca_certificate_id\": \"11111111-1111-4111-8111-111111111111\", \"message\": \"example\", \"mtls_trust_anchor\": true, \"restart_required\": true}");
-        client.management().caCertificates().setMtlsTrustAnchor(EXAMPLE_ID, new io.axiam.sdk.management.models.SetMtlsTrustAnchor(true));
+        assertDoesNotThrow(() -> client.management().caCertificates().setMtlsTrustAnchor(EXAMPLE_ID, new io.axiam.sdk.management.models.SetMtlsTrustAnchor(true)));
     }
 
     /** Exercises ca_certificates.list_signing_cas. */
     @Test
     void caCertificatesListSigningCas() throws Exception {
         mount("GET", "/api/v1/organizations/" + ORG_ID + "/tenants/" + EXAMPLE_ID + "/signing-cas", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().caCertificates().listSigningCas(EXAMPLE_ID, PageRequest.of(50));
-        client.management().caCertificates().listSigningCasAll(EXAMPLE_ID, PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().caCertificates().listSigningCas(EXAMPLE_ID, PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().caCertificates().listSigningCasAll(EXAMPLE_ID, PageRequest.of(50)));
     }
 
     /** Exercises ca_certificates.generate_signing_ca. */
     @Test
     void caCertificatesGenerateSigningCa() throws Exception {
         mount("POST", "/api/v1/organizations/" + ORG_ID + "/tenants/" + EXAMPLE_ID + "/signing-cas", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\"}");
-        client.management().caCertificates().generateSigningCa(EXAMPLE_ID, new io.axiam.sdk.management.models.CreateIntermediateCaRequest(io.axiam.sdk.management.models.KeyAlgorithm.RSA4096, EXAMPLE_ID, "example", 1));
+        assertDoesNotThrow(() -> client.management().caCertificates().generateSigningCa(EXAMPLE_ID, new io.axiam.sdk.management.models.CreateIntermediateCaRequest(io.axiam.sdk.management.models.KeyAlgorithm.RSA4096, EXAMPLE_ID, "example", 1)));
     }
 
     /** Exercises ca_certificates.sign_signing_ca_csr. */
     @Test
     void caCertificatesSignSigningCaCsr() throws Exception {
         mount("POST", "/api/v1/organizations/" + ORG_ID + "/tenants/" + EXAMPLE_ID + "/signing-cas/sign-csr", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\"}");
-        client.management().caCertificates().signSigningCaCsr(EXAMPLE_ID, new io.axiam.sdk.management.models.SignIntermediateCsrRequest("example", EXAMPLE_ID, 1));
+        assertDoesNotThrow(() -> client.management().caCertificates().signSigningCaCsr(EXAMPLE_ID, new io.axiam.sdk.management.models.SignIntermediateCsrRequest("example", EXAMPLE_ID, 1)));
     }
 
     /** Exercises pgp_keys.list. */
     @Test
     void pgpKeysList() throws Exception {
         mount("GET", "/api/v1/pgp-keys", 200, "{\"items\": [{\"algorithm\": \"Rsa4096\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"public_key_armored\": \"example\", \"purpose\": \"AuditSigning\", \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().pgpKeys().list(PageRequest.of(50));
-        client.management().pgpKeys().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().pgpKeys().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().pgpKeys().listAll(PageRequest.of(50)));
     }
 
     /** Exercises pgp_keys.generate. */
     @Test
     void pgpKeysGenerate() throws Exception {
         mount("POST", "/api/v1/pgp-keys", 201, "{\"algorithm\": \"Rsa4096\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"public_key_armored\": \"example\", \"purpose\": \"AuditSigning\", \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().pgpKeys().generate(new io.axiam.sdk.management.models.CreatePgpKeyRequest(io.axiam.sdk.management.models.PgpKeyAlgorithm.RSA4096, "example", "example", io.axiam.sdk.management.models.PgpKeyPurpose.AUDIT_SIGNING));
+        assertDoesNotThrow(() -> client.management().pgpKeys().generate(new io.axiam.sdk.management.models.CreatePgpKeyRequest(io.axiam.sdk.management.models.PgpKeyAlgorithm.RSA4096, "example", "example", io.axiam.sdk.management.models.PgpKeyPurpose.AUDIT_SIGNING)));
     }
 
     /** Exercises pgp_keys.get. */
     @Test
     void pgpKeysGet() throws Exception {
         mount("GET", "/api/v1/pgp-keys/" + EXAMPLE_ID + "", 200, "{\"algorithm\": \"Rsa4096\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"public_key_armored\": \"example\", \"purpose\": \"AuditSigning\", \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().pgpKeys().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().pgpKeys().get(EXAMPLE_ID));
     }
 
     /** Exercises pgp_keys.revoke. */
     @Test
     void pgpKeysRevoke() throws Exception {
         mount("POST", "/api/v1/pgp-keys/" + EXAMPLE_ID + "/revoke", 200, "");
-        client.management().pgpKeys().revoke(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().pgpKeys().revoke(EXAMPLE_ID));
     }
 
     /** Exercises pgp_keys.encrypt. */
     @Test
     void pgpKeysEncrypt() throws Exception {
         mount("POST", "/api/v1/pgp-keys/" + EXAMPLE_ID + "/encrypt", 200, "{\"ciphertext_armored\": \"example\", \"recipient_key_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().pgpKeys().encrypt(EXAMPLE_ID, new io.axiam.sdk.management.models.EncryptRequest("example"));
+        assertDoesNotThrow(() -> client.management().pgpKeys().encrypt(EXAMPLE_ID, new io.axiam.sdk.management.models.EncryptRequest("example")));
     }
 
     /** Exercises pgp_keys.sign_audit_batch. */
     @Test
     void pgpKeysSignAuditBatch() throws Exception {
         mount("POST", "/api/v1/pgp-keys/sign-audit-batch", 200, "{\"batch_id\": \"11111111-1111-4111-8111-111111111111\", \"entry_ids\": [], \"signature_armored\": \"example\", \"signed_at\": \"2026-08-26T00:00:00Z\", \"signing_key_id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().pgpKeys().signAuditBatch(new io.axiam.sdk.management.models.SignAuditBatchRequest(java.util.List.of()));
+        assertDoesNotThrow(() -> client.management().pgpKeys().signAuditBatch(new io.axiam.sdk.management.models.SignAuditBatchRequest(java.util.List.of())));
     }
 
     /** Exercises webhooks.list. */
     @Test
     void webhooksList() throws Exception {
         mount("GET", "/api/v1/webhooks", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"retry_policy\": {\"backoff_multiplier\": 1, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().webhooks().list(PageRequest.of(50));
-        client.management().webhooks().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().webhooks().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().webhooks().listAll(PageRequest.of(50)));
     }
 
     /** Exercises webhooks.create. */
     @Test
     void webhooksCreate() throws Exception {
         mount("POST", "/api/v1/webhooks", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"retry_policy\": {\"backoff_multiplier\": 1, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}");
-        client.management().webhooks().create(new io.axiam.sdk.management.models.CreateWebhookRequest(java.util.List.of(), null, io.axiam.sdk.Sensitive.of("example"), "example"));
+        assertDoesNotThrow(() -> client.management().webhooks().create(new io.axiam.sdk.management.models.CreateWebhookRequest(java.util.List.of(), null, io.axiam.sdk.Sensitive.of("example"), "example")));
     }
 
     /** Exercises webhooks.get. */
     @Test
     void webhooksGet() throws Exception {
         mount("GET", "/api/v1/webhooks/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"retry_policy\": {\"backoff_multiplier\": 1, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}");
-        client.management().webhooks().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().webhooks().get(EXAMPLE_ID));
     }
 
     /** Exercises webhooks.update. */
     @Test
     void webhooksUpdate() throws Exception {
         mount("PUT", "/api/v1/webhooks/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"retry_policy\": {\"backoff_multiplier\": 1, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}");
-        client.management().webhooks().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateWebhookRequest(null, null, null, io.axiam.sdk.Sensitive.of("example"), null, null));
+        assertDoesNotThrow(() -> client.management().webhooks().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateWebhookRequest(null, null, null, io.axiam.sdk.Sensitive.of("example"), null, null)));
     }
 
     /** Exercises webhooks.delete. */
     @Test
     void webhooksDelete() throws Exception {
         mount("DELETE", "/api/v1/webhooks/" + EXAMPLE_ID + "", 204, "");
-        client.management().webhooks().delete(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().webhooks().delete(EXAMPLE_ID));
     }
 
     /** Exercises oauth2_clients.list. */
     @Test
     void oauth2ClientsList() throws Exception {
         mount("GET", "/api/v1/oauth2-clients", 200, "{\"items\": [{\"allowed_resources\": [], \"authn_request_params\": \"ignore\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [], \"require_par\": true, \"scopes\": [], \"self_signed_tls_client_auth_thumbprints\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().oauth2Clients().list(PageRequest.of(50));
-        client.management().oauth2Clients().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().oauth2Clients().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().oauth2Clients().listAll(PageRequest.of(50)));
     }
 
     /** Exercises oauth2_clients.create. */
     @Test
     void oauth2ClientsCreate() throws Exception {
         mount("POST", "/api/v1/oauth2-clients", 201, "{\"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"grant_types\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"redirect_uris\": [], \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().oauth2Clients().create(new io.axiam.sdk.management.models.CreateOAuth2ClientRequest(null, null, null, null, null, null, null, null, null, null, null, java.util.List.of(), null, null, "example", null, null, java.util.List.of(), null, java.util.List.of(), null, null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().oauth2Clients().create(new io.axiam.sdk.management.models.CreateOAuth2ClientRequest(null, null, null, null, null, null, null, null, null, null, null, java.util.List.of(), null, null, "example", null, null, java.util.List.of(), null, java.util.List.of(), null, null, null, null, null, null)));
     }
 
     /** Exercises oauth2_clients.get. */
     @Test
     void oauth2ClientsGet() throws Exception {
         mount("GET", "/api/v1/oauth2-clients/" + EXAMPLE_ID + "", 200, "{\"allowed_resources\": [], \"authn_request_params\": \"ignore\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [], \"require_par\": true, \"scopes\": [], \"self_signed_tls_client_auth_thumbprints\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().oauth2Clients().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().oauth2Clients().get(EXAMPLE_ID));
     }
 
     /** Exercises oauth2_clients.update. */
     @Test
     void oauth2ClientsUpdate() throws Exception {
         mount("PUT", "/api/v1/oauth2-clients/" + EXAMPLE_ID + "", 200, "{\"allowed_resources\": [], \"authn_request_params\": \"ignore\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [], \"require_par\": true, \"scopes\": [], \"self_signed_tls_client_auth_thumbprints\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().oauth2Clients().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateOAuth2ClientRequest(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().oauth2Clients().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateOAuth2ClientRequest(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)));
     }
 
     /** Exercises oauth2_clients.delete. */
     @Test
     void oauth2ClientsDelete() throws Exception {
         mount("DELETE", "/api/v1/oauth2-clients/" + EXAMPLE_ID + "", 204, "");
-        client.management().oauth2Clients().delete(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().oauth2Clients().delete(EXAMPLE_ID));
     }
 
     /** Exercises oauth2_clients.create_registration_token. */
     @Test
     void oauth2ClientsCreateRegistrationToken() throws Exception {
         mount("POST", "/api/v1/oauth2-clients/registration-tokens", 201, "{\"initial_access_token\": \"example\", \"token\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}}");
-        client.management().oauth2Clients().createRegistrationToken(new io.axiam.sdk.management.models.CreateRegistrationTokenRequest(null, "example"));
+        assertDoesNotThrow(() -> client.management().oauth2Clients().createRegistrationToken(new io.axiam.sdk.management.models.CreateRegistrationTokenRequest(null, "example")));
     }
 
     /** Exercises oauth2_clients.list_registration_tokens. */
     @Test
     void oauth2ClientsListRegistrationTokens() throws Exception {
         mount("GET", "/api/v1/oauth2-clients/registration-tokens", 200, "[{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}]");
-        client.management().oauth2Clients().listRegistrationTokens();
+        assertDoesNotThrow(() -> client.management().oauth2Clients().listRegistrationTokens());
     }
 
     /** Exercises oauth2_clients.revoke_registration_token. */
     @Test
     void oauth2ClientsRevokeRegistrationToken() throws Exception {
         mount("DELETE", "/api/v1/oauth2-clients/registration-tokens/" + EXAMPLE_ID + "", 204, "");
-        client.management().oauth2Clients().revokeRegistrationToken(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().oauth2Clients().revokeRegistrationToken(EXAMPLE_ID));
     }
 
     /** Exercises federation.list_configs. */
     @Test
     void federationListConfigs() throws Exception {
         mount("GET", "/api/v1/federation-configs", 200, "{\"items\": [{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().federation().listConfigs(PageRequest.of(50));
-        client.management().federation().listConfigsAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().federation().listConfigs(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().federation().listConfigsAll(PageRequest.of(50)));
     }
 
     /** Exercises federation.create_config. */
     @Test
     void federationCreateConfig() throws Exception {
         mount("POST", "/api/v1/federation-configs", 201, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().federation().createConfig(new io.axiam.sdk.management.models.CreateFederationConfigRequest(null, null, null, null, null, null, null, null, null, "example", io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, "example", "example", null, null, null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().federation().createConfig(new io.axiam.sdk.management.models.CreateFederationConfigRequest(null, null, null, null, null, null, null, null, null, "example", io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, "example", "example", null, null, null, null, null, null, null)));
     }
 
     /** Exercises federation.get_config. */
     @Test
     void federationGetConfig() throws Exception {
         mount("GET", "/api/v1/federation-configs/" + EXAMPLE_ID + "", 200, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().federation().getConfig(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().federation().getConfig(EXAMPLE_ID));
     }
 
     /** Exercises federation.update_config. */
     @Test
     void federationUpdateConfig() throws Exception {
         mount("PUT", "/api/v1/federation-configs/" + EXAMPLE_ID + "", 200, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().federation().updateConfig(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateFederationConfigRequest(null, null, null, null, null, null, null, null, null, null, io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, null, null, null, null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().federation().updateConfig(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateFederationConfigRequest(null, null, null, null, null, null, null, null, null, null, io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, null, null, null, null, null, null, null, null)));
     }
 
     /** Exercises federation.delete_config. */
     @Test
     void federationDeleteConfig() throws Exception {
         mount("DELETE", "/api/v1/federation-configs/" + EXAMPLE_ID + "", 204, "");
-        client.management().federation().deleteConfig(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().federation().deleteConfig(EXAMPLE_ID));
     }
 
     /** Exercises federation.list_user_links. */
     @Test
     void federationListUserLinks() throws Exception {
         mount("GET", "/api/v1/federation-links/user/" + EXAMPLE_ID + "", 200, "[{\"created_at\": \"2026-08-26T00:00:00Z\", \"external_subject\": \"example\", \"federation_config_id\": \"11111111-1111-4111-8111-111111111111\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}]");
-        client.management().federation().listUserLinks(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().federation().listUserLinks(EXAMPLE_ID));
     }
 
     /** Exercises federation.delete_link. */
     @Test
     void federationDeleteLink() throws Exception {
         mount("DELETE", "/api/v1/federation-links/" + EXAMPLE_ID + "", 204, "");
-        client.management().federation().deleteLink(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().federation().deleteLink(EXAMPLE_ID));
     }
 
     /** Exercises federation.oidc_authorize. */
     @Test
     void federationOidcAuthorize() throws Exception {
         mount("POST", "/api/v1/federation/oidc/authorize", 200, "{\"state\": \"example\", \"url\": \"example\"}");
-        client.management().federation().oidcAuthorize(new io.axiam.sdk.management.models.OidcAuthorizeRequest(EXAMPLE_ID, io.axiam.sdk.Sensitive.of("example"), "example", "example", null));
+        assertDoesNotThrow(() -> client.management().federation().oidcAuthorize(new io.axiam.sdk.management.models.OidcAuthorizeRequest(EXAMPLE_ID, io.axiam.sdk.Sensitive.of("example"), "example", "example", null)));
     }
 
     /** Exercises federation.oidc_callback. */
     @Test
     void federationOidcCallback() throws Exception {
         mount("POST", "/api/v1/federation/oidc/callback", 200, "{\"external_account\": \"example\", \"federation_link_id\": \"11111111-1111-4111-8111-111111111111\", \"newly_provisioned\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().federation().oidcCallback(new io.axiam.sdk.management.models.OidcCallbackRequest("example", EXAMPLE_ID, "example", "example", "example"));
+        assertDoesNotThrow(() -> client.management().federation().oidcCallback(new io.axiam.sdk.management.models.OidcCallbackRequest("example", EXAMPLE_ID, "example", "example", "example")));
     }
 
     /** Exercises notification_rules.list. */
     @Test
     void notificationRulesList() throws Exception {
         mount("GET", "/api/v1/notification-rules", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"enabled\": true, \"events\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"recipient_emails\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"window_minutes\": 1}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().notificationRules().list(PageRequest.of(50));
-        client.management().notificationRules().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().notificationRules().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().notificationRules().listAll(PageRequest.of(50)));
     }
 
     /** Exercises notification_rules.create. */
     @Test
     void notificationRulesCreate() throws Exception {
         mount("POST", "/api/v1/notification-rules", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"enabled\": true, \"events\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"recipient_emails\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"window_minutes\": 1}");
-        client.management().notificationRules().create(new io.axiam.sdk.management.models.CreateNotificationRuleRequest("example", java.util.List.of(), "example", java.util.List.of(), null));
+        assertDoesNotThrow(() -> client.management().notificationRules().create(new io.axiam.sdk.management.models.CreateNotificationRuleRequest("example", java.util.List.of(), "example", java.util.List.of(), null)));
     }
 
     /** Exercises notification_rules.get. */
     @Test
     void notificationRulesGet() throws Exception {
         mount("GET", "/api/v1/notification-rules/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"enabled\": true, \"events\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"recipient_emails\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"window_minutes\": 1}");
-        client.management().notificationRules().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().notificationRules().get(EXAMPLE_ID));
     }
 
     /** Exercises notification_rules.update. */
     @Test
     void notificationRulesUpdate() throws Exception {
         mount("PUT", "/api/v1/notification-rules/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"enabled\": true, \"events\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"recipient_emails\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"window_minutes\": 1}");
-        client.management().notificationRules().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateNotificationRuleRequest(null, null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().notificationRules().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateNotificationRuleRequest(null, null, null, null, null, null)));
     }
 
     /** Exercises notification_rules.delete. */
     @Test
     void notificationRulesDelete() throws Exception {
         mount("DELETE", "/api/v1/notification-rules/" + EXAMPLE_ID + "", 204, "");
-        client.management().notificationRules().delete(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().notificationRules().delete(EXAMPLE_ID));
     }
 
     /** Exercises email_config.get_org. */
     @Test
     void emailConfigGetOrg() throws Exception {
         mount("GET", "/api/v1/organizations/" + ORG_ID + "/email-config", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"from_email\": \"example\", \"from_name\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"provider\": {\"host\": \"example\", \"port\": 1, \"starttls\": true, \"username\": \"example\", \"kind\": \"smtp\"}, \"scope\": \"Org\", \"scope_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().emailConfig().getOrg();
+        assertDoesNotThrow(() -> client.management().emailConfig().getOrg());
     }
 
     /** Exercises email_config.set_org. */
     @Test
     void emailConfigSetOrg() throws Exception {
         mount("PUT", "/api/v1/organizations/" + ORG_ID + "/email-config", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"from_email\": \"example\", \"from_name\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"provider\": {\"host\": \"example\", \"port\": 1, \"starttls\": true, \"username\": \"example\", \"kind\": \"smtp\"}, \"scope\": \"Org\", \"scope_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().emailConfig().setOrg(new io.axiam.sdk.management.models.SetOrgEmailConfig(true, "example", "example", new io.axiam.sdk.management.models.ProviderConfigSmtp("smtp", "example", 1, true, "example"), null));
+        assertDoesNotThrow(() -> client.management().emailConfig().setOrg(new io.axiam.sdk.management.models.SetOrgEmailConfig(true, "example", "example", new io.axiam.sdk.management.models.ProviderConfigSmtp("smtp", "example", 1, true, "example"), null)));
     }
 
     /** Exercises email_config.delete_org. */
     @Test
     void emailConfigDeleteOrg() throws Exception {
         mount("DELETE", "/api/v1/organizations/" + ORG_ID + "/email-config", 204, "");
-        client.management().emailConfig().deleteOrg();
+        assertDoesNotThrow(() -> client.management().emailConfig().deleteOrg());
     }
 
     /** Exercises email_config.test_org. */
     @Test
     void emailConfigTestOrg() throws Exception {
         mount("POST", "/api/v1/organizations/" + ORG_ID + "/email-config/test", 200, "{\"provider\": \"example\", \"to\": \"example\"}");
-        client.management().emailConfig().testOrg();
+        assertDoesNotThrow(() -> client.management().emailConfig().testOrg());
     }
 
     /** Exercises email_config.get_tenant. */
     @Test
     void emailConfigGetTenant() throws Exception {
         mount("GET", "/api/v1/tenants/" + TENANT_ID + "/email-config", 200, "{}");
-        client.management().emailConfig().getTenant();
+        assertDoesNotThrow(() -> client.management().emailConfig().getTenant());
     }
 
     /** Exercises email_config.set_tenant. */
     @Test
     void emailConfigSetTenant() throws Exception {
         mount("PUT", "/api/v1/tenants/" + TENANT_ID + "/email-config", 200, "{}");
-        client.management().emailConfig().setTenant(new io.axiam.sdk.management.models.EmailConfigOverride(null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().emailConfig().setTenant(new io.axiam.sdk.management.models.EmailConfigOverride(null, null, null, null, null)));
     }
 
     /** Exercises email_config.delete_tenant. */
     @Test
     void emailConfigDeleteTenant() throws Exception {
         mount("DELETE", "/api/v1/tenants/" + TENANT_ID + "/email-config", 204, "");
-        client.management().emailConfig().deleteTenant();
+        assertDoesNotThrow(() -> client.management().emailConfig().deleteTenant());
     }
 
     /** Exercises email_config.test_tenant. */
     @Test
     void emailConfigTestTenant() throws Exception {
         mount("POST", "/api/v1/tenants/" + TENANT_ID + "/email-config/test", 200, "{\"provider\": \"example\", \"to\": \"example\"}");
-        client.management().emailConfig().testTenant();
+        assertDoesNotThrow(() -> client.management().emailConfig().testTenant());
     }
 
     /** Exercises directory.get. */
     @Test
     void directoryGet() throws Exception {
         mount("GET", "/api/v1/tenants/" + TENANT_ID + "/directory", 200, "{\"base_dn\": \"example\", \"bind_dn\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"group_mappings\": [], \"group_member_attribute\": \"example\", \"group_nesting_depth\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"jit_provisioning\": true, \"kind\": \"open_ldap\", \"start_tls\": true, \"sync_interval_secs\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"trust_anchors_pem\": [], \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\", \"user_attribute_map\": {\"display_name\": \"example\", \"email\": \"example\", \"external_id\": \"example\", \"username\": \"example\"}, \"user_filter\": \"example\"}");
-        client.management().directory().get();
+        assertDoesNotThrow(() -> client.management().directory().get());
     }
 
     /** Exercises directory.set. */
     @Test
     void directorySet() throws Exception {
         mount("PUT", "/api/v1/tenants/" + TENANT_ID + "/directory", 200, "{\"base_dn\": \"example\", \"bind_dn\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"group_mappings\": [], \"group_member_attribute\": \"example\", \"group_nesting_depth\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"jit_provisioning\": true, \"kind\": \"open_ldap\", \"start_tls\": true, \"sync_interval_secs\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"trust_anchors_pem\": [], \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\", \"user_attribute_map\": {\"display_name\": \"example\", \"email\": \"example\", \"external_id\": \"example\", \"username\": \"example\"}, \"user_filter\": \"example\"}");
-        client.management().directory().set(new io.axiam.sdk.management.models.SetDirectoryConfig("example", "example", io.axiam.sdk.Sensitive.of("example"), true, null, null, null, null, null, null, io.axiam.sdk.management.models.DirectoryKind.OPEN_LDAP, true, null, null, "example", null, "example"));
+        assertDoesNotThrow(() -> client.management().directory().set(new io.axiam.sdk.management.models.SetDirectoryConfig("example", "example", io.axiam.sdk.Sensitive.of("example"), true, null, null, null, null, null, null, io.axiam.sdk.management.models.DirectoryKind.OPEN_LDAP, true, null, null, "example", null, "example")));
     }
 
     /** Exercises directory.update. */
     @Test
     void directoryUpdate() throws Exception {
         mount("PATCH", "/api/v1/tenants/" + TENANT_ID + "/directory", 200, "{\"base_dn\": \"example\", \"bind_dn\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"group_mappings\": [], \"group_member_attribute\": \"example\", \"group_nesting_depth\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"jit_provisioning\": true, \"kind\": \"open_ldap\", \"start_tls\": true, \"sync_interval_secs\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"trust_anchors_pem\": [], \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\", \"user_attribute_map\": {\"display_name\": \"example\", \"email\": \"example\", \"external_id\": \"example\", \"username\": \"example\"}, \"user_filter\": \"example\"}");
-        client.management().directory().update(new io.axiam.sdk.management.models.UpdateDirectoryConfig(null, null, io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().directory().update(new io.axiam.sdk.management.models.UpdateDirectoryConfig(null, null, io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, null, null, null, null, null, null, null, null, null)));
     }
 
     /** Exercises directory.delete. */
     @Test
     void directoryDelete() throws Exception {
         mount("DELETE", "/api/v1/tenants/" + TENANT_ID + "/directory", 204, "");
-        client.management().directory().delete();
+        assertDoesNotThrow(() -> client.management().directory().delete());
     }
 
     /** Exercises directory.link_account. */
     @Test
     void directoryLinkAccount() throws Exception {
         mount("POST", "/api/v1/tenants/" + TENANT_ID + "/directory/links", 200, "{\"certificates_revoked\": 1, \"directory_external_id\": \"example\", \"user_id\": \"11111111-1111-4111-8111-111111111111\", \"was_already_linked\": true, \"webauthn_credentials_deleted\": 1}");
-        client.management().directory().linkAccount(new io.axiam.sdk.management.models.LinkDirectoryAccount(EXAMPLE_ID));
+        assertDoesNotThrow(() -> client.management().directory().linkAccount(new io.axiam.sdk.management.models.LinkDirectoryAccount(EXAMPLE_ID)));
     }
 
     /** Exercises directory.get_sync_status. */
     @Test
     void directoryGetSyncStatus() throws Exception {
         mount("GET", "/api/v1/tenants/" + TENANT_ID + "/directory/sync-status", 200, "{\"full_required\": true, \"has_watermark\": true}");
-        client.management().directory().getSyncStatus();
+        assertDoesNotThrow(() -> client.management().directory().getSyncStatus());
     }
 
     /** Exercises saml.get_idp. */
     @Test
     void samlGetIdp() throws Exception {
         mount("GET", "/api/v1/tenants/" + TENANT_ID + "/saml/idp", 200, "{\"entity_id\": \"example\", \"metadata_served\": true, \"metadata_url\": \"example\", \"saml_available\": true, \"saml_idp_enabled\": true, \"slo_url\": \"example\", \"sso_url\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().saml().getIdp();
+        assertDoesNotThrow(() -> client.management().saml().getIdp());
     }
 
     /** Exercises saml.list_service_providers. */
     @Test
     void samlListServiceProviders() throws Exception {
         mount("GET", "/api/v1/tenants/" + TENANT_ID + "/saml/service-providers", 200, "{\"items\": [{\"acs_urls\": [], \"allow_idp_initiated\": true, \"allowed_groups\": [], \"attribute_mappings\": [], \"created_at\": \"2026-08-26T00:00:00Z\", \"display_name\": \"example\", \"enabled\": true, \"encrypt_assertions\": true, \"entity_id\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name_id_format\": \"persistent\", \"sign_responses\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"want_authn_requests_signed\": true}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().saml().listServiceProviders(PageRequest.of(50));
-        client.management().saml().listServiceProvidersAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().saml().listServiceProviders(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().saml().listServiceProvidersAll(PageRequest.of(50)));
     }
 
     /** Exercises saml.create_service_provider. */
     @Test
     void samlCreateServiceProvider() throws Exception {
         mount("POST", "/api/v1/tenants/" + TENANT_ID + "/saml/service-providers", 201, "{\"acs_urls\": [], \"allow_idp_initiated\": true, \"allowed_groups\": [], \"attribute_mappings\": [], \"created_at\": \"2026-08-26T00:00:00Z\", \"display_name\": \"example\", \"enabled\": true, \"encrypt_assertions\": true, \"entity_id\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name_id_format\": \"persistent\", \"sign_responses\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"want_authn_requests_signed\": true}");
-        client.management().saml().createServiceProvider(new io.axiam.sdk.management.models.SamlServiceProviderInput(java.util.List.of(), null, null, null, "example", null, null, "example", null, null, null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().saml().createServiceProvider(new io.axiam.sdk.management.models.SamlServiceProviderInput(java.util.List.of(), null, null, null, "example", null, null, "example", null, null, null, null, null, null, null)));
     }
 
     /** Exercises saml.get_service_provider. */
     @Test
     void samlGetServiceProvider() throws Exception {
         mount("GET", "/api/v1/tenants/" + TENANT_ID + "/saml/service-providers/" + EXAMPLE_ID + "", 200, "{\"acs_urls\": [], \"allow_idp_initiated\": true, \"allowed_groups\": [], \"attribute_mappings\": [], \"created_at\": \"2026-08-26T00:00:00Z\", \"display_name\": \"example\", \"enabled\": true, \"encrypt_assertions\": true, \"entity_id\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name_id_format\": \"persistent\", \"sign_responses\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"want_authn_requests_signed\": true}");
-        client.management().saml().getServiceProvider(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().saml().getServiceProvider(EXAMPLE_ID));
     }
 
     /** Exercises saml.update_service_provider. */
     @Test
     void samlUpdateServiceProvider() throws Exception {
         mount("PUT", "/api/v1/tenants/" + TENANT_ID + "/saml/service-providers/" + EXAMPLE_ID + "", 200, "{\"acs_urls\": [], \"allow_idp_initiated\": true, \"allowed_groups\": [], \"attribute_mappings\": [], \"created_at\": \"2026-08-26T00:00:00Z\", \"display_name\": \"example\", \"enabled\": true, \"encrypt_assertions\": true, \"entity_id\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name_id_format\": \"persistent\", \"sign_responses\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"want_authn_requests_signed\": true}");
-        client.management().saml().updateServiceProvider(EXAMPLE_ID, new io.axiam.sdk.management.models.SamlServiceProviderInput(java.util.List.of(), null, null, null, "example", null, null, "example", null, null, null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().saml().updateServiceProvider(EXAMPLE_ID, new io.axiam.sdk.management.models.SamlServiceProviderInput(java.util.List.of(), null, null, null, "example", null, null, "example", null, null, null, null, null, null, null)));
     }
 
     /** Exercises saml.delete_service_provider. */
     @Test
     void samlDeleteServiceProvider() throws Exception {
         mount("DELETE", "/api/v1/tenants/" + TENANT_ID + "/saml/service-providers/" + EXAMPLE_ID + "", 204, "");
-        client.management().saml().deleteServiceProvider(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().saml().deleteServiceProvider(EXAMPLE_ID));
     }
 
     /** Exercises saml.parse_sp_metadata. */
     @Test
     void samlParseSpMetadata() throws Exception {
         mount("POST", "/api/v1/tenants/" + TENANT_ID + "/saml/parse-sp-metadata", 200, "{\"service_provider\": {\"acs_urls\": [], \"display_name\": \"example\", \"entity_id\": \"example\"}, \"warnings\": []}");
-        client.management().saml().parseSpMetadata(io.axiam.sdk.management.models.ParseSamlSpMetadata.fromUrl("https://sp.example/metadata"));
+        assertDoesNotThrow(() -> client.management().saml().parseSpMetadata(io.axiam.sdk.management.models.ParseSamlSpMetadata.fromUrl("https://sp.example/metadata")));
     }
 
     /** Exercises saml.list_idp_credentials. */
     @Test
     void samlListIdpCredentials() throws Exception {
         mount("GET", "/api/v1/tenants/" + TENANT_ID + "/saml/idp-credentials", 200, "[{\"certificate_pem\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"issuer_ca_id\": \"11111111-1111-4111-8111-111111111111\", \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"serial\": \"example\", \"status\": \"active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}]");
-        client.management().saml().listIdpCredentials();
+        assertDoesNotThrow(() -> client.management().saml().listIdpCredentials());
     }
 
     /** Exercises saml.issue_idp_credential. */
     @Test
     void samlIssueIdpCredential() throws Exception {
         mount("POST", "/api/v1/tenants/" + TENANT_ID + "/saml/idp-credentials", 201, "{\"certificate_pem\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"issuer_ca_id\": \"11111111-1111-4111-8111-111111111111\", \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"serial\": \"example\", \"status\": \"active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().saml().issueIdpCredential(new io.axiam.sdk.management.models.IssueSamlIdpCredential(EXAMPLE_ID, io.axiam.sdk.management.models.SamlIdpSlot.ACTIVE, null));
+        assertDoesNotThrow(() -> client.management().saml().issueIdpCredential(new io.axiam.sdk.management.models.IssueSamlIdpCredential(EXAMPLE_ID, io.axiam.sdk.management.models.SamlIdpSlot.ACTIVE, null)));
     }
 
     /** Exercises saml.promote_idp_credential. */
     @Test
     void samlPromoteIdpCredential() throws Exception {
         mount("POST", "/api/v1/tenants/" + TENANT_ID + "/saml/idp-credentials/" + EXAMPLE_ID + "/promote", 200, "{\"active\": {\"certificate_pem\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"issuer_ca_id\": \"11111111-1111-4111-8111-111111111111\", \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"serial\": \"example\", \"status\": \"active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}}");
-        client.management().saml().promoteIdpCredential(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().saml().promoteIdpCredential(EXAMPLE_ID));
     }
 
     /** Exercises saml.retire_idp_credential. */
     @Test
     void samlRetireIdpCredential() throws Exception {
         mount("POST", "/api/v1/tenants/" + TENANT_ID + "/saml/idp-credentials/" + EXAMPLE_ID + "/retire", 200, "{\"certificate_pem\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"issuer_ca_id\": \"11111111-1111-4111-8111-111111111111\", \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"serial\": \"example\", \"status\": \"active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().saml().retireIdpCredential(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().saml().retireIdpCredential(EXAMPLE_ID));
     }
 
     /** Exercises ssf.list_streams. */
     @Test
     void ssfListStreams() throws Exception {
         mount("GET", "/api/v1/tenants/" + TENANT_ID + "/ssf/streams", 200, "{\"items\": [{\"audience\": \"example\", \"authorization_header_set\": true, \"created_at\": \"2026-08-26T00:00:00Z\", \"delivery_method\": \"push\", \"events_allowed\": [], \"events_delivered\": [], \"events_requested\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"receiver_client_id\": \"example\", \"status\": \"enabled\", \"status_actor\": \"admin\", \"subject_format\": \"iss_sub\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"transmitter_active\": true, \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().ssf().listStreams(PageRequest.of(50));
-        client.management().ssf().listStreamsAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().ssf().listStreams(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().ssf().listStreamsAll(PageRequest.of(50)));
     }
 
     /** Exercises ssf.create_stream. */
     @Test
     void ssfCreateStream() throws Exception {
         mount("POST", "/api/v1/tenants/" + TENANT_ID + "/ssf/streams", 201, "{\"audience\": \"example\", \"authorization_header_set\": true, \"created_at\": \"2026-08-26T00:00:00Z\", \"delivery_method\": \"push\", \"events_allowed\": [], \"events_delivered\": [], \"events_requested\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"receiver_client_id\": \"example\", \"status\": \"enabled\", \"status_actor\": \"admin\", \"subject_format\": \"iss_sub\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"transmitter_active\": true, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().ssf().createStream(new io.axiam.sdk.management.models.SsfStreamInput("example", io.axiam.sdk.Sensitive.of("example"), null, io.axiam.sdk.management.models.SsfDeliveryMethod.PUSH, null, null, java.util.List.of(), null, null, "example", null, null, null));
+        assertDoesNotThrow(() -> client.management().ssf().createStream(new io.axiam.sdk.management.models.SsfStreamInput("example", io.axiam.sdk.Sensitive.of("example"), null, io.axiam.sdk.management.models.SsfDeliveryMethod.PUSH, null, null, java.util.List.of(), null, null, "example", null, null, null)));
     }
 
     /** Exercises ssf.get_stream. */
     @Test
     void ssfGetStream() throws Exception {
         mount("GET", "/api/v1/tenants/" + TENANT_ID + "/ssf/streams/" + EXAMPLE_ID + "", 200, "{\"audience\": \"example\", \"authorization_header_set\": true, \"created_at\": \"2026-08-26T00:00:00Z\", \"delivery_method\": \"push\", \"events_allowed\": [], \"events_delivered\": [], \"events_requested\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"receiver_client_id\": \"example\", \"status\": \"enabled\", \"status_actor\": \"admin\", \"subject_format\": \"iss_sub\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"transmitter_active\": true, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().ssf().getStream(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().ssf().getStream(EXAMPLE_ID));
     }
 
     /** Exercises ssf.update_stream. */
     @Test
     void ssfUpdateStream() throws Exception {
         mount("PUT", "/api/v1/tenants/" + TENANT_ID + "/ssf/streams/" + EXAMPLE_ID + "", 200, "{\"audience\": \"example\", \"authorization_header_set\": true, \"created_at\": \"2026-08-26T00:00:00Z\", \"delivery_method\": \"push\", \"events_allowed\": [], \"events_delivered\": [], \"events_requested\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"receiver_client_id\": \"example\", \"status\": \"enabled\", \"status_actor\": \"admin\", \"subject_format\": \"iss_sub\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"transmitter_active\": true, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().ssf().updateStream(EXAMPLE_ID, new io.axiam.sdk.management.models.SsfStreamInput("example", io.axiam.sdk.Sensitive.of("example"), null, io.axiam.sdk.management.models.SsfDeliveryMethod.PUSH, null, null, java.util.List.of(), null, null, "example", null, null, null));
+        assertDoesNotThrow(() -> client.management().ssf().updateStream(EXAMPLE_ID, new io.axiam.sdk.management.models.SsfStreamInput("example", io.axiam.sdk.Sensitive.of("example"), null, io.axiam.sdk.management.models.SsfDeliveryMethod.PUSH, null, null, java.util.List.of(), null, null, "example", null, null, null)));
     }
 
     /** Exercises ssf.delete_stream. */
     @Test
     void ssfDeleteStream() throws Exception {
         mount("DELETE", "/api/v1/tenants/" + TENANT_ID + "/ssf/streams/" + EXAMPLE_ID + "", 204, "");
-        client.management().ssf().deleteStream(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().ssf().deleteStream(EXAMPLE_ID));
     }
 
     /** Exercises scim_targets.list. */
     @Test
     void scimTargetsList() throws Exception {
         mount("GET", "/api/v1/scim-targets", 200, "{\"items\": [{\"auth\": {\"type\": \"bearer\"}, \"base_url\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"deprovision\": \"deactivate\", \"enabled\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"push_groups\": true, \"scope\": {\"type\": \"all_users\"}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"user_name_from\": \"username\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().scimTargets().list(PageRequest.of(50));
-        client.management().scimTargets().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().scimTargets().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().scimTargets().listAll(PageRequest.of(50)));
     }
 
     /** Exercises scim_targets.create. */
     @Test
     void scimTargetsCreate() throws Exception {
         mount("POST", "/api/v1/scim-targets", 201, "{\"auth\": {\"type\": \"bearer\"}, \"base_url\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"deprovision\": \"deactivate\", \"enabled\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"push_groups\": true, \"scope\": {\"type\": \"all_users\"}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"user_name_from\": \"username\"}");
-        client.management().scimTargets().create(new io.axiam.sdk.management.models.ScimTargetInput(new io.axiam.sdk.management.models.ScimTargetAuthBearer("bearer"), "example", io.axiam.sdk.Sensitive.of("example"), null, null, null, "example", null, new io.axiam.sdk.management.models.ScimTargetScopeAllUsers("all_users"), null));
+        assertDoesNotThrow(() -> client.management().scimTargets().create(new io.axiam.sdk.management.models.ScimTargetInput(new io.axiam.sdk.management.models.ScimTargetAuthBearer("bearer"), "example", io.axiam.sdk.Sensitive.of("example"), null, null, null, "example", null, new io.axiam.sdk.management.models.ScimTargetScopeAllUsers("all_users"), null)));
     }
 
     /** Exercises scim_targets.get. */
     @Test
     void scimTargetsGet() throws Exception {
         mount("GET", "/api/v1/scim-targets/" + EXAMPLE_ID + "", 200, "{\"auth\": {\"type\": \"bearer\"}, \"base_url\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"deprovision\": \"deactivate\", \"enabled\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"push_groups\": true, \"scope\": {\"type\": \"all_users\"}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"user_name_from\": \"username\"}");
-        client.management().scimTargets().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().scimTargets().get(EXAMPLE_ID));
     }
 
     /** Exercises scim_targets.update. */
     @Test
     void scimTargetsUpdate() throws Exception {
         mount("PUT", "/api/v1/scim-targets/" + EXAMPLE_ID + "", 200, "{\"auth\": {\"type\": \"bearer\"}, \"base_url\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"deprovision\": \"deactivate\", \"enabled\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"push_groups\": true, \"scope\": {\"type\": \"all_users\"}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"user_name_from\": \"username\"}");
-        client.management().scimTargets().update(EXAMPLE_ID, new io.axiam.sdk.management.models.ScimTargetInput(new io.axiam.sdk.management.models.ScimTargetAuthBearer("bearer"), "example", io.axiam.sdk.Sensitive.of("example"), null, null, null, "example", null, new io.axiam.sdk.management.models.ScimTargetScopeAllUsers("all_users"), null));
+        assertDoesNotThrow(() -> client.management().scimTargets().update(EXAMPLE_ID, new io.axiam.sdk.management.models.ScimTargetInput(new io.axiam.sdk.management.models.ScimTargetAuthBearer("bearer"), "example", io.axiam.sdk.Sensitive.of("example"), null, null, null, "example", null, new io.axiam.sdk.management.models.ScimTargetScopeAllUsers("all_users"), null)));
     }
 
     /** Exercises scim_targets.delete. */
     @Test
     void scimTargetsDelete() throws Exception {
         mount("DELETE", "/api/v1/scim-targets/" + EXAMPLE_ID + "", 204, "");
-        client.management().scimTargets().delete(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().scimTargets().delete(EXAMPLE_ID));
     }
 
     /** Exercises scim_targets.reconcile. */
     @Test
     void scimTargetsReconcile() throws Exception {
         mount("POST", "/api/v1/scim-targets/" + EXAMPLE_ID + "/reconcile", 202, "{\"status\": \"example\", \"target_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        client.management().scimTargets().reconcile(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().scimTargets().reconcile(EXAMPLE_ID));
     }
 
     /** Exercises network.list_segments. */
     @Test
     void networkListSegments() throws Exception {
         mount("GET", "/api/v1/network/segments", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"enabled\": true, \"filter_ids\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"kind\": \"access\", \"name\": \"example\", \"path\": \"example\", \"site_key\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"updated_by\": \"11111111-1111-4111-8111-111111111111\", \"version\": 1, \"vlan_id\": 1}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().network().listSegments(null, PageRequest.of(50));
-        client.management().network().listSegmentsAll(null, PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().network().listSegments(null, PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().network().listSegmentsAll(null, PageRequest.of(50)));
     }
 
     /** Exercises network.create_segment. */
     @Test
     void networkCreateSegment() throws Exception {
         mount("POST", "/api/v1/network/segments", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"enabled\": true, \"filter_ids\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"kind\": \"access\", \"name\": \"example\", \"path\": \"example\", \"site_key\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"updated_by\": \"11111111-1111-4111-8111-111111111111\", \"version\": 1, \"vlan_id\": 1}");
-        client.management().network().createSegment(new io.axiam.sdk.management.models.CreateNetworkSegmentRequest(null, null, io.axiam.sdk.management.models.NetworkSegmentKind.ACCESS, "example", null, "example", 1));
+        assertDoesNotThrow(() -> client.management().network().createSegment(new io.axiam.sdk.management.models.CreateNetworkSegmentRequest(null, null, io.axiam.sdk.management.models.NetworkSegmentKind.ACCESS, "example", null, "example", 1)));
     }
 
     /** Exercises network.get_segment. */
     @Test
     void networkGetSegment() throws Exception {
         mount("GET", "/api/v1/network/segments/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"enabled\": true, \"filter_ids\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"kind\": \"access\", \"name\": \"example\", \"path\": \"example\", \"site_key\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"updated_by\": \"11111111-1111-4111-8111-111111111111\", \"version\": 1, \"vlan_id\": 1}");
-        client.management().network().getSegment(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().network().getSegment(EXAMPLE_ID));
     }
 
     /** Exercises network.replace_segment. */
     @Test
     void networkReplaceSegment() throws Exception {
         mount("PUT", "/api/v1/network/segments/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"enabled\": true, \"filter_ids\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"kind\": \"access\", \"name\": \"example\", \"path\": \"example\", \"site_key\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"updated_by\": \"11111111-1111-4111-8111-111111111111\", \"version\": 1, \"vlan_id\": 1}");
-        client.management().network().replaceSegment(EXAMPLE_ID, new io.axiam.sdk.management.models.ReplaceNetworkSegmentRequest(true, java.util.List.of(), null, 1L, 1));
+        assertDoesNotThrow(() -> client.management().network().replaceSegment(EXAMPLE_ID, new io.axiam.sdk.management.models.ReplaceNetworkSegmentRequest(true, java.util.List.of(), null, 1L, 1)));
     }
 
     /** Exercises network.delete_segment. */
     @Test
     void networkDeleteSegment() throws Exception {
         mount("DELETE", "/api/v1/network/segments/" + EXAMPLE_ID + "", 204, "");
-        client.management().network().deleteSegment(EXAMPLE_ID, 1L);
+        assertDoesNotThrow(() -> client.management().network().deleteSegment(EXAMPLE_ID, 1L));
     }
 
     /** Exercises network.list_profiles. */
     @Test
     void networkListProfiles() throws Exception {
         mount("GET", "/api/v1/network/profiles", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"dictionary\": \"example\", \"segment_id\": \"11111111-1111-4111-8111-111111111111\", \"session_timeout_clamped\": true, \"session_timeout_secs\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"termination_action\": \"default\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"updated_by\": \"11111111-1111-4111-8111-111111111111\", \"version\": 1}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().network().listProfiles(PageRequest.of(50));
-        client.management().network().listProfilesAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().network().listProfiles(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().network().listProfilesAll(PageRequest.of(50)));
     }
 
     /** Exercises network.create_profile. */
     @Test
     void networkCreateProfile() throws Exception {
         mount("POST", "/api/v1/network/profiles", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"dictionary\": \"example\", \"segment_id\": \"11111111-1111-4111-8111-111111111111\", \"session_timeout_clamped\": true, \"session_timeout_secs\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"termination_action\": \"default\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"updated_by\": \"11111111-1111-4111-8111-111111111111\", \"version\": 1}");
-        client.management().network().createProfile(new io.axiam.sdk.management.models.CreateNetworkReplyProfileRequest(new io.axiam.sdk.management.models.NetworkReplyProfileInput(null, null, null, null, 1, null), EXAMPLE_ID, 1L));
+        assertDoesNotThrow(() -> client.management().network().createProfile(new io.axiam.sdk.management.models.CreateNetworkReplyProfileRequest(new io.axiam.sdk.management.models.NetworkReplyProfileInput(null, null, null, null, 1, null), EXAMPLE_ID, 1L)));
     }
 
     /** Exercises network.get_profile. */
     @Test
     void networkGetProfile() throws Exception {
         mount("GET", "/api/v1/network/profiles/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"dictionary\": \"example\", \"segment_id\": \"11111111-1111-4111-8111-111111111111\", \"session_timeout_clamped\": true, \"session_timeout_secs\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"termination_action\": \"default\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"updated_by\": \"11111111-1111-4111-8111-111111111111\", \"version\": 1}");
-        client.management().network().getProfile(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().network().getProfile(EXAMPLE_ID));
     }
 
     /** Exercises network.replace_profile. */
     @Test
     void networkReplaceProfile() throws Exception {
         mount("PUT", "/api/v1/network/profiles/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"dictionary\": \"example\", \"segment_id\": \"11111111-1111-4111-8111-111111111111\", \"session_timeout_clamped\": true, \"session_timeout_secs\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"termination_action\": \"default\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"updated_by\": \"11111111-1111-4111-8111-111111111111\", \"version\": 1}");
-        client.management().network().replaceProfile(EXAMPLE_ID, new io.axiam.sdk.management.models.ReplaceNetworkReplyProfileRequest(new io.axiam.sdk.management.models.NetworkReplyProfileInput(null, null, null, null, 1, null), 1L, 1L));
+        assertDoesNotThrow(() -> client.management().network().replaceProfile(EXAMPLE_ID, new io.axiam.sdk.management.models.ReplaceNetworkReplyProfileRequest(new io.axiam.sdk.management.models.NetworkReplyProfileInput(null, null, null, null, 1, null), 1L, 1L)));
     }
 
     /** Exercises network.delete_profile. */
     @Test
     void networkDeleteProfile() throws Exception {
         mount("DELETE", "/api/v1/network/profiles/" + EXAMPLE_ID + "", 204, "");
-        client.management().network().deleteProfile(EXAMPLE_ID, 1L);
+        assertDoesNotThrow(() -> client.management().network().deleteProfile(EXAMPLE_ID, 1L));
     }
 
     /** Exercises network.get_policy. */
     @Test
     void networkGetPolicy() throws Exception {
         mount("GET", "/api/v1/network/policy", 200, "{\"session_timeout_max_secs\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"version\": 1}");
-        client.management().network().getPolicy();
+        assertDoesNotThrow(() -> client.management().network().getPolicy());
     }
 
     /** Exercises network.replace_policy. */
     @Test
     void networkReplacePolicy() throws Exception {
         mount("PUT", "/api/v1/network/policy", 200, "{\"session_timeout_max_secs\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"version\": 1}");
-        client.management().network().replacePolicy(new io.axiam.sdk.management.models.ReplaceNetworkPolicyRequest(1, 1L));
+        assertDoesNotThrow(() -> client.management().network().replacePolicy(new io.axiam.sdk.management.models.ReplaceNetworkPolicyRequest(1, 1L)));
     }
 
     /** Exercises settings.get_org. */
     @Test
     void settingsGetOrg() throws Exception {
         mount("GET", "/api/v1/organizations/" + ORG_ID + "/settings", 200, "{\"certificate\": {\"default_cert_validity_days\": 1, \"max_cert_validity_days\": 1}, \"created_at\": \"2026-08-26T00:00:00Z\", \"email\": {\"email_verification_grace_period_hours\": 1, \"email_verification_required\": true}, \"id\": \"11111111-1111-4111-8111-111111111111\", \"lockout\": {\"lockout_backoff_multiplier\": 1, \"lockout_duration_secs\": 1, \"max_failed_login_attempts\": 1, \"max_lockout_duration_secs\": 1}, \"mfa\": {\"mfa_challenge_lifetime_secs\": 1, \"mfa_enforced\": true}, \"notification\": {\"admin_notifications_enabled\": true}, \"oidc\": {\"sensitive_scopes_enabled\": true}, \"opaque\": {\"opaque_ksf\": \"example\", \"opaque_mode\": \"example\", \"opaque_suite\": \"example\"}, \"password\": {\"hibp_check_enabled\": true, \"min_length\": 1, \"password_history_count\": 1, \"require_digits\": true, \"require_lowercase\": true, \"require_symbols\": true, \"require_uppercase\": true}, \"privacy\": {\"deletion_grace_period_days\": 1}, \"scope\": \"Org\", \"scope_id\": \"11111111-1111-4111-8111-111111111111\", \"token\": {\"access_token_lifetime_secs\": 1, \"refresh_token_lifetime_secs\": 1}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"webauthn\": {\"webauthn_user_verification\": \"example\"}}");
-        client.management().settings().getOrg();
+        assertDoesNotThrow(() -> client.management().settings().getOrg());
     }
 
     /** Exercises settings.set_org. */
     @Test
     void settingsSetOrg() throws Exception {
         mount("PUT", "/api/v1/organizations/" + ORG_ID + "/settings", 200, "{\"certificate\": {\"default_cert_validity_days\": 1, \"max_cert_validity_days\": 1}, \"created_at\": \"2026-08-26T00:00:00Z\", \"email\": {\"email_verification_grace_period_hours\": 1, \"email_verification_required\": true}, \"id\": \"11111111-1111-4111-8111-111111111111\", \"lockout\": {\"lockout_backoff_multiplier\": 1, \"lockout_duration_secs\": 1, \"max_failed_login_attempts\": 1, \"max_lockout_duration_secs\": 1}, \"mfa\": {\"mfa_challenge_lifetime_secs\": 1, \"mfa_enforced\": true}, \"notification\": {\"admin_notifications_enabled\": true}, \"oidc\": {\"sensitive_scopes_enabled\": true}, \"opaque\": {\"opaque_ksf\": \"example\", \"opaque_mode\": \"example\", \"opaque_suite\": \"example\"}, \"password\": {\"hibp_check_enabled\": true, \"min_length\": 1, \"password_history_count\": 1, \"require_digits\": true, \"require_lowercase\": true, \"require_symbols\": true, \"require_uppercase\": true}, \"privacy\": {\"deletion_grace_period_days\": 1}, \"scope\": \"Org\", \"scope_id\": \"11111111-1111-4111-8111-111111111111\", \"token\": {\"access_token_lifetime_secs\": 1, \"refresh_token_lifetime_secs\": 1}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"webauthn\": {\"webauthn_user_verification\": \"example\"}}");
-        client.management().settings().setOrg(new io.axiam.sdk.management.models.SetOrgSettings(1L, true, null, null, null, null, null, 1, null, null, null, 1, true, null, true, 1.0, 1L, 1, 1, 1L, 1L, true, 1, null, null, null, 1, null, 1L, true, true, true, true, null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().settings().setOrg(new io.axiam.sdk.management.models.SetOrgSettings(1L, true, null, null, null, null, null, 1, null, null, null, 1, true, null, true, 1.0, 1L, 1, 1, 1L, 1L, true, 1, null, null, null, 1, null, 1L, true, true, true, true, null, null, null, null, null)));
     }
 
     /** Exercises settings.get_effective. */
     @Test
     void settingsGetEffective() throws Exception {
         mount("GET", "/api/v1/settings", 200, "{\"certificate\": {\"default_cert_validity_days\": 1, \"max_cert_validity_days\": 1}, \"created_at\": \"2026-08-26T00:00:00Z\", \"email\": {\"email_verification_grace_period_hours\": 1, \"email_verification_required\": true}, \"id\": \"11111111-1111-4111-8111-111111111111\", \"lockout\": {\"lockout_backoff_multiplier\": 1, \"lockout_duration_secs\": 1, \"max_failed_login_attempts\": 1, \"max_lockout_duration_secs\": 1}, \"mfa\": {\"mfa_challenge_lifetime_secs\": 1, \"mfa_enforced\": true}, \"notification\": {\"admin_notifications_enabled\": true}, \"oidc\": {\"sensitive_scopes_enabled\": true}, \"opaque\": {\"opaque_ksf\": \"example\", \"opaque_mode\": \"example\", \"opaque_suite\": \"example\"}, \"password\": {\"hibp_check_enabled\": true, \"min_length\": 1, \"password_history_count\": 1, \"require_digits\": true, \"require_lowercase\": true, \"require_symbols\": true, \"require_uppercase\": true}, \"privacy\": {\"deletion_grace_period_days\": 1}, \"scope\": \"Org\", \"scope_id\": \"11111111-1111-4111-8111-111111111111\", \"token\": {\"access_token_lifetime_secs\": 1, \"refresh_token_lifetime_secs\": 1}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"webauthn\": {\"webauthn_user_verification\": \"example\"}}");
-        client.management().settings().getEffective();
+        assertDoesNotThrow(() -> client.management().settings().getEffective());
     }
 
     /** Exercises settings.set_effective. */
     @Test
     void settingsSetEffective() throws Exception {
         mount("PUT", "/api/v1/settings", 200, "{\"certificate\": {\"default_cert_validity_days\": 1, \"max_cert_validity_days\": 1}, \"created_at\": \"2026-08-26T00:00:00Z\", \"email\": {\"email_verification_grace_period_hours\": 1, \"email_verification_required\": true}, \"id\": \"11111111-1111-4111-8111-111111111111\", \"lockout\": {\"lockout_backoff_multiplier\": 1, \"lockout_duration_secs\": 1, \"max_failed_login_attempts\": 1, \"max_lockout_duration_secs\": 1}, \"mfa\": {\"mfa_challenge_lifetime_secs\": 1, \"mfa_enforced\": true}, \"notification\": {\"admin_notifications_enabled\": true}, \"oidc\": {\"sensitive_scopes_enabled\": true}, \"opaque\": {\"opaque_ksf\": \"example\", \"opaque_mode\": \"example\", \"opaque_suite\": \"example\"}, \"password\": {\"hibp_check_enabled\": true, \"min_length\": 1, \"password_history_count\": 1, \"require_digits\": true, \"require_lowercase\": true, \"require_symbols\": true, \"require_uppercase\": true}, \"privacy\": {\"deletion_grace_period_days\": 1}, \"scope\": \"Org\", \"scope_id\": \"11111111-1111-4111-8111-111111111111\", \"token\": {\"access_token_lifetime_secs\": 1, \"refresh_token_lifetime_secs\": 1}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"webauthn\": {\"webauthn_user_verification\": \"example\"}}");
-        client.management().settings().setEffective(new io.axiam.sdk.management.models.TenantSettingsOverride(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().settings().setEffective(new io.axiam.sdk.management.models.TenantSettingsOverride(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)));
     }
 
     /** Exercises settings.get_tenant_override. */
     @Test
     void settingsGetTenantOverride() throws Exception {
         mount("GET", "/api/v1/tenants/" + TENANT_ID + "/settings", 200, "{}");
-        client.management().settings().getTenantOverride();
+        assertDoesNotThrow(() -> client.management().settings().getTenantOverride());
     }
 
     /** Exercises settings.set_tenant_override. */
     @Test
     void settingsSetTenantOverride() throws Exception {
         mount("PUT", "/api/v1/tenants/" + TENANT_ID + "/settings", 200, "{}");
-        client.management().settings().setTenantOverride(new io.axiam.sdk.management.models.TenantSettingsOverride(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().settings().setTenantOverride(new io.axiam.sdk.management.models.TenantSettingsOverride(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)));
     }
 
     /** Exercises settings.delete_tenant_override. */
     @Test
     void settingsDeleteTenantOverride() throws Exception {
         mount("DELETE", "/api/v1/tenants/" + TENANT_ID + "/settings", 204, "");
-        client.management().settings().deleteTenantOverride();
+        assertDoesNotThrow(() -> client.management().settings().deleteTenantOverride());
     }
 
     /** Exercises scim_tokens.list. */
     @Test
     void scimTokensList() throws Exception {
         mount("GET", "/api/v1/scim-tokens", 200, "[{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"status\": \"active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}]");
-        client.management().scimTokens().list();
+        assertDoesNotThrow(() -> client.management().scimTokens().list());
     }
 
     /** Exercises scim_tokens.create. */
     @Test
     void scimTokensCreate() throws Exception {
         mount("POST", "/api/v1/scim-tokens", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"status\": \"active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\", \"provisioning_token\": \"example\"}");
-        client.management().scimTokens().create(new io.axiam.sdk.management.models.CreateScimTokenRequest(null, "example", EXAMPLE_ID));
+        assertDoesNotThrow(() -> client.management().scimTokens().create(new io.axiam.sdk.management.models.CreateScimTokenRequest(null, "example", EXAMPLE_ID)));
     }
 
     /** Exercises scim_tokens.revoke. */
     @Test
     void scimTokensRevoke() throws Exception {
         mount("DELETE", "/api/v1/scim-tokens/" + EXAMPLE_ID + "", 204, "");
-        client.management().scimTokens().revoke(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().scimTokens().revoke(EXAMPLE_ID));
     }
 
     /** Exercises reactors.list. */
     @Test
     void reactorsList() throws Exception {
         mount("GET", "/api/v1/reactors", 200, "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"enabled\": true, \"events\": [], \"failure_policy\": \"fail_closed\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"mode\": \"intercept\", \"name\": \"example\", \"priority\": 1, \"recent_timeout_count\": 1, \"recent_veto_count\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"timeout_ms\": 1, \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().reactors().list(PageRequest.of(50));
-        client.management().reactors().listAll(PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().reactors().list(PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().reactors().listAll(PageRequest.of(50)));
     }
 
     /** Exercises reactors.create. */
     @Test
     void reactorsCreate() throws Exception {
         mount("POST", "/api/v1/reactors", 201, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"enabled\": true, \"events\": [], \"failure_policy\": \"fail_closed\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"mode\": \"intercept\", \"name\": \"example\", \"priority\": 1, \"recent_timeout_count\": 1, \"recent_veto_count\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"timeout_ms\": 1, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().reactors().create(new io.axiam.sdk.management.models.CreateReactorRequest(null, null, java.util.List.of(), null, io.axiam.sdk.management.models.ReactorMode.INTERCEPT, "example", null, null));
+        assertDoesNotThrow(() -> client.management().reactors().create(new io.axiam.sdk.management.models.CreateReactorRequest(null, null, java.util.List.of(), null, io.axiam.sdk.management.models.ReactorMode.INTERCEPT, "example", null, null)));
     }
 
     /** Exercises reactors.get. */
     @Test
     void reactorsGet() throws Exception {
         mount("GET", "/api/v1/reactors/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"enabled\": true, \"events\": [], \"failure_policy\": \"fail_closed\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"mode\": \"intercept\", \"name\": \"example\", \"priority\": 1, \"recent_timeout_count\": 1, \"recent_veto_count\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"timeout_ms\": 1, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().reactors().get(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().reactors().get(EXAMPLE_ID));
     }
 
     /** Exercises reactors.update. */
     @Test
     void reactorsUpdate() throws Exception {
         mount("PUT", "/api/v1/reactors/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"enabled\": true, \"events\": [], \"failure_policy\": \"fail_closed\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"mode\": \"intercept\", \"name\": \"example\", \"priority\": 1, \"recent_timeout_count\": 1, \"recent_veto_count\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"timeout_ms\": 1, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().reactors().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateReactorRequest(null, null, null, null, null, null, null, null));
+        assertDoesNotThrow(() -> client.management().reactors().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateReactorRequest(null, null, null, null, null, null, null, null)));
     }
 
     /** Exercises reactors.delete. */
     @Test
     void reactorsDelete() throws Exception {
         mount("DELETE", "/api/v1/reactors/" + EXAMPLE_ID + "", 204, "");
-        client.management().reactors().delete(EXAMPLE_ID);
+        assertDoesNotThrow(() -> client.management().reactors().delete(EXAMPLE_ID));
     }
 
     /** Exercises reactors.list_events. */
     @Test
     void reactorsListEvents() throws Exception {
         mount("GET", "/api/v1/reactors/events", 200, "[{\"default_failure_policy\": \"fail_closed\", \"description\": \"example\", \"interceptable\": true, \"mutable\": true, \"mutable_fields\": [], \"name\": \"example\"}]");
-        client.management().reactors().listEvents();
+        assertDoesNotThrow(() -> client.management().reactors().listEvents());
     }
 
     /** Exercises webauthn_policy.get. */
     @Test
     void webauthnPolicyGet() throws Exception {
         mount("GET", "/api/v1/tenants/" + TENANT_ID + "/webauthn/attestation-policy", 200, "{\"block_revoked_status\": true, \"mode\": \"none\", \"require_fido_certified\": true, \"effective_unknown_aaguid\": \"allow\"}");
-        client.management().webauthnPolicy().get();
+        assertDoesNotThrow(() -> client.management().webauthnPolicy().get());
     }
 
     /** Exercises webauthn_policy.set. */
     @Test
     void webauthnPolicySet() throws Exception {
         mount("PUT", "/api/v1/tenants/" + TENANT_ID + "/webauthn/attestation-policy", 200, "{\"block_revoked_status\": true, \"mode\": \"none\", \"require_fido_certified\": true}");
-        client.management().webauthnPolicy().set(new io.axiam.sdk.management.models.WebauthnAttestationPolicy(null, true, null, null, io.axiam.sdk.management.models.AttestationMode.NONE, true, null));
+        assertDoesNotThrow(() -> client.management().webauthnPolicy().set(new io.axiam.sdk.management.models.WebauthnAttestationPolicy(null, true, null, null, io.axiam.sdk.management.models.AttestationMode.NONE, true, null)));
     }
 
     /** Exercises webauthn_policy.compliance_report. */
     @Test
     void webauthnPolicyComplianceReport() throws Exception {
         mount("GET", "/api/v1/tenants/" + TENANT_ID + "/webauthn/compliance-report", 200, "[{\"compliant\": true, \"credential_id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}]");
-        client.management().webauthnPolicy().complianceReport();
+        assertDoesNotThrow(() -> client.management().webauthnPolicy().complianceReport());
     }
 
     /** Exercises audit.list. */
     @Test
     void auditList() throws Exception {
         mount("GET", "/api/v1/audit-logs", 200, "{\"items\": [{\"action\": \"example\", \"actor_id\": \"11111111-1111-4111-8111-111111111111\", \"actor_type\": \"User\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"outcome\": \"Success\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"timestamp\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().audit().list(null, null, null, null, null, null, PageRequest.of(50));
-        client.management().audit().listAll(null, null, null, null, null, null, PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().audit().list(null, null, null, null, null, null, PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().audit().listAll(null, null, null, null, null, null, PageRequest.of(50)));
     }
 
     /** Exercises audit.list_system. */
     @Test
     void auditListSystem() throws Exception {
         mount("GET", "/api/v1/audit-logs/system", 200, "{\"items\": [{\"action\": \"example\", \"actor_id\": \"11111111-1111-4111-8111-111111111111\", \"actor_type\": \"User\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"metadata\": null, \"outcome\": \"Success\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"timestamp\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
-        client.management().audit().listSystem(null, null, null, null, null, null, PageRequest.of(50));
-        client.management().audit().listSystemAll(null, null, null, null, null, null, PageRequest.of(50));
+        assertDoesNotThrow(() -> client.management().audit().listSystem(null, null, null, null, null, null, PageRequest.of(50)));
+        assertDoesNotThrow(() -> client.management().audit().listSystemAll(null, null, null, null, null, null, PageRequest.of(50)));
     }
 
     /** Exercises privacy.request_export. */
     @Test
     void privacyRequestExport() throws Exception {
         mount("POST", "/api/v1/account/export", 200, "");
-        client.management().privacy().requestExport(io.axiam.sdk.internal.ManagementTransport.reader().createObjectNode());
+        assertDoesNotThrow(() -> client.management().privacy().requestExport(io.axiam.sdk.internal.ManagementTransport.reader().createObjectNode()));
     }
 
     /** Exercises privacy.download_export. */
     @Test
     void privacyDownloadExport() throws Exception {
         mount("GET", "/api/v1/account/export/example", 200, "");
-        client.management().privacy().downloadExport("example");
+        assertDoesNotThrow(() -> client.management().privacy().downloadExport("example"));
     }
 
     /** Exercises privacy.request_delete. */
     @Test
     void privacyRequestDelete() throws Exception {
         mount("POST", "/api/v1/account/delete", 200, "");
-        client.management().privacy().requestDelete(io.axiam.sdk.internal.ManagementTransport.reader().createObjectNode());
+        assertDoesNotThrow(() -> client.management().privacy().requestDelete(io.axiam.sdk.internal.ManagementTransport.reader().createObjectNode()));
     }
 
     /** Exercises privacy.cancel_delete. */
     @Test
     void privacyCancelDelete() throws Exception {
         mount("GET", "/api/v1/auth/account/delete/cancel", 200, "");
-        client.management().privacy().cancelDelete("example");
+        assertDoesNotThrow(() -> client.management().privacy().cancelDelete("example"));
     }
 
     /** Exercises privacy.list_consents. */
     @Test
     void privacyListConsents() throws Exception {
         mount("GET", "/api/v1/account/consents", 200, "[{\"accepted_at\": \"2026-08-26T00:00:00Z\", \"consent_type\": \"example\", \"version\": \"example\", \"withdrawable\": true}]");
-        client.management().privacy().listConsents();
+        assertDoesNotThrow(() -> client.management().privacy().listConsents());
     }
 
     /** Exercises privacy.grant_scope_consent. */
     @Test
     void privacyGrantScopeConsent() throws Exception {
         mount("POST", "/api/v1/account/consents/oidc-scopes", 200, "");
-        client.management().privacy().grantScopeConsent(new io.axiam.sdk.management.models.GrantScopeConsent("example", java.util.List.of()));
+        assertDoesNotThrow(() -> client.management().privacy().grantScopeConsent(new io.axiam.sdk.management.models.GrantScopeConsent("example", java.util.List.of())));
     }
 
     /** Exercises privacy.withdraw_scope_consent. */
     @Test
     void privacyWithdrawScopeConsent() throws Exception {
         mount("DELETE", "/api/v1/account/consents/oidc-scopes/example", 200, "");
-        client.management().privacy().withdrawScopeConsent("example");
+        assertDoesNotThrow(() -> client.management().privacy().withdrawScopeConsent("example"));
     }
 
     /** Exercises platform.health. */
     @Test
     void platformHealth() throws Exception {
         mount("GET", "/health", 200, "{\"profile\": \"example\", \"status\": \"example\"}");
-        client.management().platform().health();
+        assertDoesNotThrow(() -> client.management().platform().health());
     }
 
     /** Exercises platform.ready. */
     @Test
     void platformReady() throws Exception {
         mount("GET", "/ready", 200, "{\"database\": \"example\", \"status\": \"example\"}");
-        client.management().platform().ready();
+        assertDoesNotThrow(() -> client.management().platform().ready());
     }
 
     /** Exercises platform.mds_status. */
     @Test
     void platformMdsStatus() throws Exception {
         mount("GET", "/api/v1/mds/status", 200, "{\"entry_count\": 1, \"stale\": true}");
-        client.management().platform().mdsStatus();
+        assertDoesNotThrow(() -> client.management().platform().mdsStatus());
     }
 
     /** Exercises platform.mds_refresh. */
     @Test
     void platformMdsRefresh() throws Exception {
         mount("POST", "/api/v1/mds/refresh", 200, "{\"entry_count\": 1, \"no\": 1, \"outcome\": \"initial\"}");
-        client.management().platform().mdsRefresh();
+        assertDoesNotThrow(() -> client.management().platform().mdsRefresh());
     }
 
     /**
