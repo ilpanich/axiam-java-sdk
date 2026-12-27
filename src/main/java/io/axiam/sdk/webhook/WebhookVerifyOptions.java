@@ -10,8 +10,8 @@ import java.util.Objects;
  * Options of {@link AxiamWebhooks#verify(io.axiam.sdk.Sensitive, String, byte[], WebhookVerifyOptions)}.
  * Immutable; build with {@link #builder()}.
  *
- * <p>Pass the {@code X-Axiam-Delivery} and {@code X-Axiam-Event} headers. When your AXIAM server is
- * 1.75 or later, switch on {@link Builder#requireV2(boolean)}: without it, somebody who captured a
+ * <p>Pass the {@code X-Axiam-Delivery} and {@code X-Axiam-Event} headers. When your server is AXIAM
+ * 1.8.0 or later, switch on {@link Builder#requireV2(boolean)}: without it, somebody who captured a
  * delivery can strip the new signature and replay the body for up to five minutes under another
  * delivery id.
  */

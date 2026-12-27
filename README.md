@@ -125,7 +125,7 @@ See [`CONTRACT.md`](CONTRACT.md) for the full cross-language behavioral contract
 | §1.1.1/§10.3 — `validateToken`/`introspectToken` | **Shipped**. `GrpcAuthzClient.validateToken`/`introspectToken` (+ `Async` twins), sharing this client's existing gRPC channel and interceptor; `cnf` modelled as optional and distinct from a present-but-empty confirmation |
 | §10.1 rule 9 fix | **Shipped — a real defect, fixed.** See the callout below |
 | §27.6.1 — manifest `resources[].metadata` | **Shipped.** `ManagementManifest.Builder.metadata(resourceKey, JsonNode)`; drift is JSON value equality of the whole object |
-| §27.6.1 — manifest two-shape role binding | **Shipped.** `ManagementManifest.RoleBinding.role(key)` / `.scoped(role, resource[, inherit])`; one role may be bound to a subject on several resources (contract 1.75), and the same subject, role and resource twice is refused before any request; an assignment of a named role on an unlisted scope is a `Remove`, made after the `Create`s; only a change of `inherit` on the same scope is unassign-then-assign, with the previous binding restored on a failed assign and both outcomes reported. If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role with a `deny` grant widens access. A `404` on an unassign means the assignment is already gone (a 1.75 server answers it for a scope the subject does not hold the role on): `apply` counts it as removed and goes on, restoring nothing it did not remove; the response does not tell an unknown role or subject apart from that. Other errors are reported as before, and a direct `unassignFrom*` call still throws `NotFoundError`. Two resources of one name under one parent are refused |
+| §27.6.1 — manifest two-shape role binding | **Shipped.** `ManagementManifest.RoleBinding.role(key)` / `.scoped(role, resource[, inherit])`; one role may be bound to a subject on several resources (contract 1.75), and the same subject, role and resource twice is refused before any request; an assignment of a named role on an unlisted scope is a `Remove`, made after the `Create`s; only a change of `inherit` on the same scope is unassign-then-assign, with the previous binding restored on a failed assign and both outcomes reported. If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role with a `deny` grant widens access. A `404` on an unassign means the assignment is already gone (AXIAM 1.8.0 or later answers it for a scope the subject does not hold the role on): `apply` counts it as removed and goes on, restoring nothing it did not remove; the response does not tell an unknown role or subject apart from that. Other errors are reported as before, and a direct `unassignFrom*` call still throws `NotFoundError`. Two resources of one name under one parent are refused |
 | §27.6.1 — manifest `service_accounts` | **Shipped.** `ManagementManifest.Builder.serviceAccount(key, name, description)`; reconciled by name, which the server does not uniquely enforce — an ambiguous name fails `plan` before any write; the one-time `client_secret` is on `ApplyReport.createdServiceAccounts()`, survives a later action's failure, and `apply` never rotates it |
 
 `logout()` ends only a session that this client's own sign-in created. After `authenticateDevice()`
@@ -1363,7 +1363,7 @@ AXIAM signs every delivery:
 `v2` covers the delivery id and the event type; `v1` covers neither. After a secret change the server
 signs with the new and the previous secret until the grace window ends.
 
-Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your AXIAM server is 1.75 or later,
+Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your server is AXIAM 1.8.0 or later,
 switch on `requireV2(true)`: without it, somebody who captured a delivery can strip the new signature
 and replay the body for up to five minutes under another delivery id.
 
@@ -1388,7 +1388,7 @@ try {
             WebhookVerifyOptions.builder()
                     .deliveryId(request.getHeader("X-Axiam-Delivery"))
                     .eventType(request.getHeader("X-Axiam-Event"))
-                    .requireV2(true) // server 1.75 or later
+                    .requireV2(true) // AXIAM 1.8.0 or later
                     .build());
 
     // Deduplicate on (this webhook, deliveryId), from a v2 result only.
@@ -1429,7 +1429,7 @@ own secret.
 **Event type after `v1`.** `type()` is then the string member `event` of the signed body, and
 AXIAM's user events have no such member, so expect `null`. Do not read the `X-Axiam-Event` header in
 its place: `v1` does not sign it, and somebody who captured a delivery could change it (for example
-`user.created` to `user.deleted`). Upgrade the server to 1.75 first; then `v2` signs the type.
+`user.created` to `user.deleted`). Upgrade the server to AXIAM 1.8.0 first; then `v2` signs the type.
 
 `AxiamWebhooks.verify` defaults to a ±300-second freshness window
 (`AxiamWebhooks.DEFAULT_TOLERANCE`) and throws `WebhookVerificationException` on any failure. The
@@ -2655,7 +2655,7 @@ if (!plan.isConverged()) {
   `plan` throws a `ValidationError` and the assignment is made with
   `roles().assignTo...`. A role the subject did not hold is assigned without one,
   which in an organization's scope reaches every tenant.
-- **Moves and second scopes need an AXIAM server implementing contract 1.75.** An
+- **Moves and second scopes need AXIAM 1.8.0 or later.** An
   older server answers `409` to the `Create`; `apply` stops there and the subject
   keeps what it had.
 - **`apply` stops at the first failure and does not roll back** (§27.6 rule 7).

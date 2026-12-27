@@ -914,8 +914,8 @@ public final class ManifestApi {
             }
             if (s.action().change() == ManagementPlan.Change.CREATE && change.holdsRole()
                     && e instanceof ConflictError) {
-                return e.getMessage() + " -- giving a subject one role on several scopes needs an AXIAM "
-                        + "server implementing contract 1.75";
+                return e.getMessage() + " -- giving a subject one role on several scopes needs AXIAM "
+                        + "1.8.0 or later";
             }
         }
         for (Throwable note : e.getSuppressed()) {

@@ -20,7 +20,7 @@ public record MyProviderLinks(List<LinkedProvider> links, List<LinkableProvider>
                               @Nullable String stepUp, @Nullable String firstPassword) {
 
     /**
-     * The members a server older than contract 1.75 answers.
+     * The members a server older than AXIAM 1.8.0 answers.
      *
      * @param links     the caller's links
      * @param providers the providers that could be linked

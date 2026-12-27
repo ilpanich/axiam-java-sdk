@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed: a manifest `apply` treats a `404` on an unassign as removed
 
-- A 1.75 server answers `404` when a role is unassigned on a scope the subject does not hold it on.
+- AXIAM 1.8.0 or later answers `404` when a role is unassigned on a scope the subject does not hold it on.
   `manifest().apply` counts that as removed, for a remove and for the first half of an `inherit`
   change, and goes on; other errors are reported as before. A direct `roles().unassignFrom*` call
   still throws `NotFoundError`.
@@ -102,8 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`manifest().apply` now removes role assignments.** For each subject and role a manifest names,
   the scopes listed are the complete list: an assignment of that role on a scope the manifest does
   not list is unassigned (`Change.REMOVE`). Before, it was left alone or, for a moved binding,
-  replaced. Run `plan` first. Moving a role, or giving one a second scope, **needs an AXIAM server
-  implementing contract 1.75**; against an older server the move that the previous release could make
+  replaced. Run `plan` first. Moving a role, or giving one a second scope, **needs AXIAM
+  1.8.0 or later**; against an older server the move that the previous release could make
   now fails with `409` and changes nothing.
 - A manifest binding moved to another resource plans as `CREATE` and `REMOVE`, no longer `UPDATE`
   (now only an `inherit` change). `ManagementPlan.Change` gains `REMOVE`, which breaks an exhaustive

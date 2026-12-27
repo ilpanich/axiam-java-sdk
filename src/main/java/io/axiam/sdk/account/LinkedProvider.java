@@ -27,7 +27,7 @@ public record LinkedProvider(UUID id, UUID federationConfigId, String providerNa
                              @Nullable Boolean canStepUp) {
 
     /**
-     * The members a server older than contract 1.75 answers.
+     * The members a server older than AXIAM 1.8.0 answers.
      *
      * @param id                 the link's id
      * @param federationConfigId the provider

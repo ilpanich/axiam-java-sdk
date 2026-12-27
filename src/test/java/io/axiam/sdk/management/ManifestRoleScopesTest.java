@@ -224,7 +224,7 @@ class ManifestRoleScopesTest extends ManagementTestBase {
         ApplyReport report = apply(manifest(kind, on("b")));
 
         assertEquals(1, writesLogged().size(), "no unassign after a refused assign: " + log);
-        assertTrue(report.failure().orElseThrow().outcome().message().contains("contract 1.75"),
+        assertTrue(report.failure().orElseThrow().outcome().message().contains("AXIAM 1.8.0 or later"),
                 () -> "" + report.failure());
         assertEquals(List.of(new Row(A, true, null)), held);
     }
@@ -244,7 +244,7 @@ class ManifestRoleScopesTest extends ManagementTestBase {
         assertTrue(message.contains("resource 'a' remains"), message);
     }
 
-    // S2-R6: a 1.75 server answers 404 for a role the subject does not hold on that scope. For
+    // S2-R6: AXIAM 1.8.0 or later answers 404 for a role the subject does not hold on that scope. For
     // apply that is "already removed": the step is done and the run goes on.
     @ParameterizedTest
     @EnumSource(Kind.class)

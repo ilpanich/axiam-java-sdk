@@ -31,7 +31,7 @@ import java.util.Objects;
  * {@code v2} covers the delivery id and the event type; {@code v1} covers neither.
  *
  * <p>Pass the {@code X-Axiam-Delivery} and {@code X-Axiam-Event} headers through
- * {@link WebhookVerifyOptions}. When your AXIAM server is 1.75 or later, switch on
+ * {@link WebhookVerifyOptions}. When your server is AXIAM 1.8.0 or later, switch on
  * {@code requireV2}: without it, somebody who captured a delivery can strip the new
  * signature and replay the body for up to five minutes under another delivery id.
  *
