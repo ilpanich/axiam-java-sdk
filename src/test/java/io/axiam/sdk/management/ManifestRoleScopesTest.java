@@ -63,6 +63,8 @@ class ManifestRoleScopesTest extends ManagementTestBase {
     private final List<JsonNode> assigned = new ArrayList<>();
     private int assignStatus = 204;
     private int unassignStatus = 204;
+    /** With a refused unassign: a body that is not AXIAM's own. */
+    private @Nullable String unassignPage;
 
     private void tenant(Kind kind) {
         get("/api/v1/resources", pages(resource(A, "site-a"), resource(B, "site-b")));
@@ -117,7 +119,12 @@ class ManifestRoleScopesTest extends ManagementTestBase {
                 held.removeIf(row -> Objects.equals(at, row.resource() == null ? null : row.resource().toString()));
                 return "";
             }
-            return "{\"message\":\"refused\"}";
+            if (unassignPage != null) {
+                return unassignPage;
+            }
+            return unassignStatus == 404
+                    ? "{\"error\":\"not_found\",\"message\":\"refused\"}"
+                    : "{\"message\":\"refused\"}";
         });
     }
 
@@ -285,6 +292,53 @@ class ManifestRoleScopesTest extends ManagementTestBase {
 
         assertFalse(report.isComplete());
         assertEquals(1, assigned.size(), "" + log);
+    }
+
+    // Review F1: only AXIAM's own 404 (a JSON object whose "error" is "not_found") says the
+    // assignment is gone. A proxy's or an ingress's 404 removed nothing.
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void aForeign404DoesNotCountAsRemoved(Kind kind) {
+        List<String> pages = List.of("<html>default backend - 404</html>", "",
+                "{\"error\":\"no_route\"}", "[\"not_found\"]", "{\"error\":404}");
+        unassignStatus = 404;
+        tenant(kind);
+        writes(kind);
+        for (String page : pages) {
+            unassignPage = page;
+            held.clear();
+            held.add(new Row(A, true, null));
+            held.add(new Row(B, true, null));
+            ApplyReport remove = apply(manifest(kind, on("b")));
+            assertFalse(remove.isComplete(), page);
+
+            held.clear();
+            held.add(new Row(A, true, null));
+            assigned.clear();
+            ApplyReport update = apply(manifest(kind,
+                    ManagementManifest.RoleBinding.scoped("editor", "a", false)));
+            assertFalse(update.isComplete(), page);
+            assertEquals(List.of(), assigned, page);
+        }
+    }
+
+    // Review F7: after a 404 the run removed nothing, so a failed assign leaves the subject
+    // with neither binding, and the failure says so.
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void aFailedAssignAfterA404SaysNeitherBindingIsHeld(Kind kind) {
+        held.add(new Row(A, true, null));
+        unassignStatus = 404;
+        assignStatus = 409;
+        tenant(kind);
+        writes(kind);
+
+        ApplyReport report = apply(manifest(kind,
+                ManagementManifest.RoleBinding.scoped("editor", "a", false)));
+
+        String message = report.failure().orElseThrow().outcome().message();
+        assertTrue(message.contains(
+                "the previous assignment was already gone; the subject holds no such binding"), message);
     }
 
     @Test

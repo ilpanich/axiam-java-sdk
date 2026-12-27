@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `manifest().apply` counts that as removed, for a remove and for the first half of an `inherit`
   change, and goes on; other errors are reported as before. A direct `roles().unassignFrom*` call
   still throws `NotFoundError`.
+- Only AXIAM's own `404` counts: the body must be a JSON object whose `error` is `not_found`. A
+  proxy's or ingress's `404` (HTML or empty) fails the step, as before the change.
+  `NotFoundError.errorCode()` carries the body's `error` member.
+- When a change of `inherit` finds the old assignment already gone and the new assignment then
+  fails, the failure says that the subject holds no such binding.
 
 ### Security: webhook signature v2 (CONTRACT §13, contract 1.75)
 
@@ -28,7 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checked; `t` must be digits only; a stale delivery is reported as stale before its signature is
   checked.
 - Deduplicate on webhook plus `deliveryId()` from a `v2` result only, keep it at least 24 hours,
-  mark it done after the work succeeded.
+  claim it atomically with a short lease, extend that to at least 24 hours after the work
+  succeeded, and release it on failure.
+- After `v1` the event type is the body's `event` member, which AXIAM's user events do not have, so
+  `type()` is `null` for them. Do not read `X-Axiam-Event` in its place: `v1` does not sign it.
 - Upgrade order: the server, then the SDK, pass the two headers, then switch `requireV2` on.
 
 ### Upgrade notes

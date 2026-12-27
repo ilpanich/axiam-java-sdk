@@ -439,7 +439,8 @@ public final class ManagementTransport {
         String detail = describe(peeked);
         return switch (response.code()) {
             case 404 -> new NotFoundError(operation,
-                    operation + ": not found (or not visible to this tenant)" + detail);
+                    operation + ": not found (or not visible to this tenant)" + detail,
+                    textMember(peeked, "error"));
             case 409 -> new ConflictError(operation, operation + ": conflict" + detail,
                     reasonCode(peeked));
             case 400, 422 -> new ValidationError(operation, response.code(),
@@ -453,11 +454,16 @@ public final class ManagementTransport {
      * when the body is not JSON or names none. Never read out of {@code message}.
      */
     private static @Nullable String reasonCode(String body) {
+        return textMember(body, "reason_code");
+    }
+
+    /** A string member of an error body, or {@code null} when the body is not JSON or lacks it. */
+    private static @Nullable String textMember(String body, String member) {
         if (body.isEmpty()) {
             return null;
         }
         try {
-            JsonNode code = READER.readTree(body).path("reason_code");
+            JsonNode code = READER.readTree(body).path(member);
             return code.isTextual() ? code.asText() : null;
         } catch (IOException e) {
             return null;

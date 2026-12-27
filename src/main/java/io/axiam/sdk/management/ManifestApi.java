@@ -918,7 +918,20 @@ public final class ManifestApi {
                         + "server implementing contract 1.75";
             }
         }
+        for (Throwable note : e.getSuppressed()) {
+            if (note instanceof NothingHeld) {
+                return e.getMessage() + " -- the previous assignment was already gone; the subject "
+                        + "holds no such binding";
+            }
+        }
         return e.getMessage();
+    }
+
+    /** Notes on an assign failure that the unassign before it found nothing to remove. */
+    private static final class NothingHeld extends RuntimeException {
+        NothingHeld() {
+            super("nothing held", null, false, false);
+        }
     }
 
     /** What {@link #run} produced, beyond "it did not throw". */
@@ -1208,6 +1221,7 @@ public final class ManifestApi {
             assignNew.run();
         } catch (RuntimeException assignFailure) {
             if (!removed) {
+                assignFailure.addSuppressed(new NothingHeld());
                 throw assignFailure;
             }
             boolean restored;
@@ -1222,17 +1236,21 @@ public final class ManifestApi {
     }
 
     /**
-     * Unassigns for the apply, returning whether THIS call removed the assignment. A
+     * Unassigns for the apply, returning whether THIS call removed the assignment. AXIAM's own
      * {@code 404} says the subject no longer holds what the plan wanted gone (contract 1.75,
-     * S2-R6), so it counts as done. The body carries only {@code not_found} and a message
-     * for a human, so an unknown role or subject is not told apart from an assignment
-     * already removed; either way nothing is left to remove. Every other failure propagates.
+     * S2-R6), so it counts as done. Its body does not tell an unknown role or subject from an
+     * assignment already removed; either way nothing is left to remove. Every other failure
+     * propagates, a {@code 404} without AXIAM's {@code not_found} body (a proxy's or an
+     * ingress's) included.
      */
     private static boolean unassigned(Runnable unassign) {
         try {
             unassign.run();
             return true;
         } catch (NotFoundError e) {
+            if (!"not_found".equals(e.errorCode())) {
+                throw e;
+            }
             return false;
         }
     }

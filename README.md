@@ -1395,13 +1395,21 @@ try {
     String key = event.signatureVersion() == SignatureVersion.V2
             ? "orders-webhook:" + event.deliveryId()
             : null;
-    if (key == null || !seen.contains(key)) {
-        handle(event); // throws on failure, so the delivery is retried
-        if (key != null) {
-            seen.add(key, Duration.ofHours(24)); // only after the work succeeded
+    if (key == null) {
+        handle(event);
+        response.setStatus(200);
+    } else if (seen.claim(key, Duration.ofMinutes(5))) { // atomic set-if-absent, short lease
+        try {
+            handle(event); // throws on failure, so the delivery is retried
+            seen.extend(key, Duration.ofHours(24));
+            response.setStatus(200);
+        } catch (RuntimeException e) {
+            seen.release(key); // the retry must be able to claim it
+            throw e;
         }
+    } else {
+        response.setStatus(seen.isDone(key) ? 200 : 409); // still running: let the sender retry
     }
-    response.setStatus(200);
 } catch (WebhookVerificationException e) {
     // e.reason() is a stable Reason code; e.getMessage() never contains the
     // expected/received signature or the secret.
@@ -1409,10 +1417,19 @@ try {
 }
 ```
 
-**Deduplication.** The SDK ships no store. The key is the webhook plus `deliveryId()`, only from a
-result verified with `v2`; keep it at least as long as the webhook retries and never less than
-24 hours; mark it done after the work succeeded. Never key on the signature, `t` or the body. With a
-`v1` result there is no safe key (`deliveryId()` is `null`). Give each webhook its own secret.
+**Deduplication.** The SDK ships no store; `seen` above is yours (for example Redis `SET NX PX`).
+The key is the webhook plus `deliveryId()`, only from a result verified with `v2`. Claim it
+atomically with a short lease, do the work, then extend the key to at least 24 hours and at least as
+long as the webhook retries; release it on failure. Checking first and marking afterwards lets two
+concurrent copies both do the work. A copy refused while the first is running is answered with a
+non-2xx status, so that the sender retries it if the first fails. Never key on the signature, `t` or
+the body. With a `v1` result there is no safe key (`deliveryId()` is `null`). Give each webhook its
+own secret.
+
+**Event type after `v1`.** `type()` is then the string member `event` of the signed body, and
+AXIAM's user events have no such member, so expect `null`. Do not read the `X-Axiam-Event` header in
+its place: `v1` does not sign it, and somebody who captured a delivery could change it (for example
+`user.created` to `user.deleted`). Upgrade the server to 1.75 first; then `v2` signs the type.
 
 `AxiamWebhooks.verify` defaults to a ±300-second freshness window
 (`AxiamWebhooks.DEFAULT_TOLERANCE`) and throws `WebhookVerificationException` on any failure. The
