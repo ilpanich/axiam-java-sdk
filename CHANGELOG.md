@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: a key-exchange group the TLS stack does not name reads `"unknown"` (CONTRACT §6.2 rule 5)
+
+- **Upgrade note:** after a call, `GrpcAuthzClient.negotiatedKeyExchangeGroup()` on Netty's
+  JDK-provider fallback now returns `"unknown"` instead of an empty `Optional`. Empty means that
+  there was no connection yet.
+
 ### Fixed: a tenant given as a UUID is sent as `tenant_id` (CONTRACT §5.1)
 
 - A client built with a tenant UUID sent it as `tenant_slug`, so the password sign-in failed with

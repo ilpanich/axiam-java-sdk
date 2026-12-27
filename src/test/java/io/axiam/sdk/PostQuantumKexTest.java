@@ -41,7 +41,8 @@ import static org.junit.jupiter.api.Assertions.fail;
  * <ol>
  *   <li><b>Hybrid-only server</b> (accepts only {@code X25519MLKEM768}): asserted <em>according to
  *       the capability query</em>. Where the query says the transport offers the group, the
- *       handshake completes (and on gRPC the negotiated group reads {@code X25519MLKEM768}); where
+ *       handshake completes (and on gRPC the negotiated group reads {@code X25519MLKEM768}, or {@code unknown} where
+ *       the TLS stack does not name it); where
  *       it says it does not, the handshake fails. The same test is therefore correct on JDK 21
  *       (no ML-KEM in JSSE) and on JDK 27, which is what keeps the query honest.</li>
  *   <li><b>X25519-only server</b>: the handshake completes in every runtime.</li>
@@ -146,9 +147,7 @@ class PostQuantumKexTest {
             assertEquals(client.postQuantumKexAvailable().grpc(), offered);
             grpcCall(grpc);
             assertEquals(offered, server.handshakeOutcome(), server.describe());
-            if (offered && OpenSsl.isAvailable()) {
-                assertEquals(Optional.of(HYBRID), grpc.negotiatedKeyExchangeGroup());
-            }
+            assertEquals(offered ? Optional.of(named(HYBRID)) : Optional.empty(), grpc.negotiatedKeyExchangeGroup());
         }
     }
 
@@ -157,12 +156,16 @@ class PostQuantumKexTest {
         try (GoTlsServer server = GoTlsServer.start("x25519");
              AxiamClient client = restClient(server);
              GrpcAuthzClient grpc = grpcClient(server, client)) {
+            assertEquals(Optional.empty(), grpc.negotiatedKeyExchangeGroup(), "no connection yet");
             grpcCall(grpc);
             assertTrue(server.handshakeOutcome(), server.describe());
-            if (OpenSsl.isAvailable()) {
-                assertEquals(Optional.of("x25519"), grpc.negotiatedKeyExchangeGroup());
-            }
+            assertEquals(Optional.of(named("x25519")), grpc.negotiatedKeyExchangeGroup());
         }
+    }
+
+    /** Rule 5: BoringSSL names the group; Netty's JDK provider has no API for it. */
+    private static String named(String group) {
+        return OpenSsl.isAvailable() ? group : "unknown";
     }
 
     private static GrpcAuthzClient grpcClient(GoTlsServer server, AxiamClient client) {

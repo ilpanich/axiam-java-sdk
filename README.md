@@ -618,8 +618,9 @@ by the query. A `GrpcAuthzClient` over a channel the SDK did not build reports `
 
 **The negotiated group (rule 5).** `GrpcAuthzClient.negotiatedKeyExchangeGroup()` returns the
 group the most recent completed call negotiated (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`,
-...), read from BoringSSL. REST and AMQP cannot report it: JSSE has no public API for the
-negotiated named group, so neither does this SDK there (nor on Netty's JDK-provider fallback).
+...), read from BoringSSL. On Netty's JDK-provider fallback it returns `"unknown"`, because JSSE has
+no public API for the negotiated named group. It is empty before the first completed call. REST and
+AMQP run over JSSE, and this SDK has no accessor for them.
 
 ## TLS 1.3 minimum (§6.3, contract 1.73)
 

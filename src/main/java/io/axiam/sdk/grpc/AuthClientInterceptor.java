@@ -256,20 +256,20 @@ public final class AuthClientInterceptor implements ClientInterceptor {
 
     /**
      * The key-exchange group a gRPC call's TLS session negotiated, as its IANA {@code NamedGroup}
-     * name ({@code "X25519MLKEM768"}, {@code "x25519"}, {@code "secp256r1"}, ...), or {@code null}
-     * when the TLS stack cannot report it (the JDK provider has no API for it) or there is no
-     * session. CONTRACT.md &sect;6.2 rule 5; diagnostic only.
+     * name ({@code "X25519MLKEM768"}, {@code "x25519"}, {@code "secp256r1"}, ...), or
+     * {@code "unknown"} when the TLS stack does not name it (the JDK provider has no API for it).
+     * CONTRACT.md &sect;6.2 rule 5; diagnostic only.
      *
      * @param session the call's TLS session ({@code Grpc.TRANSPORT_ATTR_SSL_SESSION}), or null
-     * @return the negotiated group, or null
+     * @return the negotiated group, or null when there is no session
      */
     static @Nullable String negotiatedGroup(@Nullable SSLSession session) {
-        if (!(session instanceof OpenSslSession openSsl)) {
+        if (session == null) {
             return null;
         }
-        String group = openSsl.getNamedGroup();
+        String group = session instanceof OpenSslSession openSsl ? openSsl.getNamedGroup() : null;
         if (group == null || group.isEmpty()) {
-            return null;
+            return "unknown";
         }
         // BoringSSL names the classical groups its own way; the contract speaks IANA names.
         return switch (group.toUpperCase(Locale.ROOT)) {

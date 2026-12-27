@@ -197,17 +197,18 @@ public final class GrpcAuthzClient implements AutoCloseable {
      * ({@code "X25519MLKEM768"}, {@code "x25519"}, {@code "secp256r1"}, ...). For diagnostics.
      *
      * <p>Reported over the bundled BoringSSL, which is what Netty uses on every platform it ships
-     * a native library for. Empty before the first call has completed, and always empty on Netty's
-     * JDK-provider fallback, whose JSSE has no API for the negotiated group.
+     * a native library for. {@code "unknown"} when the TLS stack does not name the group, so always
+     * on Netty's JDK-provider fallback, whose JSSE has no API for it. Empty before the first call
+     * over a TLS connection has completed.
      *
-     * @return the negotiated group, or empty when not (yet) known
+     * @return the negotiated group, or empty when there was no connection yet
      */
     public Optional<String> negotiatedKeyExchangeGroup() {
         return Optional.ofNullable(negotiatedGroup.last);
     }
 
     /** Records the negotiated group from each call's TLS session; touches nothing else. */
-    private static final class NegotiatedGroupRecorder implements io.grpc.ClientInterceptor {
+    static final class NegotiatedGroupRecorder implements io.grpc.ClientInterceptor {
         volatile @Nullable String last;
 
         @Override
