@@ -6,6 +6,7 @@ package io.axiam.sdk.management.models;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.jspecify.annotations.Nullable;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -18,6 +19,8 @@ import java.util.UUID;
  * @param enabled the server's enabled field
  * @param events the server's events field
  * @param id the server's id field
+ * @param previousSecretExpiresAt Until when the secret that was replaced last keeps signing
+ *     deliveries beside the current one; {@code null} when none does.
  * @param retryPolicy the server's retry_policy field
  * @param tenantId the server's tenant_id field
  * @param updatedAt the server's updated_at field
@@ -30,6 +33,7 @@ public record WebhookResponse(
         @JsonProperty("enabled") Boolean enabled,
         @JsonProperty("events") List<String> events,
         @JsonProperty("id") UUID id,
+        @JsonProperty("previous_secret_expires_at") @Nullable OffsetDateTime previousSecretExpiresAt,
         @JsonProperty("retry_policy") RetryPolicy retryPolicy,
         @JsonProperty("tenant_id") UUID tenantId,
         @JsonProperty("updated_at") OffsetDateTime updatedAt,

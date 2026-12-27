@@ -16,20 +16,40 @@ import java.util.List;
  * provider needs to see exactly what it trusts.
  *
  * @param acceptedAudiences the server's accepted_audiences field
+ * @param allowedClientIds Empty: any client registered for the exchange grant.
  * @param enabled the server's enabled field
  * @param maxLifetimeSecs the server's max_lifetime_secs field
  * @param maxTokenAgeSecs the server's max_token_age_secs field
  * @param scopeMap the server's scope_map field
+ * @param singleUse the server's single_use field -- {@code false} when the server omitted it (a
+ *     server older than 1.0.0; CONTRACT.md §27.15 note 6)
  * @param subjectMapping the server's subject_mapping field
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record TokenExchangeTrustResponse(
         @JsonProperty("accepted_audiences") List<String> acceptedAudiences,
+        @JsonProperty("allowed_client_ids") List<String> allowedClientIds,
         @JsonProperty("enabled") Boolean enabled,
         @JsonProperty("max_lifetime_secs") @Nullable Long maxLifetimeSecs,
         @JsonProperty("max_token_age_secs") Long maxTokenAgeSecs,
         @JsonProperty("scope_map") JsonNode scopeMap,
+        @JsonProperty("single_use") boolean singleUse,
         @JsonProperty("subject_mapping") String subjectMapping
 ) {
+    /**
+     * A list the server did not send decodes as empty.
+     *
+     * @param acceptedAudiences see the record component
+     * @param allowedClientIds see the record component
+     * @param enabled see the record component
+     * @param maxLifetimeSecs see the record component
+     * @param maxTokenAgeSecs see the record component
+     * @param scopeMap see the record component
+     * @param singleUse see the record component
+     * @param subjectMapping see the record component
+     */
+    public TokenExchangeTrustResponse {
+        allowedClientIds = allowedClientIds == null ? java.util.List.of() : allowedClientIds;
+    }
 }

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: the rest of contract 1.75
+
+- `tokenExchange(..., clientIp)`: the end user's address as your backend saw it, sent as
+  `axiam_client_ip` (§15.2 rule 11). It is a statement, not evidence. A default method on
+  `OidcOperations`, so implementations of your own still compile.
+- `client.oauth2Clients().revokeRegistrationToken` ends an initial access token that was not used
+  (`ConflictError` for a used one), and `RegistrationTokenResponse.revokedAt`.
+- `AccountLockReport.previousStatus`. After an unlock, do not assume the account is `Active`.
+- `managesAccounts` on federation configurations and `allowedClientIds` and `singleUse` in the token
+  exchange block; a server up to 1.7.1 does not send them and they read as `false`, `[]`, `false`.
+- **Source:** generated records that gained components (among them `CreateFederationConfigRequest`,
+  `TokenExchangeTrustRequest`, `FederationConfigResponse`, `TokenExchangeTrustResponse`,
+  `AccountLockReport`, `RegistrationTokenResponse`, `UpdateWebhookRequest`, `WebhookResponse`) have
+  new canonical constructors. Code that calls one positionally must add the new arguments; builders
+  are unaffected.
+- Vendored `CONTRACT.md`, `openapi.json` and `management-registry.json` are the final 1.75
+  (207 operations).
+
 ### Changed: only a confirmed logout is success (CONTRACT §9 rule 9, contract 1.75)
 
 - **Upgrade note:** `logout()` now throws when the refresh it needs is refused with `401` (before:

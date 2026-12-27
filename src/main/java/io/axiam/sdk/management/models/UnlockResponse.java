@@ -10,11 +10,14 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 /**
  * What the unlock did.
  *
- * @param accountStatus The account's status after the unlock ({@code Active} unless it was in a
- *     state other than {@code Locked}, which the unlock leaves alone).
+ * @param accountStatus The account's status after the unlock: {@code Active}, unless the account
+ *     was {@code Inactive} or {@code Locked} before the report, or has been given a status other than
+ *     {@code Locked} since, which the unlock leaves alone. {@code Inactive} while an erasure of the
+ *     account is pending.
  * @param passwordResetSent Whether a password-reset mail was enqueued to the address {@code
  *     outcome} chose. {@code false} for an account whose password is not AXIAM's (directory or
- *     federated) and when the daily reset limit refused it.
+ *     federated), for one the unlock leaves disabled ({@code account_status} is {@code Inactive}), and
+ *     when the daily reset limit refused it.
  * @param report The resolved report.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)

@@ -45,6 +45,11 @@ import io.axiam.sdk.Sensitive;
  *     not signature-checked.
  * @param idpSigningCertPem PEM-encoded X.509 certificate for verifying SAML assertions or OIDC
  *     signatures (CQ-B40/REQ-14 AC-5). Required for SAML configs.
+ * @param managesAccounts The provider manages its accounts: a person whose account is linked to it
+ *     adds and removes no provider link themselves ({@code 403}, {@code reason_code} {@code
+ *     managed_by_provider}), and gets no first password by reset mail. Default {@code false}. For an
+ *     organization's own provider. Holds while the provider is disabled; a change is audited ({@code
+ *     federation.manages_accounts_changed}).
  * @param metadataUrl OIDC discovery URL or SAML metadata URL.
  * @param nativeLogin the server's native_login field
  * @param protocol Federation protocol: "OidcConnect" or "Saml".
@@ -78,6 +83,7 @@ public record CreateFederationConfigRequest(
         @JsonProperty("client_secret") Sensitive clientSecret,
         @JsonProperty("idp_metadata_signing_cert_pem") @Nullable String idpMetadataSigningCertPem,
         @JsonProperty("idp_signing_cert_pem") @Nullable String idpSigningCertPem,
+        @JsonProperty("manages_accounts") @Nullable Boolean managesAccounts,
         @JsonProperty("metadata_url") @Nullable String metadataUrl,
         @JsonProperty("native_login") @Nullable NativeLoginTrustRequest nativeLogin,
         @JsonProperty("protocol") String protocol,

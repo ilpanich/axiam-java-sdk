@@ -21,9 +21,16 @@ import io.axiam.sdk.Sensitive;
  * @param enabled the server's enabled field
  * @param events the server's events field
  * @param retryPolicy the server's retry_policy field
- * @param secret New HMAC-SHA256 shared secret (D-02 secret rotation). Encrypted server-side with
- *     AES-256-GCM before storage; omit to leave the existing secret untouched. -- SECRET: redacted
- *     from toString and from every JSON rendering except the one request body it is sent in
+ * @param secret New shared secret (D-02 secret rotation). Encrypted server-side with AES-256-GCM
+ *     before storage; omit to leave the existing secret untouched. The replaced secret keeps signing
+ *     beside the new one for {@code secret_grace_secs}. Sending the current secret again changes
+ *     nothing, except that with a {@code secret_grace_secs} of {@code 0} it ends an open window. --
+ *     SECRET: redacted from toString and from every JSON rendering except the one request body it is
+ *     sent in
+ * @param secretGraceSecs How long the replaced secret keeps signing, in seconds: 0 to 604800
+ *     (seven days), 86400 (a day) when left out. {@code 0} ends it at once, for a receiver that is no
+ *     longer trusted; with the current secret, {@code 0} ends the window an earlier change opened, and
+ *     changes no secret. Only together with {@code secret}.
  * @param url the server's url field
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -33,6 +40,7 @@ public record UpdateWebhookRequest(
         @JsonProperty("events") @Nullable List<String> events,
         @JsonProperty("retry_policy") @Nullable RetryPolicy retryPolicy,
         @JsonProperty("secret") @Nullable Sensitive secret,
+        @JsonProperty("secret_grace_secs") @Nullable Integer secretGraceSecs,
         @JsonProperty("url") @Nullable String url
 ) {
 
@@ -63,6 +71,7 @@ public record UpdateWebhookRequest(
         private @Nullable List<String> events;
         private @Nullable RetryPolicy retryPolicy;
         private @Nullable Sensitive secret;
+        private @Nullable Integer secretGraceSecs;
         private @Nullable String url;
 
         /**
@@ -110,6 +119,17 @@ public record UpdateWebhookRequest(
         }
 
         /**
+         * Sets secret_grace_secs.
+         *
+         * @param secretGraceSecs the value to send
+         * @return this builder
+         */
+        public Builder secretGraceSecs(Integer secretGraceSecs) {
+            this.secretGraceSecs = secretGraceSecs;
+            return this;
+        }
+
+        /**
          * Sets url.
          *
          * @param url the value to send
@@ -126,7 +146,7 @@ public record UpdateWebhookRequest(
          * @return a UpdateWebhookRequest carrying exactly the fields that were set
          */
         public UpdateWebhookRequest build() {
-            return new UpdateWebhookRequest(enabled, events, retryPolicy, secret, url);
+            return new UpdateWebhookRequest(enabled, events, retryPolicy, secret, secretGraceSecs, url);
         }
     }
 }

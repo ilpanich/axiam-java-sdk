@@ -4168,6 +4168,16 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             String subjectTokenType, @Nullable Sensitive actorToken,
             @Nullable List<String> scopes, @Nullable String audience, @Nullable String resource,
             @Nullable UUID tenantId, @Nullable OidcConfiguration configuration) {
+        return tokenExchange(subjectToken, subjectTokenType, actorToken, scopes, audience, resource,
+                tenantId, configuration, null);
+    }
+
+    @Override
+    public ExchangedToken tokenExchange(Sensitive subjectToken,
+            String subjectTokenType, @Nullable Sensitive actorToken,
+            @Nullable List<String> scopes, @Nullable String audience, @Nullable String resource,
+            @Nullable UUID tenantId, @Nullable OidcConfiguration configuration,
+            @Nullable String clientIp) {
         // §15.1: subjectTokenType is required and has no default. Java cannot
         // demand a non-null argument at compile time, so the demand lands here —
         // client-side, with no wire call, rather than sending …:access_token on
@@ -4202,6 +4212,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
         if (resource != null) {
             form.add("resource", resource);
+        }
+        if (clientIp != null) {
+            form.add("axiam_client_ip", clientIp);
         }
         form.add("client_id", requireOidcClientId());
         form.add("client_secret", requireOidcClientSecret("tokenExchange"));

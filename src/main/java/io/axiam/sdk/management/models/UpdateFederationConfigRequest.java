@@ -52,6 +52,8 @@ import io.axiam.sdk.management.JsonNullable;
  *     (CQ-B40/REQ-14 AC-5). Explicit {@code null} clears the stored cert; omitted leaves it. -- null
  *     is NOT absent here (§27.4 rule 5): a Java null means the member is absent, JsonNullable.ofNull()
  *     means it is JSON null
+ * @param managesAccounts The provider manages its accounts; see the create request. Omitted leaves
+ *     it.
  * @param metadataUrl OIDC discovery or SAML metadata URL. Explicit {@code null} clears it; omitted
  *     leaves it. -- null is NOT absent here (§27.4 rule 5): a Java null means the member is absent,
  *     JsonNullable.ofNull() means it is JSON null
@@ -87,6 +89,7 @@ public record UpdateFederationConfigRequest(
         @JsonProperty("enabled") @Nullable Boolean enabled,
         @JsonProperty("idp_metadata_signing_cert_pem") @Nullable JsonNullable<String> idpMetadataSigningCertPem,
         @JsonProperty("idp_signing_cert_pem") @Nullable JsonNullable<String> idpSigningCertPem,
+        @JsonProperty("manages_accounts") @Nullable Boolean managesAccounts,
         @JsonProperty("metadata_url") @Nullable JsonNullable<String> metadataUrl,
         @JsonProperty("native_login") @Nullable NativeLoginTrustRequest nativeLogin,
         @JsonProperty("provider") @Nullable String provider,
@@ -135,6 +138,7 @@ public record UpdateFederationConfigRequest(
         private @Nullable Boolean enabled;
         private @Nullable JsonNullable<String> idpMetadataSigningCertPem;
         private @Nullable JsonNullable<String> idpSigningCertPem;
+        private @Nullable Boolean managesAccounts;
         private @Nullable JsonNullable<String> metadataUrl;
         private @Nullable NativeLoginTrustRequest nativeLogin;
         private @Nullable String provider;
@@ -312,6 +316,17 @@ public record UpdateFederationConfigRequest(
         }
 
         /**
+         * Sets manages_accounts.
+         *
+         * @param managesAccounts the value to send
+         * @return this builder
+         */
+        public Builder managesAccounts(Boolean managesAccounts) {
+            this.managesAccounts = managesAccounts;
+            return this;
+        }
+
+        /**
          * Sets metadata_url, where null is a value: {@code null} here sends JSON null, which
          * clears the stored value (§27.4 rule 5). Not calling this leaves the member absent, which
          * keeps it.
@@ -424,7 +439,7 @@ public record UpdateFederationConfigRequest(
          * @return a UpdateFederationConfigRequest carrying exactly the fields that were set
          */
         public UpdateFederationConfigRequest build() {
-            return new UpdateFederationConfigRequest(allowSha1Signatures, allowTenantInheritance, allowedAlgorithms, allowedIssuerTenants, appleKeyId, appleTeamId, attributeMap, authorizationEndpoint, buttonIcon, clientId, clientSecret, enabled, idpMetadataSigningCertPem, idpSigningCertPem, metadataUrl, nativeLogin, provider, providerSlug, requirePkce, scopes, tokenEndpoint, tokenExchange, userinfoEndpoint);
+            return new UpdateFederationConfigRequest(allowSha1Signatures, allowTenantInheritance, allowedAlgorithms, allowedIssuerTenants, appleKeyId, appleTeamId, attributeMap, authorizationEndpoint, buttonIcon, clientId, clientSecret, enabled, idpMetadataSigningCertPem, idpSigningCertPem, managesAccounts, metadataUrl, nativeLogin, provider, providerSlug, requirePkce, scopes, tokenEndpoint, tokenExchange, userinfoEndpoint);
         }
     }
 }

@@ -470,6 +470,40 @@ public interface OidcOperations {
             @Nullable String audience, @Nullable String resource, @Nullable UUID tenantId,
             @Nullable OidcConfiguration configuration);
 
+    /**
+     * {@link #tokenExchange(Sensitive, String, Sensitive, java.util.List, String, String, UUID, OidcConfiguration)}
+     * with the end user's address as your backend saw it (&sect;15.2 rule 11, contract 1.75),
+     * sent as {@code axiam_client_ip}.
+     *
+     * <p>{@code clientIp} is one IPv4 or IPv6 address with no port and no list. It is your
+     * statement, not evidence: the server records it as {@code client_ip_unverified} and
+     * decides nothing from it. The SDK sends it as given, never fills it from a request header
+     * and does not log it. A server older than AXIAM 1.8.0 ignores it.
+     *
+     * @param subjectToken     the token being exchanged
+     * @param subjectTokenType what kind of token it is (&sect;15.1)
+     * @param actorToken       the actor token, or {@code null}
+     * @param scopes           the requested scopes, or {@code null}
+     * @param audience         the audience, or {@code null}
+     * @param resource         the resource, or {@code null}
+     * @param tenantId         the {@code tenant_id} query parameter, or {@code null}
+     * @param configuration    a pre-fetched discovery document, or {@code null}
+     * @param clientIp         the end user's address, or {@code null} to send nothing
+     * @return the issued token
+     * @throws UnsupportedOperationException if {@code clientIp} is set and this implementation
+     *         does not send it
+     */
+    default ExchangedToken tokenExchange(Sensitive subjectToken, String subjectTokenType,
+            @Nullable Sensitive actorToken, @Nullable List<String> scopes,
+            @Nullable String audience, @Nullable String resource, @Nullable UUID tenantId,
+            @Nullable OidcConfiguration configuration, @Nullable String clientIp) {
+        if (clientIp != null) {
+            throw new UnsupportedOperationException("this OidcOperations does not send client_ip");
+        }
+        return tokenExchange(subjectToken, subjectTokenType, actorToken, scopes, audience, resource,
+                tenantId, configuration);
+    }
+
     // -----------------------------------------------------------------------
     // §20 UMA 2.0 — Protection API and ticket grant
     // -----------------------------------------------------------------------

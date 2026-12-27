@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the CONTRACT §27 management surface for the Java SDK.
 
-Reads ``management-registry.json`` (206 operations across 29 namespaces as of
+Reads ``management-registry.json`` (207 operations across 29 namespaces as of
 contract 1.62, maintained in ``ilpanich/axiam`` and vendored here) plus ``openapi.json`` for the
 schemas those operations carry, and writes:
 
@@ -1109,7 +1109,16 @@ DEFAULT_TRUE_WHEN_ABSENT = {"inherit"}
 # `false` rather than a `null` every caller would have to read as `false`.
 # Keyed by schema: on the request bodies the member is an ordinary optional,
 # sent only when the caller sets it.
-DEFAULT_FALSE_WHEN_ABSENT = {("FederationConfigResponse", "allow_sha1_signatures")}
+# Contract 1.75 (§27.17 (p)): a server up to 1.7.1 sends neither
+# `manages_accounts` nor the token-exchange block's `single_use`.
+DEFAULT_FALSE_WHEN_ABSENT = {
+    ("FederationConfigResponse", "allow_sha1_signatures"),
+    ("FederationConfigResponse", "manages_accounts"),
+    ("TokenExchangeTrustResponse", "single_use"),
+}
+
+# The empty-list counterpart: `allowed_client_ids` of the same block.
+DEFAULT_EMPTY_LIST_WHEN_ABSENT = {("TokenExchangeTrustResponse", "allowed_client_ids")}
 
 # Timestamps an SDK passes through as the caller's string rather than as a
 # parsed OffsetDateTime. CONTRACT.md §31.8 test 3 (contract 1.60):
@@ -1222,6 +1231,22 @@ def emit_omit_when_empty(type_name: str, fields: list[dict]) -> list[str]:
     return out
 
 
+def emit_default_empty(name: str, type_name: str, fields: list[dict]) -> list[str]:
+    """A compact constructor for DEFAULT_EMPTY_LIST_WHEN_ABSENT members."""
+    targets = [f for f in fields if (name, f["wire"]) in DEFAULT_EMPTY_LIST_WHEN_ABSENT]
+    if not targets:
+        return []
+    out = ["    /**", "     * A list the server did not send decodes as empty.", "     *"]
+    for f in fields:
+        out.append(f"     * @param {f['name']} see the record component")
+    out.append("     */")
+    out.append(f"    public {type_name} {{")
+    for f in targets:
+        out.append(f"        {f['name']} = {f['name']} == null ? java.util.List.of() : {f['name']};")
+    out.append("    }")
+    return out
+
+
 def emit_default_true_helpers(fields: list[dict]) -> list[str]:
     """An ``inherits()`` accessor for each DEFAULT_TRUE_WHEN_ABSENT field.
 
@@ -1320,6 +1345,7 @@ def emit_record(name: str, secrets: set[str], replacement: bool, draft: bool = F
         if name in null_checked_schemas() and not draft:
             body.extend(emit_required_checks(type_name, fields))
         body.extend(emit_omit_when_empty(type_name, fields))
+        body.extend(emit_default_empty(name, type_name, fields))
         body.extend(emit_default_true_helpers(fields))
         body.extend(emit_raw_timestamp_accessors(fields, name))
         if not draft:

@@ -758,7 +758,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     @Test
     void webhooksUpdate() throws Exception {
         mount("PUT", "/api/v1/webhooks/" + EXAMPLE_ID + "", 200, "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"retry_policy\": {\"backoff_multiplier\": 1, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}");
-        client.management().webhooks().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateWebhookRequest(null, null, null, io.axiam.sdk.Sensitive.of("example"), null));
+        client.management().webhooks().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateWebhookRequest(null, null, null, io.axiam.sdk.Sensitive.of("example"), null, null));
     }
 
     /** Exercises webhooks.delete. */
@@ -818,10 +818,17 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
         client.management().oauth2Clients().listRegistrationTokens();
     }
 
+    /** Exercises oauth2_clients.revoke_registration_token. */
+    @Test
+    void oauth2ClientsRevokeRegistrationToken() throws Exception {
+        mount("DELETE", "/api/v1/oauth2-clients/registration-tokens/" + EXAMPLE_ID + "", 204, "");
+        client.management().oauth2Clients().revokeRegistrationToken(EXAMPLE_ID);
+    }
+
     /** Exercises federation.list_configs. */
     @Test
     void federationListConfigs() throws Exception {
-        mount("GET", "/api/v1/federation-configs", 200, "{\"items\": [{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
+        mount("GET", "/api/v1/federation-configs", 200, "{\"items\": [{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
         client.management().federation().listConfigs(PageRequest.of(50));
         client.management().federation().listConfigsAll(PageRequest.of(50));
     }
@@ -829,22 +836,22 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     /** Exercises federation.create_config. */
     @Test
     void federationCreateConfig() throws Exception {
-        mount("POST", "/api/v1/federation-configs", 201, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().federation().createConfig(new io.axiam.sdk.management.models.CreateFederationConfigRequest(null, null, null, null, null, null, null, null, null, "example", io.axiam.sdk.Sensitive.of("example"), null, null, null, null, "example", "example", null, null, null, null, null, null, null));
+        mount("POST", "/api/v1/federation-configs", 201, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
+        client.management().federation().createConfig(new io.axiam.sdk.management.models.CreateFederationConfigRequest(null, null, null, null, null, null, null, null, null, "example", io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, "example", "example", null, null, null, null, null, null, null));
     }
 
     /** Exercises federation.get_config. */
     @Test
     void federationGetConfig() throws Exception {
-        mount("GET", "/api/v1/federation-configs/" + EXAMPLE_ID + "", 200, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
+        mount("GET", "/api/v1/federation-configs/" + EXAMPLE_ID + "", 200, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
         client.management().federation().getConfig(EXAMPLE_ID);
     }
 
     /** Exercises federation.update_config. */
     @Test
     void federationUpdateConfig() throws Exception {
-        mount("PUT", "/api/v1/federation-configs/" + EXAMPLE_ID + "", 200, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        client.management().federation().updateConfig(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateFederationConfigRequest(null, null, null, null, null, null, null, null, null, null, io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, null, null, null, null, null, null, null));
+        mount("PUT", "/api/v1/federation-configs/" + EXAMPLE_ID + "", 200, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
+        client.management().federation().updateConfig(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateFederationConfigRequest(null, null, null, null, null, null, null, null, null, null, io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, null, null, null, null, null, null, null, null));
     }
 
     /** Exercises federation.delete_config. */
@@ -1572,6 +1579,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
                 "oauth2_clients.get",
                 "oauth2_clients.list",
                 "oauth2_clients.list_registration_tokens",
+                "oauth2_clients.revoke_registration_token",
                 "oauth2_clients.update",
                 "organizations.get",
                 "organizations.list",
@@ -1703,7 +1711,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
                 "webhooks.get",
                 "webhooks.list",
                 "webhooks.update");
-        assertEquals(206, exercised.size(),
+        assertEquals(207, exercised.size(),
                 "the generated surface must reach every operation the registry declares");
         assertEquals(expectedSurface(), exercised,
                 "the generated surface and the registry must name the same operations");

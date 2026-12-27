@@ -24,7 +24,9 @@ Source: [ilpanich/axiam-java-sdk](https://github.com/ilpanich/axiam-java-sdk)
 
 ## Contract conformance
 
-This SDK conforms to **contract 1.74**: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
+This SDK conforms to **contract 1.75** (see the changelog for what it adds: a logout succeeds only on
+`204`, the webhook header rules, `clientIp` on a token exchange, `revokeRegistrationToken` and managed
+provider links). This SDK conforms to **contract 1.74**: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
 §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33, §34, §36 and §37, with
 §32.7 and §33.2 signed — including §6.1 mTLS (client-certificate
 authentication) and its §6.1 rules 6–10 `authenticateDevice()` login, the §1.1
@@ -36,7 +38,7 @@ the §21 FAPI 2.0 profile and mTLS client credentials (including §21.7 DPoP pro
 verification), the §22 reactor runtime, the §23 OPAQUE (RFC 9807) login path, the
 §24 WebAuthn relying-party layer with its §24.6a JSON bridge, the §25
 account-lifecycle and MFA-enrolment operations, §26 Pushed Authorization Requests
-(RFC 9126), the §27 Management API — all 206 operations across 29 namespaces (the
+(RFC 9126), the §27 Management API — all 207 operations across 29 namespaces (the
 §36 `network` namespace included), with the §27.6 declarative layer, including the
 §27.6.1 manifest additions (contract 1.51) and the §27.6.2 `network` manifest section — the §28 MCP resource-server helpers, the §28.12 RFC 7592 client
 configuration operations, the §29 SAML service-provider (`saml`), §30 directory
@@ -1194,6 +1196,12 @@ Most of what this method does is refuse to be helpful:
 - **No refresh token, ever** — `ExchangedToken` has no such component. Re-run the
   exchange.
 - **No adoption.** A MUST NOT, where `loginClientCredentials` adoption is a MAY.
+
+**`clientIp` is your statement, not evidence** (§15.2 rule 11). The nine-argument `tokenExchange`
+takes the end user's address as your backend saw it (one IPv4 or IPv6 address, no port, no list) and
+sends it as `axiam_client_ip`; `null` sends nothing. The server records it as `client_ip_unverified`
+and decides nothing from it. The SDK sends it as given, never fills it from a request header and does
+not log it. A server older than AXIAM 1.8.0 ignores it.
 
 ### External-IdP subject tokens (§15.7)
 
@@ -2510,7 +2518,7 @@ have `*Async` companions; `cibaHandlePing` is synchronous.
 
 ## Management API (§27)
 
-The administrative surface: 206 operations across 29 namespaces — users, groups,
+The administrative surface: 207 operations across 29 namespaces — users, groups,
 roles, permissions, resources, scopes, service accounts, certificates, CA
 certificates, PGP keys, webhooks, OAuth2 clients, federation, notification rules,
 e-mail config, settings, SCIM tokens, reactors, WebAuthn policy, audit, privacy,

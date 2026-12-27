@@ -22,7 +22,8 @@ import io.axiam.sdk.Sensitive;
  *     register the certificate as a trust anchor only. Write-only: it goes to the configured custodian
  *     on the way in and no endpoint returns it. -- SECRET: redacted from toString and from every JSON
  *     rendering except the one request body it is sent in
- * @param publicCertPem PEM-encoded CA certificate.
+ * @param publicCertPem PEM-encoded CA certificate: exactly one. A second PEM block is refused, and
+ *     AXIAM stores the certificate alone, without any text around it.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)

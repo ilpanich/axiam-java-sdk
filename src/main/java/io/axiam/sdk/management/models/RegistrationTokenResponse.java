@@ -20,6 +20,9 @@ import java.util.UUID;
  * @param expiresAt When it stops being usable.
  * @param id Row identity.
  * @param name The operator-facing label.
+ * @param revokedAt When it was revoked before it was used; {@code null} if it was not. Its {@code
+ *     expires_at} is the same moment then, so the next cleanup run removes it from the list, as it
+ *     does an expired token.
  * @param tenantId The tenant a registration on this token lands in.
  * @param usedAt When it was spent, if it was.
  * @param usedByClientId Reserved; always absent in this build. See {@code
@@ -34,6 +37,7 @@ public record RegistrationTokenResponse(
         @JsonProperty("expires_at") OffsetDateTime expiresAt,
         @JsonProperty("id") UUID id,
         @JsonProperty("name") String name,
+        @JsonProperty("revoked_at") @Nullable OffsetDateTime revokedAt,
         @JsonProperty("tenant_id") UUID tenantId,
         @JsonProperty("used_at") @Nullable OffsetDateTime usedAt,
         @JsonProperty("used_by_client_id") @Nullable String usedByClientId
