@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
   The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+### Added: the error of a failed role restore (CONTRACT §27.6.1)
+
+- `ApplyReport.StepOutcome.restoreError()`: when a rebind fails and restoring the previous binding
+  fails too, the restore's own error. `null` otherwise; `message` and `restored` are unchanged.
+  The earlier constructors stay. A record pattern that lists every `StepOutcome` component needs
+  the new one.
+
 ### Fixed: back-channel logout resolves the clock skew as ID tokens do
 
 - `verifyLogoutToken` now uses 60 seconds when `oidcClockSkew` was never set (it used 0), and 0 for a

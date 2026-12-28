@@ -899,7 +899,7 @@ public final class ManifestApi {
                 // attempted inside run(); e.restored() says whether it held.
                 applied.add(new ApplyReport.AppliedStep(s.action(),
                         new ApplyReport.StepOutcome(ApplyReport.Status.FAILED, e.getMessage(),
-                                null, e.restored())));
+                                null, e.restored(), null, e.restoreError())));
                 stopped = true;
                 continue;
             } catch (RuntimeException e) {
@@ -962,15 +962,20 @@ public final class ManifestApi {
      * the best-effort restore of the previous binding held.
      */
     private static final class BindingRebindFailedException extends RuntimeException {
-        private final boolean restored;
+        /** What refused the restore, or {@code null} when it held. */
+        private final @Nullable RuntimeException restoreError;
 
-        BindingRebindFailedException(String message, boolean restored) {
+        BindingRebindFailedException(String message, @Nullable RuntimeException restoreError) {
             super(message);
-            this.restored = restored;
+            this.restoreError = restoreError;
         }
 
         boolean restored() {
-            return restored;
+            return restoreError == null;
+        }
+
+        @Nullable RuntimeException restoreError() {
+            return restoreError;
         }
     }
 
@@ -1231,7 +1236,7 @@ public final class ManifestApi {
      * @param assignNew applies the manifest's desired binding
      * @param restore re-applies the previous binding, tried only if {@code assignNew} failed
      * @throws BindingRebindFailedException wrapping {@code assignNew}'s failure, naming
-     *                                       whether {@code restore} held
+     *                                       whether {@code restore} held and, if not, its error
      */
     private static void rebind(Runnable unassign, Runnable assignNew, Runnable restore) {
         boolean removed = unassigned(unassign);
@@ -1242,14 +1247,13 @@ public final class ManifestApi {
                 assignFailure.addSuppressed(new NothingHeld());
                 throw assignFailure;
             }
-            boolean restored;
+            RuntimeException restoreError = null;
             try {
                 restore.run();
-                restored = true;
             } catch (RuntimeException restoreFailure) {
-                restored = false;
+                restoreError = restoreFailure;
             }
-            throw new BindingRebindFailedException(assignFailure.getMessage(), restored);
+            throw new BindingRebindFailedException(assignFailure.getMessage(), restoreError);
         }
     }
 
