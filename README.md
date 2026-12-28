@@ -24,7 +24,9 @@ Source: [ilpanich/axiam-java-sdk](https://github.com/ilpanich/axiam-java-sdk)
 
 ## Contract conformance
 
-This SDK conforms to **contract 1.74**: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
+This SDK conforms to **contract 1.75** (see the changelog for what it adds: a logout succeeds only on
+`204`, the webhook header rules, `clientIp` on a token exchange, `revokeRegistrationToken` and managed
+provider links). This SDK conforms to **contract 1.74**: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
 §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33, §34, §36 and §37, with
 §32.7 and §33.2 signed — including §6.1 mTLS (client-certificate
 authentication) and its §6.1 rules 6–10 `authenticateDevice()` login, the §1.1
@@ -36,7 +38,7 @@ the §21 FAPI 2.0 profile and mTLS client credentials (including §21.7 DPoP pro
 verification), the §22 reactor runtime, the §23 OPAQUE (RFC 9807) login path, the
 §24 WebAuthn relying-party layer with its §24.6a JSON bridge, the §25
 account-lifecycle and MFA-enrolment operations, §26 Pushed Authorization Requests
-(RFC 9126), the §27 Management API — all 206 operations across 29 namespaces (the
+(RFC 9126), the §27 Management API — all 207 operations across 29 namespaces (the
 §36 `network` namespace included), with the §27.6 declarative layer, including the
 §27.6.1 manifest additions (contract 1.51) and the §27.6.2 `network` manifest section — the §28 MCP resource-server helpers, the §28.12 RFC 7592 client
 configuration operations, the §29 SAML service-provider (`saml`), §30 directory
@@ -85,7 +87,7 @@ offered in any namespace (§27.10). Contract 1.63 (released as **1.1.1**) is met
 `/oauth2/*` request (§6.1 rule 11, §12.1 rule 3, §14.6), `ScimTargetResponse.updatedAtRaw()` sent as
 `expected_updated_at` (§31.3 rule 4), and the refusal of an unknown profile enumeration at `plan`
 (§27.6.2 item 4). This SDK ships no helper that builds or signs an `AuditEventMessage` (it is a consumer
-only), so the §8 local refusal of reserved actions does not apply; it generates no DPoP proof. **Contract 1.74 (§34.18, §38) is met:** the vendored `CONTRACT.md`, `openapi.json` and `management-registry.json` are re-vendored (206 operations in 29 namespaces); `users.list_roles` answers `UserRoleAssignment` (`source`, `groupId`, `groupName`); `UpdateUserRequest.currentPassword`, `OidcAuthorizeRequest.currentPassword`, and the optional `currentPassword` of `users().deleteMfaMethod(...)`, `users().resetMfa(...)`, `mfaConfirm(...)` and `webauthnRegisterFinish(...)` are `Sensitive` and sent only when given (a request carrying one is never re-sent by the §9 guard); the lock-report operations and `users().inviteProviderLink(...)` are generated; and the §38 self-service link operations are on `AxiamClient` (`listMyProviderLinks`, `startProviderLink`, `completeProviderLink`, `unlinkProvider`, `linkProviderIdToken`, each with an `Async` twin). They need a console sign-in (`login`): a token minted for an OAuth2 client, including every §37 native sign-in, is refused `403`; start and complete a link through the same `AxiamClient` (one cookie jar). **§38.6 row: Java | MUST — implemented | MAY — implemented | MUST — implemented.** **Contract 1.73 (§6.3, §34.17: TLS 1.3 minimum) is met:** every TLS connection the SDK builds — REST, the JWKS fetch, gRPC and the `ReactorConnections` AMQP factory, with or without a §6.1 client certificate — offers TLS 1.3 only, set per client and never through a JVM property, with no opt-out; see [TLS 1.3 minimum](#tls-13-minimum-63-contract-173). **Contract 1.71 (§34.15, ECDSA P-384 and P-521 keys) is met as well:** `KeyAlgorithm` carries `ECDSA_P384` (`"EcdsaP384"`) and `ECDSA_P521` (`"EcdsaP521"`) and decodes openly like `CertificateType` (§27.13 rule 2: an unrecognised value is `UNKNOWN`, never a failed response, and a request carrying `UNKNOWN` is refused locally before it is sent, §34.4 R-22); a P-384 or P-521 PKCS#8 key is a §6.1 client identity on every transport; a P-521 server chain is verified on REST, AMQP and the JWKS fetch but **not on gRPC** — see [mTLS / client certificates](#mtls--client-certificates) for both postures. `EcdsaP384` is the value for a `Server` certificate a browser will validate: browsers refuse an Ed25519 certificate and a P-521 TLS leaf. The vendored `CONTRACT.md` is contract **1.73**, which also carries contracts 1.70–1.72 (1.72: §12.8 binds the Go SDK's login glue; nothing for this SDK to change). **Contract 1.70 (§6.2, post-quantum key exchange) is met as well:** every TLS transport offers `X25519MLKEM768` first where its TLS stack can, keeps the classical groups as fallbacks, never requires the hybrid group, touches no process-global TLS state, and answers `postQuantumKexAvailable()`; see [Post-quantum key exchange](#post-quantum-key-exchange-62-contract-170) for the per-transport floors. The 1.69 text that follows is what the previous vendoring met: contract 1.69 (`ilpanich/axiam` commit `c4c4e44`) adds §34.13: the back-channel logout token carries its JWKS `kid` and `verify_logout_token` selects by it, the requester's unsigned-response opt-out is removed and its discard event is fixed, and the AMQP verification rules; contract 1.67/1.68 added the §8 signed authorization responses, §10.1 rules 10–12, §11.2 rule 11 and §12.8, all met here. `openapi.json` and `management-registry.json` are re-vendored from `ilpanich/axiam` commit `656b055` (contract 1.71: `KeyAlgorithm` gains two values and the spec digest changes; still 202 operations in 29 namespaces, none added); `proto/` is unchanged since `5f9d079` (contract 1.66, `openapi.json` 1.2.0). Contract 1.66 (§34.10) adds no operation: it binds a federated sign-in to the client that started it (§12.1 rule 12b) — `ssoStart`, `ssoStartOauth2` and the SAML login set the `__Host-axiam_fed_bind` cookie and the completions refuse with `401` without it, so an application must start and complete one sign-in through the same `AxiamClient` (one §4 cookie jar); the optional `reauthenticate` start input (rule 12c) is not exposed. Contract 1.65 adds the §37 native sign-in with a provider ID token (`loginWithProviderIdToken`, `AxiamClient.nativeNonce()` and `ProviderNonce`) and the optional `idp_hint` of `oidcBegin` and `oidcPar` (§12.1, §26.2 rule 8); the regenerated management members are `default_idp` on the OAuth2 client bodies, `refresh_reuse_response` on the settings bodies (with the new `OAuth2Policy` and `RefreshReuseResponse`), and `native_login` on the federation-config bodies; a replayed refresh token now ends the session server-side by default (§9), which §9's single-flight guard already keeps this SDK from causing. **Server floor:** federation-config admin calls (`federation.create_config`, `get_config`, `list_configs`, `update_config`) of this 1.2-line SDK need an AXIAM server **1.2.0 or later**: `FederationConfigResponse.native_login` is required from 1.2.0, and a response from an older server fails to decode (a Jackson `MismatchedInputException`). `oidcPar` pushes the begin URL's `axiam_idp_hint` when its own `idpHint` is unset (the argument wins). The 1.64 text that follows is what the previous vendoring met:  Contract 1.64 (released as **1.1.2**) adds one rule, met here: a `429 rate_limit_exceeded` on a device-code poll is not terminal — `deviceLogin` waits `Retry-After` (a minimum, capped at the `expires_in` deadline), counts it as one interval, does not raise the interval for it, and polls again (§14.2 rule 9, §14.6). The status decides, not the body: any `429` is that wait, a `429 slow_down` included, and a `5xx` is a transport failure whatever its body (rule 6). The refusal at `plan` of an unknown profile enumeration now quotes the raw value the read carried (length-capped), as §27.6.2 item 4 asks of an SDK that keeps the value.
+only), so the §8 local refusal of reserved actions does not apply; it generates no DPoP proof. **Contract 1.74 (§34.18, §38) is met:** the vendored `CONTRACT.md`, `openapi.json` and `management-registry.json` are re-vendored (206 operations in 29 namespaces); `users.list_roles` answers `UserRoleAssignment` (`source`, `groupId`, `groupName`); `UpdateUserRequest.currentPassword`, `OidcAuthorizeRequest.currentPassword`, and the optional `currentPassword` of `users().deleteMfaMethod(...)`, `users().resetMfa(...)`, `mfaConfirm(...)` and `webauthnRegisterFinish(...)` are `Sensitive` and sent only when given (a request carrying one is never re-sent by the §9 guard); the lock-report operations and `users().inviteProviderLink(...)` are generated; and the §38 self-service link operations are on `AxiamClient` (`listMyProviderLinks`, `startProviderLink`, `completeProviderLink`, `unlinkProvider`, `linkProviderIdToken`, each with an `Async` twin; contract 1.75 adds more, see [Provider links, step-up and link offers](#provider-links-step-up-and-link-offers-38-contract-175)). They need a console sign-in (`login`): a token minted for an OAuth2 client, including every §37 native sign-in, is refused `403`; start and complete a link through the same `AxiamClient` (one cookie jar). **§38.6 row: Java | MUST — implemented | MAY — implemented | MUST — implemented.** **Contract 1.73 (§6.3, §34.17: TLS 1.3 minimum) is met:** every TLS connection the SDK builds — REST, the JWKS fetch, gRPC and the `ReactorConnections` AMQP factory, with or without a §6.1 client certificate — offers TLS 1.3 only, set per client and never through a JVM property, with no opt-out; see [TLS 1.3 minimum](#tls-13-minimum-63-contract-173). **Contract 1.71 (§34.15, ECDSA P-384 and P-521 keys) is met as well:** `KeyAlgorithm` carries `ECDSA_P384` (`"EcdsaP384"`) and `ECDSA_P521` (`"EcdsaP521"`) and decodes openly like `CertificateType` (§27.13 rule 2: an unrecognised value is `UNKNOWN`, never a failed response, and a request carrying `UNKNOWN` is refused locally before it is sent, §34.4 R-22); a P-384 or P-521 PKCS#8 key is a §6.1 client identity on every transport; a P-521 server chain is verified on REST, AMQP and the JWKS fetch but **not on gRPC** — see [mTLS / client certificates](#mtls--client-certificates) for both postures. `EcdsaP384` is the value for a `Server` certificate a browser will validate: browsers refuse an Ed25519 certificate and a P-521 TLS leaf. The vendored `CONTRACT.md` is contract **1.73**, which also carries contracts 1.70–1.72 (1.72: §12.8 binds the Go SDK's login glue; nothing for this SDK to change). **Contract 1.70 (§6.2, post-quantum key exchange) is met as well:** every TLS transport offers `X25519MLKEM768` first where its TLS stack can, keeps the classical groups as fallbacks, never requires the hybrid group, touches no process-global TLS state, and answers `postQuantumKexAvailable()`; see [Post-quantum key exchange](#post-quantum-key-exchange-62-contract-170) for the per-transport floors. The 1.69 text that follows is what the previous vendoring met: contract 1.69 (`ilpanich/axiam` commit `c4c4e44`) adds §34.13: the back-channel logout token carries its JWKS `kid` and `verify_logout_token` selects by it, the requester's unsigned-response opt-out is removed and its discard event is fixed, and the AMQP verification rules; contract 1.67/1.68 added the §8 signed authorization responses, §10.1 rules 10–12, §11.2 rule 11 and §12.8, all met here. `openapi.json` and `management-registry.json` are re-vendored from `ilpanich/axiam` commit `656b055` (contract 1.71: `KeyAlgorithm` gains two values and the spec digest changes; still 202 operations in 29 namespaces, none added); `proto/` is unchanged since `5f9d079` (contract 1.66, `openapi.json` 1.2.0). Contract 1.66 (§34.10) adds no operation: it binds a federated sign-in to the client that started it (§12.1 rule 12b) — `ssoStart`, `ssoStartOauth2` and the SAML login set the `__Host-axiam_fed_bind` cookie and the completions refuse with `401` without it, so an application must start and complete one sign-in through the same `AxiamClient` (one §4 cookie jar); the optional `reauthenticate` start input (rule 12c) is not exposed. Contract 1.65 adds the §37 native sign-in with a provider ID token (`loginWithProviderIdToken`, `AxiamClient.nativeNonce()` and `ProviderNonce`) and the optional `idp_hint` of `oidcBegin` and `oidcPar` (§12.1, §26.2 rule 8); the regenerated management members are `default_idp` on the OAuth2 client bodies, `refresh_reuse_response` on the settings bodies (with the new `OAuth2Policy` and `RefreshReuseResponse`), and `native_login` on the federation-config bodies; a replayed refresh token now ends the session server-side by default (§9), which §9's single-flight guard already keeps this SDK from causing. **Server floor:** federation-config admin calls (`federation.create_config`, `get_config`, `list_configs`, `update_config`) of this 1.2-line SDK need an AXIAM server **1.2.0 or later**: `FederationConfigResponse.native_login` is required from 1.2.0, and a response from an older server fails to decode (a Jackson `MismatchedInputException`). `oidcPar` pushes the begin URL's `axiam_idp_hint` when its own `idpHint` is unset (the argument wins). The 1.64 text that follows is what the previous vendoring met:  Contract 1.64 (released as **1.1.2**) adds one rule, met here: a `429 rate_limit_exceeded` on a device-code poll is not terminal — `deviceLogin` waits `Retry-After` (a minimum, capped at the `expires_in` deadline), counts it as one interval, does not raise the interval for it, and polls again (§14.2 rule 9, §14.6). The status decides, not the body: any `429` is that wait, a `429 slow_down` included, and a `5xx` is a transport failure whatever its body (rule 6). The refusal at `plan` of an unknown profile enumeration now quotes the raw value the read carried (length-capped), as §27.6.2 item 4 asks of an SDK that keeps the value.
 
 **Versioning.** From 1.0.0 this SDK is stable and follows [Semantic
 Versioning](https://semver.org/): a breaking change to the public API ships only in a
@@ -125,8 +127,19 @@ See [`CONTRACT.md`](CONTRACT.md) for the full cross-language behavioral contract
 | §1.1.1/§10.3 — `validateToken`/`introspectToken` | **Shipped**. `GrpcAuthzClient.validateToken`/`introspectToken` (+ `Async` twins), sharing this client's existing gRPC channel and interceptor; `cnf` modelled as optional and distinct from a present-but-empty confirmation |
 | §10.1 rule 9 fix | **Shipped — a real defect, fixed.** See the callout below |
 | §27.6.1 — manifest `resources[].metadata` | **Shipped.** `ManagementManifest.Builder.metadata(resourceKey, JsonNode)`; drift is JSON value equality of the whole object |
-| §27.6.1 — manifest two-shape role binding | **Shipped.** `ManagementManifest.RoleBinding.role(key)` / `.scoped(role, resource[, inherit])`; a subject bound to one role twice (plain or scoped) is refused before any request; a rebind is unassign-then-assign with the previous binding restored on a failed assign |
+| §27.6.1 — manifest two-shape role binding | **Shipped.** `ManagementManifest.RoleBinding.role(key)` / `.scoped(role, resource[, inherit])`; one role may be bound to a subject on several resources (contract 1.75), and the same subject, role and resource twice is refused before any request; an assignment of a named role on an unlisted scope is a `Remove`, made after the `Create`s; only a change of `inherit` on the same scope is unassign-then-assign, with the previous binding restored on a failed assign and both outcomes reported. If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role with a `deny` grant widens access. AXIAM's own `404` on an unassign (`error` is `not_found`) means the assignment is already gone (AXIAM 1.8.0 or later answers it for a scope the subject does not hold the role on): `apply` counts it as removed and goes on, restoring nothing it did not remove; the response does not tell an unknown role or subject apart from that. Any other `404`, a gateway's for example, fails the step, and other errors are reported as before, and a direct `unassignFrom*` call still throws `NotFoundError`. Two resources of one name under one parent are refused |
 | §27.6.1 — manifest `service_accounts` | **Shipped.** `ManagementManifest.Builder.serviceAccount(key, name, description)`; reconciled by name, which the server does not uniquely enforce — an ambiguous name fails `plan` before any write; the one-time `client_secret` is on `ApplyReport.createdServiceAccounts()`, survives a later action's failure, and `apply` never rotates it |
+
+`logout()` ends only a session that this client's own sign-in created. After `authenticateDevice()`
+it discards the device token, sends nothing and succeeds. An application that holds a refresh token
+from CIBA or the device grant ends that grant with `revoke(...)`.
+
+**Only a `204` of the logout is success.** An expired or refused access token is renewed once,
+privately, and the logout is sent with the result. Every other answer throws, a refused refresh
+(`401`) included: it does not prove that the session is over, and no logout is then sent. If a
+refresh was already running and failed, the logout is still sent once with the access token held.
+**After a failed `logout()` do not tell the person that they are signed out.** Say that the sign-out
+could not be confirmed: the session may still be live at the server.
 
 ### §10.1 rule 9 — a real defect, fixed (contract 1.51, Breaking)
 
@@ -204,19 +217,31 @@ above):
 | 3 | `nbf` | Honoured when present; absent is valid |
 | 4 | `tenant_id` | **Required** and asserted against the configured tenant; a null/blank configured tenant fails closed |
 | 5 | `iss` | Checked **only** when an expected issuer is configured (optional, unset by default — no issuer is ever assumed) |
-| 6 | `aud` | Checked **only** when an expected audience is configured; a user-facing resource server should use `JwksVerifier.RECOMMENDED_RESOURCE_SERVER_AUDIENCE` (`"axiam:user"`) |
-| 7 | clock skew | `JwksVerifier.DEFAULT_CLOCK_SKEW_SECONDS` (60 s), bounded by `MAX_CLOCK_SKEW_SECONDS` (300 s) — an out-of-range value is refused, never silently applied |
+| 6 | `aud` | **A decision every guard makes** (contract 1.75): name the expected audience(s), of which `aud` must contain one, or set `acceptAnyTenantAudience`. With neither, or both, the guard does not start. A user-facing resource server uses `JwksVerifier.RECOMMENDED_RESOURCE_SERVER_AUDIENCE` (`"axiam:user"`), one serving machines `axiam:m2m`; no audience is ever filled in |
+| 7 | clock skew | `JwksVerifier.DEFAULT_CLOCK_SKEW_SECONDS` (60 s), bounded by `MAX_CLOCK_SKEW_SECONDS` (60 s) — an out-of-range value is refused, never silently applied |
 | 9 | `cnf` | A token carrying `cnf` is refused unless the connection's own evidence (the presented client certificate) matches it; `verifyAccessToken` — the signature-only primitive, exempt by name and doc (CONTRACT 1.52 N1, C-12) — refuses any `cnf`-bound token unconditionally instead, having no evidence to check it against |
+| 13 | `sub` | **Required**, a non-empty string |
+| 14 | `permissions` | A token with a `permissions` member (an RPT) is refused unless `acceptPermissionTokens` is set, see below |
 
-Rules 5–7 are configured through `JwksVerifier.LocalVerificationPolicy`, or via
-three **optional** Spring properties read by the auto-configuration:
+**The identity is the request's, never the session's.** The Spring filter sets it on a
+`SecurityContext` of its own, restores the previous one after the request, saves nothing to the HTTP
+session and verifies the token again on async and error dispatches. Send the token on every request.
+
+These are configured through `JwksVerifier.LocalVerificationPolicy`, or via
+Spring properties read by the auto-configuration:
 
 ```properties
 axiam.base-url=https://axiam.example.com
-axiam.tenant-id=acme-tenant
-# Optional §10.1 rule 5-7 settings; blank/absent means the claim is not checked.
-axiam.expected-issuer=https://axiam.example.com
+# The tenant's UUID, not its slug: the guard compares it with the token's tenant_id claim.
+axiam.tenant-id=00000000-0000-0000-0000-000000000000
+# Required: the audience(s) your tokens carry, one value, a comma-separated value or a YAML list ...
 axiam.expected-audience=axiam:user
+# ... or, instead, accept any audience of the tenant. Exactly one of the two.
+#axiam.accept-any-tenant-audience=true
+# Only for a resource server that enforces RPT permissions (default false).
+#axiam.accept-permission-tokens=true
+# Optional.
+axiam.expected-issuer=https://axiam.example.com
 axiam.clock-skew-seconds=60
 # Optional: PEM CA bundle trusted (in addition to the system roots) for the JWKS fetch and the default clients.
 axiam.custom-ca-path=/etc/axiam/ca.pem
@@ -227,9 +252,24 @@ JwksVerifier verifier = new JwksVerifier(
         baseUrl,
         new JwksVerifier.LocalVerificationPolicy(
                 "https://axiam.example.com",                        // or null: no iss check
-                JwksVerifier.RECOMMENDED_RESOURCE_SERVER_AUDIENCE,  // or null: no aud check
+                JwksVerifier.RECOMMENDED_RESOURCE_SERVER_AUDIENCE,  // or .withExpectedAudiences(..)
                 JwksVerifier.DEFAULT_CLOCK_SKEW_SECONDS));
+// Alternatives: LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience(),
+// and, on a resource server that enforces RPT permissions, .withAcceptPermissionTokens().
 ```
+
+`verifyAccessToken` and `verifySenderConstrained` with no audience decision throw a
+`ValidationError` naming both options; an `AxiamClient` with no guard needs none.
+
+**Permission tokens (RPTs, §10.1 rule 14, §11.2 rule 12).** An RPT carries only what a resource
+owner or policy granted on particular resources, so a guard that does not read those permissions
+must not take it for a sign-in: it is refused with `401` by default. With
+`acceptPermissionTokens`, a well-formed one is admitted, `AxiamAuthentication.permissions()` lists
+its unexpired entries (`null` for any other token), and it has **no authorities**:
+`@AxiamRequireAuth` passes, `@AxiamRequireRole`, `@AxiamRequireScope` and `hasRole` do not, and
+`@AxiamRequireAccess` passes only for a (resource, action) pair the RPT names, after which the
+server still decides. A guard of your own that does not use `AxiamAuthorizationInterceptor` must
+check `permissions()` itself.
 
 `JwksVerifier.verifySignatureOnlyUnchecked(...)` is the raw signature-only
 primitive §10.1 permits for integrators implementing their own policy. Its name
@@ -412,6 +452,7 @@ try (AxiamClient client = AxiamClient.builder("https://axiam.example.com", "acme
         .customCa(serverCaPem)                    // optional: extra trusted server CA
         .clientCertificate(certPem, keyPem)       // client identity for mTLS
         .build()) {
+    client.authenticateDevice();              // signs the certificate in; checks need a session
     boolean allowed = client.can("read", "devices/123");
 }
 
@@ -546,6 +587,20 @@ security property, never calls `SSLContext.setDefault`, and never registers a pr
 asserts all of that is unchanged after handshakes. The hybrid group is never *required*: a server
 that picks X25519 gets X25519.
 
+**The two further hybrid groups (rule 7, contract 1.75).** `SecP256r1MLKEM768` and
+`SecP384r1MLKEM1024` serve a peer limited to the NIST curves. Per transport:
+
+| Transport | The two further groups |
+|---|---|
+| REST (incl. JWKS) and AMQP, JSSE | offered after `X25519MLKEM768`, ahead of the classical groups, wherever the JDK's provider lists them (JDK 27). Not on JDK 21, which lists none; verified there only that nothing changes |
+| gRPC, BoringSSL | **declines**, because the BoringSSL in `grpc-netty-shaded` 1.86.0 refuses both names (`UNSUPPORTED_ELLIPTIC_CURVE`) |
+| gRPC, JSSE fallback | as REST |
+
+A list the SDK sets replaces the JVM's, so a deployment-wide `jdk.tls.namedGroups` does not remove
+the hybrid groups from the SDK's connections. **`preferStrongestKex` is not offered** (rule 8):
+the gRPC transport offers `X25519MLKEM768` and cannot order `SecP384r1MLKEM1024` first. None of
+this is a FIPS claim.
+
 **The capability query.** `AxiamClient.postQuantumKexAvailable()` returns a
 `PostQuantumKexAvailability(rest, grpc, amqp)`; `GrpcAuthzClient.postQuantumKexAvailable()`,
 `AuthClientInterceptor.postQuantumKexAvailable()` and `ReactorConnections.postQuantumKexAvailable()`
@@ -563,8 +618,9 @@ by the query. A `GrpcAuthzClient` over a channel the SDK did not build reports `
 
 **The negotiated group (rule 5).** `GrpcAuthzClient.negotiatedKeyExchangeGroup()` returns the
 group the most recent completed call negotiated (`"X25519MLKEM768"`, `"x25519"`, `"secp256r1"`,
-...), read from BoringSSL. REST and AMQP cannot report it: JSSE has no public API for the
-negotiated named group, so neither does this SDK there (nor on Netty's JDK-provider fallback).
+...), read from BoringSSL. On Netty's JDK-provider fallback it returns `"unknown"`, because JSSE has
+no public API for the negotiated named group. It is empty before the first completed call. REST and
+AMQP run over JSSE, and this SDK has no accessor for them.
 
 ## TLS 1.3 minimum (§6.3, contract 1.73)
 
@@ -648,6 +704,10 @@ public class DocumentController {
 
 Four annotations live in the framework-free `io.axiam.sdk.annotations`
 package:
+
+These annotations judge the identity `AxiamAuthenticationFilter` verified, and no other: a user
+signed in by the application's own login is answered `401`. Put the filter in front of every
+route that carries one.
 
 | Annotation | Effect |
 |------------|--------|
@@ -737,7 +797,7 @@ JWKS verifier the §10 middleware uses).
 | `oidcRefresh(refreshToken, scope, tenantId, configuration)` | `POST /oauth2/token` (`grant_type=refresh_token`) |
 | `loginClientCredentials(scope, tenantId, configuration)` | `POST /oauth2/token` (`grant_type=client_credentials`) |
 | `introspect(token, tokenTypeHint, tenantId, configuration)` | `POST /oauth2/introspect` (confidential clients only) |
-| `revoke(token, tokenTypeHint, tenantId, configuration)` | `POST /oauth2/revoke` (confidential clients only; idempotent) |
+| `revoke(token, tokenTypeHint, tenantId, configuration)` | `POST /oauth2/revoke` (public and confidential clients; idempotent) |
 | `ssoStart(federationConfigId, redirectUri, tenantId, tenantSlug, orgId, orgSlug)` | `POST /api/v1/auth/federation/oidc/start` |
 | `ssoComplete(state, code)` | `POST /api/v1/auth/federation/oidc/callback` (session via `Set-Cookie`) |
 | `ssoProviders(orgId, orgSlug, tenantId, tenantSlug)` | `GET /api/v1/auth/federation/providers` — identifiers in the **query string**, not a body. An **empty list is a success** |
@@ -909,7 +969,13 @@ dependency — an OIDC login route is too large a behavioral surface to add
 silently). Additional properties: `axiam.oidc.client-id` (required),
 `axiam.oidc.client-secret` (confidential clients only), `axiam.oidc.redirect-uri`
 (required), `axiam.oidc.login-path`/`axiam.oidc.callback-path` (default
-`/oidc/login`/`/oidc/callback`), `axiam.oidc.scope`, `axiam.oidc.success-redirect`.
+`/oidc/login`/`/oidc/callback`), `axiam.oidc.scope`, `axiam.oidc.success-redirect`,
+`axiam.oidc.tenant-id`.
+
+**The tenant of the code exchange (§12.8 rule 5).** The exchange carries a tenant UUID:
+`axiam.oidc.tenant-id` (`Options.withTenantId`), else the client's tenant when it was built with a
+UUID, else the one an earlier login on that client resolved. With a tenant slug and none of the
+others, both routes answer `500 configuration_error` and nobody is sent to sign in.
 
 **The callback is bound to the browser that started the login (1.4.0;
 CONTRACT §12.8, C7).** The login route sets a fresh 32-byte random value as the
@@ -972,6 +1038,13 @@ registry.addInterceptor(new AxiamAuthorizationInterceptor(client, challenger));
 // A denied @AxiamRequireAccess handler now answers 403 with
 //   WWW-Authenticate: UMA realm="invoices", as_uri="…", ticket="…"
 ```
+
+In a Spring Boot application the auto-configuration already registers an
+interceptor without a challenger. Declare yours as a `WebMvcConfigurer` bean named
+`axiamAuthorizationWebMvcConfigurer` so that it replaces that one; registering it
+beside it checks every request twice, and in one order the 403 carries no ticket.
+The client given to the interceptor must be signed in as a principal allowed
+`authz:check_as` (a service account; an OAuth2 client's token is not admitted).
 
 Opt-in, deliberately: minting on every denial by default would put a Protection
 API call — and a live credential — behind every unauthorized request. And a
@@ -1074,6 +1147,9 @@ is an `OAuthProtocolError`, never retried; a client registered for DPoP, which t
 cannot prove, meets it on the first poll. An interrupt during the inter-poll sleep restores the thread's
 interrupt flag rather than swallowing it, so a shutting-down device can observe it.
 
+A device or CIBA poll belongs to the session in effect when it started (or to none): a sign-in,
+`logout()` or `close()` on the same client abandons it with `AuthError`.
+
 Per §14.3 rule 4, `deviceLogin` **returns** the token set; this SDK does not adopt
 it, matching its `loginClientCredentials` posture.
 
@@ -1121,6 +1197,12 @@ Most of what this method does is refuse to be helpful:
 - **No refresh token, ever** — `ExchangedToken` has no such component. Re-run the
   exchange.
 - **No adoption.** A MUST NOT, where `loginClientCredentials` adoption is a MAY.
+
+**`clientIp` is your statement, not evidence** (§15.2 rule 11). The nine-argument `tokenExchange`
+takes the end user's address as your backend saw it (one IPv4 or IPv6 address, no port, no list) and
+sends it as `axiam_client_ip`; `null` sends nothing. The server records it as `client_ip_unverified`
+and decides nothing from it. The SDK sends it as given, never fills it from a request header and does
+not log it. A server older than AXIAM 1.8.0 ignores it.
 
 ### External-IdP subject tokens (§15.7)
 
@@ -1290,11 +1372,24 @@ is untouched by design either way.
 
 ## Webhook signature verification (`io.axiam.sdk.webhook`, §13)
 
+AXIAM signs every delivery:
+`X-Axiam-Signature: t=<unix_seconds>,v1=<hex>,v2=<hex>`, where
+`v1 = HMAC-SHA256(secret, "<t>.<raw_body>")` and
+`v2 = HMAC-SHA-512(secret, "axiam-webhook-v2\n<t>\n<X-Axiam-Delivery>\n<X-Axiam-Event>\n<raw_body>")`.
+`v2` covers the delivery id and the event type; `v1` covers neither. After a secret change the server
+signs with the new and the previous secret until the grace window ends.
+
+Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers. When your server is AXIAM 1.8.0 or later,
+switch on `requireV2(true)`: without it, somebody who captured a delivery can strip the new signature
+and replay the body for up to five minutes under another delivery id.
+
 ```java
 import io.axiam.sdk.Sensitive;
 import io.axiam.sdk.webhook.AxiamWebhooks;
+import io.axiam.sdk.webhook.SignatureVersion;
 import io.axiam.sdk.webhook.WebhookEvent;
 import io.axiam.sdk.webhook.WebhookVerificationException;
+import io.axiam.sdk.webhook.WebhookVerifyOptions;
 
 // request.getBody() MUST be the exact raw bytes received off the wire —
 // never re-serialize a parsed JSON body, since that changes key
@@ -1305,15 +1400,32 @@ try {
     WebhookEvent event = AxiamWebhooks.verify(
             Sensitive.of(webhookSecret),
             request.getHeader("X-Axiam-Signature"),
-            body);
+            body,
+            WebhookVerifyOptions.builder()
+                    .deliveryId(request.getHeader("X-Axiam-Delivery"))
+                    .eventType(request.getHeader("X-Axiam-Event"))
+                    .requireV2(true) // AXIAM 1.8.0 or later
+                    .build());
 
-    // Dedup at-least-once retries using X-Axiam-Delivery (not part of the
-    // MAC — keep a short-lived seen-set keyed on it).
-    String deliveryId = request.getHeader("X-Axiam-Delivery");
-
-    switch (event.type()) {
-        case "user.created" -> { /* ... */ }
-        default -> { /* ignore unknown event types */ }
+    // Deduplicate on (this webhook, deliveryId), from a v2 result only.
+    String key = event.signatureVersion() == SignatureVersion.V2
+            ? "orders-webhook:" + event.deliveryId()
+            : null;
+    if (key == null) {
+        handle(event);
+        response.setStatus(200);
+    } else if (seen.claim(key, Duration.ofSeconds(30))) { // atomic set-if-absent, short lease
+        try {
+            handle(event); // throws on failure, so the delivery is retried
+            seen.extend(key, Duration.ofHours(24));
+            response.setStatus(200);
+        } catch (RuntimeException e) {
+            seen.release(key); // the retry must be able to claim it
+            throw e;
+        }
+    } else {
+        // Done: 2xx, without doing the work again. Still in progress: 503, so the server retries.
+        response.setStatus(seen.isDone(key) ? 200 : 503);
     }
 } catch (WebhookVerificationException e) {
     // e.reason() is a stable Reason code; e.getMessage() never contains the
@@ -1322,11 +1434,26 @@ try {
 }
 ```
 
+**Deduplication.** The SDK ships no store; `seen` above is yours (for example Redis `SET NX PX`).
+The key is the webhook plus `deliveryId()`, only from a result verified with `v2`. A key that is
+**done** is answered `2xx` without doing the work again. One that is **in progress** is answered
+`503`, so the server tries again. A **new** one is claimed atomically with a short lease, then the
+work is done, then the key is marked done and kept at least as long as the webhook retries and never
+under 24 hours; release it when the work fails. A `2xx` for a delivery still in progress loses the
+event if that work fails. The server retries at most `retry_policy.max_retries` times (5 by default,
+possibly 0), so the lease must be shorter than the retry time that remains. Never key on the
+signature, `t` or the body. With a `v1` result there is no safe key (`deliveryId()` is `null`).
+Give each webhook its own secret.
+
+**Event type after `v1`.** `type()` is then the string member `event` of the signed body, and
+AXIAM's user events have no such member, so expect `null`. Do not read the `X-Axiam-Event` header in
+its place: `v1` does not sign it, and somebody who captured a delivery could change it (for example
+`user.created` to `user.deleted`). Upgrade the server to AXIAM 1.8.0 first; then `v2` signs the type.
+
 `AxiamWebhooks.verify` defaults to a ±300-second freshness window
-(`AxiamWebhooks.DEFAULT_TOLERANCE`, overridable via the `Duration tolerance`
-overload) and throws `WebhookVerificationException` — never a bare/generic
-exception — on any failure. A `Clock` overload is available for tests that
-need a fixed "now".
+(`AxiamWebhooks.DEFAULT_TOLERANCE`) and throws `WebhookVerificationException` on any failure. The
+overloads without `WebhookVerifyOptions` check `v1` only. An empty secret is refused before any MAC,
+as `SIGNATURE_MISMATCH` with a message saying the secret is empty (§13.3 rule 8).
 
 ## AMQP (§8) — a broker confirm is not evidence that AXIAM saw a message
 
@@ -1358,6 +1485,13 @@ names must be exactly an `AuthzRequest`'s or an `AuditEventMessage`'s declared m
 order (optional members present in place or absent, nothing else). A tenant-signed `AuthzResponse`, a
 cache-invalidation message or a reordered body is nacked without requeue and never reaches the handler.
 There is no lenient mode for an unsigned message.
+
+**Keys and redeliveries (§8, contract 1.75).** An empty signing key is refused with a
+`ValidationError`, by `AmqpConsumer.consume` before it subscribes, by `ReactorServeOptions` at
+`build()`, and by `Hmac.verify`, `ReactorProtocol.verifyEvent` and `ReactorProtocol.signedReply`.
+When the handler throws anything but `ErrDrop` the consumer releases the message's nonce
+(`NonceStore.release`) and requeues it, so the redelivery reaches the handler again; make the
+handler idempotent. A message that was acked, dropped or refused stays spent.
 
 **Typed consume and the discard event (1.4.0; contract 1.69, D-8, D-9, D-10).** A consumer is configured with
 the *one* signed type it consumes and its own tenant:
@@ -1407,6 +1541,10 @@ holder of it — the server or one of your tenant's own producers — and nothin
 narrower. Where more than one service of a tenant publishes authorization
 requests, each uses its own `AuthzRequester` (so its own private reply queue) and
 the broker should deny SDK principals read access on `axiam.authz.request`.
+
+If you supply your own `AuthzRequester.Transport` and it replies to a **named** queue (neither a
+broker-named `amq.gen-…` one nor direct reply-to), the operator must list that queue in the
+server's `AXIAM__AMQP__AUTHZ_REPLY_QUEUES`, or every check times out.
 
 **Server version.** The AMQP authorization requester requires an AXIAM server of 1.68 or
 later (contract 1.68). Such a server signs every authorization response with the tenant's AMQP
@@ -1838,6 +1976,14 @@ OpaqueEnrollment enrolment = client.opaqueEnrollment(newPassword);
 request.set("opaque", enrolment.toJson(mapper));
 ```
 
+The typed management API takes its own type for the same two values; convert with
+`toManagementModel()`:
+
+```java
+io.axiam.sdk.management.models.OpaqueEnrollment opaque =
+        client.opaqueEnrollment(newPassword).toManagementModel(); // CreateUserRequest.opaque
+```
+
 Note the arguments that are gone. There is no `identity`: the SRP version
 required the account's canonical **username**, and an email there produced a
 verifier no login could ever satisfy — and renaming a user invalidated their
@@ -2134,6 +2280,63 @@ blank tenant; `orgSlug` now rejects one too.
 
 Worked end to end in [`examples/account-lifecycle`](examples/account-lifecycle).
 
+## Provider links, step-up and link offers (§38, contract 1.75)
+
+The released operations are unchanged; these are added, each with an `Async` twin.
+
+- **One proof, chosen by you.** `startProviderLinkWithProof`, `unlinkProviderWithProof` and
+  `linkProviderIdTokenWithProof` take a `LinkProof`: `LinkProof.password(...)` or
+  `LinkProof.stepUpToken(...)`. The SDK never picks one, keeps one or starts a step-up after a `403`.
+- **Step-up.** `listMyProviderLinks()` says how the account confirms a change (`stepUp()`, per link
+  `canStepUp()`, and `firstPassword()` when it cannot). An account without a password calls
+  `startProviderLinkStepUp`, sends the browser to `authorizeUrl()`, and passes `state` and `code`
+  from the return to `completeProviderLinkStepUp` on the same `AxiamClient`.
+- **Native link.** `startNativeProviderLink` returns a `nonceSha256` for the provider's SDK; pass the
+  `nonce` and `state` to `linkProviderIdTokenWithProof`.
+- **Errors.** A `403` is an `AuthzError` with `errorCode()` `step_up_required` or
+  `step_up_unavailable`, `reasonCode()` and `serverMessage()`. Whether an account without a password
+  can set one by 'forgot password' depends on its providers. Show the server's message, or use
+  `firstPassword()`; do not add advice of your own. What a person can do next depends on the reason
+  code: `sign_in_too_old`, sign out at the provider and try again; `sign_in_time_missing` or
+  `provider_cannot_prove_sign_in`, another linked provider or a password (set with an
+  administrator's help); `managed_by_provider`, only an administrator. A step-up return may carry
+  `error` instead of `code` (`another_identity`, `sign_in_time_missing`, `sign_in_too_old`,
+  `provider_error` or the provider's own): an open set. A refused completion uses up its `state`,
+  and a step-up start for an account that has a password is answered `400`.
+- **Managed accounts.** `listMyProviderLinks().managed()` is `true` when a provider manages the
+  account: it changes none of its links itself, and the server says so with `403`
+  `managed_by_provider`. Show the server's message and offer no other way. The SDK refuses nothing
+  locally: an administrator's invitation still works.
+- **Link offers.** A federation sign-in (`ssoComplete`, `ssoCompleteOauth2`, `ssoCompleteHandoff`)
+  whose address already has an account is still refused with `409`; `AuthzError.linkOffer()` may now
+  carry an offer. `getProviderLinkOffer` describes it, `declineProviderLinkOffer` deletes it and
+  `acceptProviderLinkOffer` links it after an ordinary sign-in on the same `AxiamClient`, second
+  factor included. An offer does not mean that the account has a password. The SDK never signs in,
+  accepts or declines on its own. If your application has its own callback page instead (the SAML
+  and Apple returns), read `axiam_link_offer` beside `error=account_exists`, comparing `state` first.
+
+```java
+Sensitive offer;
+try {
+    client.ssoComplete(state, code);
+    return;
+} catch (AuthzError refused) {
+    offer = refused.linkOffer();
+    if (offer == null) {
+        throw refused; // no offer: an ordinary refusal
+    }
+}
+ProviderLinkOffer who = client.getProviderLinkOffer(offer);
+// Show who.providerName() and BOTH who.externalName() and who.externalAccount()
+// before asking for a password.
+client.login(who.email(), password); // and verifyMfa if asked
+ProviderLinkResult linked = client.acceptProviderLinkOffer(offer, null);
+```
+
+A `409` with `signed_in_to_another_account` leaves the offer valid: sign in with the other account on
+the same `AxiamClient`. Do not call `logout()` first; it clears every cookie, the offer's browser
+binding included. `link_offer_invalid` means the offer is gone: start the provider sign-in again.
+
 ## Pushed Authorization Requests (§26, RFC 9126)
 
 PAR moves the authorization request off the browser. Instead of putting `scope`,
@@ -2328,7 +2531,7 @@ have `*Async` companions; `cibaHandlePing` is synchronous.
 
 ## Management API (§27)
 
-The administrative surface: 206 operations across 29 namespaces — users, groups,
+The administrative surface: 207 operations across 29 namespaces — users, groups,
 roles, permissions, resources, scopes, service accounts, certificates, CA
 certificates, PGP keys, webhooks, OAuth2 clients, federation, notification rules,
 e-mail config, settings, SCIM tokens, reactors, WebAuthn policy, audit, privacy,
@@ -2425,6 +2628,8 @@ Eight things worth knowing:
   `MtlsTrustAnchorResponse.trustedAnchors()` is `null` when nothing was
   reloaded, which is *not* zero: "the listener trusts no CAs" and "there was no
   listener to ask" are different states, and only one is a problem.
+  `restartRequired()` can be `true` beside a number (another listener could not be
+  reloaded), so do not derive one from the other; `message()` explains.
   `Certificate.boundServiceAccountId()` is resolved by `certificates().list()`
   and `null` on `get`; the SDK does not issue a second request to fill it in.
 
@@ -2470,8 +2675,32 @@ if (!plan.isConverged()) {
   the builder checks back-references as they are made, so a grant naming a role
   that no `role(...)` call has declared is refused at `build()` — before any
   request.
-- **Omission is never deletion.** A manifest states what should exist. A role it
-  does not mention is a role it has no opinion about (§27.6 rule 4).
+- **Omission is never deletion, with one exception: role bindings.** A manifest
+  states what should exist, and `apply` deletes no role, subject or resource
+  (§27.6 rule 4). This SDK has no pruning option.
+- **The scopes listed for a role are the complete list (contract 1.75).** A
+  subject may hold one role on several resources and tenant-wide:
+
+  ```java
+  .assignRole("alice", ManagementManifest.RoleBinding.scoped("editor", "docs"))
+  .assignRole("alice", ManagementManifest.RoleBinding.scoped("editor", "archive"))
+  ```
+
+  For each subject **and** role the manifest names, `apply` **removes** that
+  subject's assignments of the role on any scope it does not list, including
+  ones made outside the manifest. They show in the plan as
+  `Change.REMOVE`; run `plan` first and read them. A role the subject's bindings
+  do not name, and a subject with no bindings, are left alone. Moving a role is a
+  `Create` and a `Remove`, in that order, so nobody loses access both states
+  give; if the `Remove` fails, the subject holds both until the next `apply`.
+- **`tenant_scope`.** A manifest cannot state it. A new assignment of a role the
+  subject already holds carries the existing one; when the existing ones differ,
+  `plan` throws a `ValidationError` and the assignment is made with
+  `roles().assignTo...`. A role the subject did not hold is assigned without one,
+  which in an organization's scope reaches every tenant.
+- **Moves and second scopes need AXIAM 1.8.0 or later.** An
+  older server answers `409` to the `Create`; `apply` stops there and the subject
+  keeps what it had.
 - **`apply` stops at the first failure and does not roll back** (§27.6 rule 7).
   Everything before the failure stands; everything after it is reported as
   `NOT_ATTEMPTED`. An automatic rollback would be a second unreviewed batch of
@@ -2517,6 +2746,10 @@ client.directory().update(UpdateDirectoryConfig.builder()
 // set is a replacement: start from the read (bind_secret absent = keep it).
 SetDirectoryConfig body = ReplacementBodies.from(client.directory().get());
 ```
+
+The directory attribute mapped to `user_attribute_map.external_id` is what binds an
+AXIAM account to its directory entry, so it must be one users cannot write on their
+own entry. Keep the defaults, `entryUUID` / `objectGUID`.
 
 `DirectoryConfig` has no secret member, and a `bind_secret` in a response is
 dropped. `linkAccount` signs the account's owner out everywhere; `delete` stops the
@@ -2619,6 +2852,13 @@ while (true) {
   a minute; a failed fetch counts too, so during a JWKS outage a SET within the minute
   after the failure makes no fetch. A JWKS fetch failure is a `NetworkError`, not a
   verdict on the SET.
+- **An old or post-dated SET is refused** (contract 1.75): `iat` older than the replay window,
+  or more than 300 s (`SsfReceiverConfig.MAX_IAT_AHEAD`) ahead, is `invalid_request`, and its
+  `jti` is not recorded. The receiver's clock must be synchronized (`Builder.clock` injects one).
+  A `jti` is recorded for the window plus 600 s, which is the duration your `ReplayStore` is now
+  given. The default in-memory store **forgets on restart and is not shared** between instances, so
+  a SET captured before a restart is accepted again within the window: in production, supply a
+  persistent, shared `ReplayStore`.
 - **A verified SET is recorded** in the replay store (default in-memory, pluggable
   via `ReplayStore`; window seven days, the floor — shorter is refused at
   configuration). Re-offered unacknowledged, it reads as `replayed`, so acknowledge
@@ -2745,3 +2985,19 @@ memoized identically — asymmetric caching would leak which outcome occurred th
 Failures are never memoized: caching a transport error as a deny would turn a blip into a
 TTL-long outage. The memo is cleared on `login`, `verifyMfa`, `refresh` and `logout`, since
 entries are keyed by subject rather than by session. It is thread-safe.
+
+## Server behaviour to know (AXIAM 1.8.0 or later)
+
+- **Strict revocation over gRPC** refuses what REST refuses, with `UNAUTHENTICATED`: a user's token
+  whose session is over or cannot be read (it fails closed), and a user's token that names no
+  session, such as one of the device grant.
+- **`prompt` and `max_age=0`.** For a client registered to honour them, an authorization request
+  can end in `login_required`. Do not retry it automatically, and never send `axiam_login_hop` or
+  `axiam_consent_hop`.
+- **OPAQUE and the password sign-in.** If you fall back from a failed OPAQUE exchange to a password
+  sign-in, one mistyped password counts as **two** failed attempts.
+- **Apple sign-in settings.** Setting or clearing `apple_team_id` / `apple_key_id` on a federation
+  configuration needs `client_secret` in the same request, else `400`.
+- **Lock reports.** While a report is open, a `users.update` that sets `status` to `Active` or
+  `PendingVerification` answers `409`, as `users.unlock` does. After an unlock do not assume that
+  the account is `Active`: read `account_status` of the answer.

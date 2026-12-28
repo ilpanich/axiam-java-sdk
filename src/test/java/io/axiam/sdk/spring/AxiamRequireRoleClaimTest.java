@@ -97,15 +97,17 @@ class AxiamRequireRoleClaimTest {
         OctetKeyPair key = new OctetKeyPairGenerator(Curve.Ed25519).keyID("key-1").generate();
         try (MockWebServer server = jwks(key)) {
             AxiamAuthenticationFilter filter =
-                    new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString()), TENANT);
+                    new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience()), TENANT);
             String token = sign(key, claims().claim("scope", "openid ROLE_root").claim("roles", List.of("admin")));
             org.springframework.mock.web.MockHttpServletRequest request =
                     new org.springframework.mock.web.MockHttpServletRequest();
             request.addHeader("Authorization", "Bearer " + token);
+            java.util.concurrent.atomic.AtomicReference<Authentication> seen =
+                    new java.util.concurrent.atomic.AtomicReference<>();
             filter.doFilter(request, new org.springframework.mock.web.MockHttpServletResponse(),
-                    (req, res) -> { });
+                    (req, res) -> seen.set(SecurityContextHolder.getContext().getAuthentication()));
 
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            Authentication auth = seen.get();
             List<String> names = auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList();
             assertTrue(names.contains("ROLE_admin"), names.toString());
             assertTrue(names.contains("SCOPE_openid"), names.toString());
@@ -164,7 +166,7 @@ class AxiamRequireRoleClaimTest {
         OctetKeyPair key = new OctetKeyPairGenerator(Curve.Ed25519).keyID("key-1").generate();
         try (MockWebServer server = jwks(key)) {
             AxiamAuthenticationFilter filter =
-                    new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString()), TENANT);
+                    new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience()), TENANT);
             for (Object[] c : new Object[][] {
                 {null, null}, {List.of(), List.of()}, {List.of("a", "b"), List.of("a", "b")}, {"admin", null}}) {
                 ClaimsBuilder cb = claims();
@@ -175,10 +177,11 @@ class AxiamRequireRoleClaimTest {
                 org.springframework.mock.web.MockHttpServletRequest request =
                         new org.springframework.mock.web.MockHttpServletRequest();
                 request.addHeader("Authorization", "Bearer " + sign(key, cb));
+                java.util.concurrent.atomic.AtomicReference<Authentication> seen =
+                        new java.util.concurrent.atomic.AtomicReference<>();
                 filter.doFilter(request, new org.springframework.mock.web.MockHttpServletResponse(),
-                        (req, res) -> { });
-                AxiamAuthentication auth = (AxiamAuthentication)
-                        SecurityContextHolder.getContext().getAuthentication();
+                        (req, res) -> seen.set(SecurityContextHolder.getContext().getAuthentication()));
+                AxiamAuthentication auth = (AxiamAuthentication) seen.get();
                 org.junit.jupiter.api.Assertions.assertEquals(c[1], auth.roles(), String.valueOf(c[0]));
             }
         }
@@ -192,7 +195,7 @@ class AxiamRequireRoleClaimTest {
                 MockWebServer axiam = new MockWebServer();
                 AxiamClient client = AxiamClient.builder(axiam.url("/").toString(), "acme").build()) {
             AxiamAuthenticationFilter filter =
-                    new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString()), TENANT);
+                    new AxiamAuthenticationFilter(new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience()), TENANT);
             MockMvc mvc = MockMvcBuilders.standaloneSetup(new Controller())
                     .addFilters(filter)
                     .addInterceptors(new AxiamAuthorizationInterceptor(client))

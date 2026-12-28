@@ -142,6 +142,18 @@ class DpopVerifierTest {
         assertDoesNotThrow(() -> DpopVerifier.verifyProof(goodProof(key), r, store));
     }
 
+    @Test
+    @DisplayName("a proof is remembered for as long as its iat is accepted")
+    void replayAtTheEndOfTheWindowIsRefused() throws Exception {
+        OctetKeyPair key = newKey();
+        long iat = Instant.now().getEpochSecond() - DpopVerifier.IAT_LEEWAY.toSeconds();
+        String proof = sign(key, header(key.toPublicJWK()), claims(Map.of("iat", iat)));
+        DpopRequest atTheEdge = new DpopRequest(METHOD, URI, TOKEN, null, DpopVerifier.IAT_LEEWAY,
+                Instant.ofEpochSecond(iat).plus(DpopVerifier.IAT_LEEWAY));
+        DpopVerifier.verifyProof(proof, atTheEdge, store);
+        assertThrows(AuthError.class, () -> DpopVerifier.verifyProof(proof, atTheEdge, store));
+    }
+
     // ------------------------------------------------------------------------
     // One negative test per check
     // ------------------------------------------------------------------------
@@ -590,4 +602,17 @@ class DpopVerifierTest {
         Base64URL x = key.getX();
         assertEquals(x.toString(), Base64URL.encode(x.decode()).toString());
     }
+
+    /** A huge {@code iat} is an ordinary refusal, not a JDK date exception. */
+    @Test
+    void anExtremeIatIsATypedRefusal() throws Exception {
+        for (Number iat : new Number[] {Long.MAX_VALUE, Long.MIN_VALUE, 1e300, -1e300,
+                new java.math.BigInteger("99999999999999999999999")}) {
+            OctetKeyPair key = new com.nimbusds.jose.jwk.gen.OctetKeyPairGenerator(
+                    com.nimbusds.jose.jwk.Curve.Ed25519).generate();
+            String proof = sign(key, header(key.toPublicJWK()), claims(Map.of("iat", iat)));
+            assertThrows(AuthError.class, () -> DpopVerifier.verifyProof(proof, request(), store), "iat " + iat);
+        }
+    }
+
 }

@@ -44,11 +44,22 @@ class PostQuantumTlsTest {
     @Test
     void preferredGroupsPutTheHybridFirstAndKeepTheClassicalOnes() {
         assertArrayEquals(new String[] {"X25519MLKEM768", "x25519", "secp256r1"},
-                PostQuantumTls.preferredGroups(new String[] {"x25519", "X25519MLKEM768", "secp256r1"}));
+                PostQuantumTls.preferredGroups(new String[] {"x25519", "X25519MLKEM768", "secp256r1"}, null));
         assertArrayEquals(new String[] {"X25519MLKEM768", "x25519", "secp256r1", "secp384r1"},
-                PostQuantumTls.preferredGroups(null));
+                PostQuantumTls.preferredGroups(null, null));
         assertArrayEquals(new String[] {"X25519MLKEM768", "x25519", "secp256r1", "secp384r1"},
-                PostQuantumTls.preferredGroups(new String[0]));
+                PostQuantumTls.preferredGroups(new String[0], new String[0]));
+    }
+
+    /** §6.2 rule 7 (contract 1.75): the default order where the provider has the further groups. */
+    @Test
+    void theFurtherHybridGroupsFollowTheFirstAndNoPureMlKemIsOffered() {
+        String[] supported = {"x25519", "MLKEM768", "SecP384r1MLKEM1024", "SecP256r1MLKEM768", "X25519MLKEM768"};
+        assertArrayEquals(
+                new String[] {"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024", "x25519", "secp256r1"},
+                PostQuantumTls.preferredGroups(
+                        new String[] {"X25519MLKEM768", "MLKEM1024", "SecP256r1MLKEM768", "x25519", "secp256r1"},
+                        supported));
     }
 
     @Test
@@ -73,7 +84,7 @@ class PostQuantumTlsTest {
     void configureEngineFollowsTheRuntime() throws Exception {
         SSLContext ctx = jsse();
         SSLEngine engine = ctx.createSSLEngine("localhost", 443);
-        boolean configured = PostQuantumTls.configure(engine);
+        boolean configured = PostQuantumTls.configure(engine, ctx.getSupportedSSLParameters().getNamedGroups());
         assertEquals(runtimeSupportsHybrid(ctx), configured);
         if (configured) {
             assertEquals(PostQuantumTls.HYBRID_GROUP, engine.getSSLParameters().getNamedGroups()[0]);

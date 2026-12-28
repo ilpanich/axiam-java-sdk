@@ -11,13 +11,9 @@ import org.jspecify.annotations.Nullable;
  * is not intended for content-based comparison of {@link #body()}; compare
  * {@code java.util.Arrays.equals(a.body(), b.body())} directly if needed.
  *
- * @param type      the top-level {@code "event"} field decoded from
- *                  {@link #body()}, best-effort: {@code null} if the body is
- *                  not a JSON object or has no string {@code "event"} field.
- *                  This is a convenience only — verification has already
- *                  succeeded against the raw bytes by the time {@code type}
- *                  is populated, so a decode miss here never fails
- *                  verification.
+ * @param type      after {@code v2} the signed {@code X-Axiam-Event} value; after
+ *                  {@code v1} the string member {@code "event"} of {@link #body()},
+ *                  or {@code null} when it has none
  * @param timestamp the verified {@code t=} value from the signature header
  *                  (unix seconds). {@code X-Axiam-Timestamp} carries the
  *                  same value redundantly (CONTRACT.md &sect;13.3 rule 2);
@@ -25,6 +21,22 @@ import org.jspecify.annotations.Nullable;
  *                  all, so if a caller also received it and wants to enforce
  *                  equality, compare it against {@code timestamp} themselves.
  * @param body      the exact raw bytes that were verified, unmodified
+ * @param deliveryId       the signed {@code X-Axiam-Delivery} value after {@code v2}
+ *                         (the deduplication key, with the webhook); {@code null}
+ *                         after {@code v1}, where there is no safe key
+ * @param signatureVersion which signature was checked
  */
-public record WebhookEvent(@Nullable String type, long timestamp, byte[] body) {
+public record WebhookEvent(@Nullable String type, long timestamp, byte[] body,
+        @Nullable String deliveryId, SignatureVersion signatureVersion) {
+
+    /**
+     * An event verified with {@code v1}: no delivery id.
+     *
+     * @param type      the event type, or {@code null}
+     * @param timestamp the {@code t=} value
+     * @param body      the raw body
+     */
+    public WebhookEvent(@Nullable String type, long timestamp, byte[] body) {
+        this(type, timestamp, body, null, SignatureVersion.V1);
+    }
 }

@@ -12,6 +12,10 @@ import java.util.UUID;
 /**
  * Which directory attribute feeds each AXIAM user field.
  *
+ * <p>{@code external_id} is what binds an AXIAM account to its directory entry, so map it only to
+ * an attribute that users cannot write on their own entry (the default is {@code entryUUID} /
+ * {@code objectGUID}).
+ *
  * @param displayName The attribute holding the human-readable name.
  * @param email The attribute holding the e-mail address.
  * @param externalId The attribute holding the immutable entry identifier ({@code entryUUID},

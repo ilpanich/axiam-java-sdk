@@ -209,7 +209,7 @@ class JwksVerifierFetchBoundsTest {
         OctetKeyPair key = newKey();
         try (RawServer server = new RawServer(new JWKSet(List.of(key.toPublicJWK())).toString())) {
             server.mode.set(Mode.HANG);
-            JwksVerifier v = new JwksVerifier(server.url());
+            JwksVerifier v = new JwksVerifier(server.url(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             v.setClockForTesting(() -> T0);
             String t = token(key, "held");
             assertTimeoutPreemptively(Duration.ofSeconds(60), () -> {
@@ -226,7 +226,7 @@ class JwksVerifierFetchBoundsTest {
         OctetKeyPair key = newKey();
         try (RawServer server = new RawServer(new JWKSet(List.of(key.toPublicJWK())).toString())) {
             server.mode.set(Mode.DRIP);
-            JwksVerifier v = new JwksVerifier(server.url());
+            JwksVerifier v = new JwksVerifier(server.url(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String t = token(key, "held");
             assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals(false, accepts(v, t)));
             assertTrue(server.streamClosed.await(3, java.util.concurrent.TimeUnit.SECONDS),
@@ -239,7 +239,7 @@ class JwksVerifierFetchBoundsTest {
         OctetKeyPair key = newKey();
         try (RawServer server = new RawServer(new JWKSet(List.of(key.toPublicJWK())).toString())) {
             server.mode.set(Mode.BIG_BODY);
-            JwksVerifier v = new JwksVerifier(server.url());
+            JwksVerifier v = new JwksVerifier(server.url(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String t = token(key, "held");
             assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals(false, accepts(v, t)));
             assertTrue(server.streamClosed.await(5, java.util.concurrent.TimeUnit.SECONDS),
@@ -254,7 +254,7 @@ class JwksVerifierFetchBoundsTest {
         OctetKeyPair key = newKey();
         try (RawServer server = new RawServer(new JWKSet(List.of(key.toPublicJWK())).toString())) {
             server.mode.set(Mode.BIG_HEADER);
-            JwksVerifier v = new JwksVerifier(server.url());
+            JwksVerifier v = new JwksVerifier(server.url(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String t = token(key, "held");
             assertTimeoutPreemptively(Duration.ofSeconds(3), () -> assertEquals(false, accepts(v, t)));
             assertTrue(server.streamClosed.await(3, java.util.concurrent.TimeUnit.SECONDS));
@@ -266,7 +266,7 @@ class JwksVerifierFetchBoundsTest {
         OctetKeyPair key = newKey();
         try (RawServer server = new RawServer(new JWKSet(List.of(key.toPublicJWK())).toString())) {
             server.mode.set(Mode.HANG);
-            JwksVerifier v = new JwksVerifier(server.url());
+            JwksVerifier v = new JwksVerifier(server.url(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String t = token(key, "held");
             AtomicReference<Throwable> thrown = new AtomicReference<>();
             AtomicReference<Boolean> flag = new AtomicReference<>();
@@ -296,7 +296,7 @@ class JwksVerifierFetchBoundsTest {
         OctetKeyPair key = newKey();
         try (RawServer server = new RawServer(new JWKSet(List.of(key.toPublicJWK())).toString())) {
             server.mode.set(Mode.HEADER_DRIP);
-            JwksVerifier v = new JwksVerifier(server.url());
+            JwksVerifier v = new JwksVerifier(server.url(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String t = token(key, "held");
             assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals(false, accepts(v, t)));
         }
@@ -307,7 +307,7 @@ class JwksVerifierFetchBoundsTest {
         OctetKeyPair key = newKey();
         try (RawServer server = new RawServer(new JWKSet(List.of(key.toPublicJWK())).toString())) {
             AtomicLong now = new AtomicLong(T0);
-            JwksVerifier v = new JwksVerifier(server.url());
+            JwksVerifier v = new JwksVerifier(server.url(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             v.setClockForTesting(now::get);
             String t = token(key, "held");
             assertTrue(accepts(v, t), "cold fetch fills the cache");
@@ -329,7 +329,7 @@ class JwksVerifierFetchBoundsTest {
     void eightConcurrentCallersOnAColdCacheCauseOneFetch() throws Exception {
         OctetKeyPair key = newKey();
         try (RawServer server = new RawServer(new JWKSet(List.of(key.toPublicJWK())).toString())) {
-            JwksVerifier v = new JwksVerifier(server.url());
+            JwksVerifier v = new JwksVerifier(server.url(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             v.setClockForTesting(() -> T0);
             String t = token(key, "held");
             CountDownLatch go = new CountDownLatch(1);
@@ -364,7 +364,7 @@ class JwksVerifierFetchBoundsTest {
             OctetKeyPair key = newKey();
             try (RawServer server = new RawServer(new JWKSet(List.of(key.toPublicJWK())).toString())) {
                 AtomicLong now = new AtomicLong(T0);
-                JwksVerifier v = new JwksVerifier(server.url());
+                JwksVerifier v = new JwksVerifier(server.url(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
                 v.setClockForTesting(now::get);
                 String t = token(key, "held");
                 assertTrue(accepts(v, t));

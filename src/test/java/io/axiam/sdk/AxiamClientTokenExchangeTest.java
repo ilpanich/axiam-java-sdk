@@ -59,6 +59,40 @@ class AxiamClientTokenExchangeTest {
                 .oidcClientSecret("gateway-secret");
     }
 
+    /**
+     * §15.2 rule 11 (contract 1.75): {@code client_ip} is sent once, unchanged, as
+     * {@code axiam_client_ip}, and not at all when the caller gives none.
+     */
+    @Test
+    void clientIpIsSentOnceAndOnlyWhenGiven() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            String base = server.url("/").toString();
+            server.enqueue(OidcTestSupport.discoveryResponse(base));
+            server.enqueue(exchangeResponse("orders:read", false));
+            server.enqueue(OidcTestSupport.discoveryResponse(base));
+            server.enqueue(exchangeResponse("orders:read", false));
+            server.start();
+
+            try (AxiamClient client = confidential(base).build()) {
+                OidcOperations operations = client;
+                for (String address : new String[] {null, "2001:db8::1"}) {
+                    operations.tokenExchange(Sensitive.of(SUBJECT_TOKEN), OidcOperations.ACCESS_TOKEN_TYPE,
+                            null, null, null, null, null, null, address);
+                }
+            }
+            List<String> forms = new java.util.ArrayList<>();
+            for (int i = server.getRequestCount(); i > 0; i--) {
+                String body = server.takeRequest().getBody().readUtf8();
+                if (body.contains("grant_type=")) {
+                    forms.add(body);
+                }
+            }
+            assertEquals(2, forms.size());
+            assertFalse(forms.get(0).contains("axiam_client_ip"), forms.get(0));
+            assertEquals(2, forms.get(1).split("axiam_client_ip=2001%3Adb8%3A%3A1", -1).length, forms.get(1));
+        }
+    }
+
     @Test
     void exchangeSendsTheRfc8693GrantAndAuthenticates() throws Exception {
         try (MockWebServer server = new MockWebServer()) {

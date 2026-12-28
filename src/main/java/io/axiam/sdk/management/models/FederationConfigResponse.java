@@ -39,6 +39,9 @@ import java.util.UUID;
  * @param id the server's id field
  * @param idpMetadataSigningCertPem SAML only: the certificate the IdP's metadata must be signed
  *     with (#530); {@code null} when the metadata is not signature-checked.
+ * @param managesAccounts Whether the provider manages its accounts: the people linked to it change
+ *     none of their provider links themselves (default {@code false}). -- {@code false} when the
+ *     server omitted it (a server older than 1.0.0; CONTRACT.md §27.15 note 6)
  * @param metadataUrl the server's metadata_url field
  * @param mintsClientSecret Whether AXIAM mints this provider's client secret itself, per exchange,
  *     rather than sending a stored one. True only for an Apple config with both identifiers set.
@@ -77,6 +80,7 @@ public record FederationConfigResponse(
         @JsonProperty("has_bundled_mark") Boolean hasBundledMark,
         @JsonProperty("id") UUID id,
         @JsonProperty("idp_metadata_signing_cert_pem") @Nullable String idpMetadataSigningCertPem,
+        @JsonProperty("manages_accounts") boolean managesAccounts,
         @JsonProperty("metadata_url") @Nullable String metadataUrl,
         @JsonProperty("mints_client_secret") Boolean mintsClientSecret,
         @JsonProperty("native_login") NativeLoginTrustResponse nativeLogin,

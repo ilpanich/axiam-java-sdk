@@ -310,12 +310,21 @@ public final class ManagementTransport {
         if (!"GET".equals(method)) {
             return attempt(operation, method, pathTemplate, path, query, body, 1);
         }
-        return Retry.withRetry(
+        // §9 rule 8: a retry waiting out its backoff does not go out under another session
+        return OperationPin.run(() -> Retry.withRetry(
                 retryEnabled ? Retry.DEFAULT_MAX_ATTEMPTS : 1,
-                n -> attempt(operation, method, pathTemplate, path, query, body, n),
+                n -> {
+                    try {
+                        ensureOpen.run();
+                    } catch (NetworkError closed) {
+                        // close() during a backoff abandons the retry like any change of session
+                        throw new AuthError("the client was closed; the retry is abandoned");
+                    }
+                    return attempt(operation, method, pathTemplate, path, query, body, n);
+                },
                 e -> e instanceof NetworkError && !(e instanceof ValidationError),
                 telemetry,
-                operation);
+                operation));
     }
 
     /**
@@ -328,7 +337,8 @@ public final class ManagementTransport {
      * @throws AuthError when no access token is present
      */
     private void requireSession(String operation) {
-        if (session.cachedAccessToken() == null) {
+        // refreshable, not cached: an expired access cookie is renewed by the 401 it leads to
+        if (session.refreshableAccessToken() == null) {
             throw new AuthError(operation
                     + ": no active session — call login() before using the management API");
         }
@@ -352,7 +362,13 @@ public final class ManagementTransport {
             request.method(method, "GET".equals(method) || "DELETE".equals(method)
                     ? null : RequestBody.create(new byte[0], (okhttp3.MediaType) null));
         } else {
-            request.method(method, RequestBody.create(encodeBody(operation, body), JSON_MEDIA));
+            byte[] payload = encodeBody(operation, body);
+            request.method(method, RequestBody.create(payload, JSON_MEDIA));
+            // §5.2 rule 4: a request carrying current_password is sent once. A 401 there is a
+            // wrong password, which a refresh does not cure and which counts toward lockout.
+            if (carriesCurrentPassword(payload)) {
+                request.tag(NoReplayTag.class, new NoReplayTag());
+            }
         }
         // CONTRACT.md §5.2 rule 1 (contract 1.51): tagged only when this handle was
         // built/rebound with one — AuthInterceptor reads the tag and adds
@@ -375,6 +391,14 @@ public final class ManagementTransport {
             }
             span.end(response.code(), TelemetryEvent.Outcome.SUCCESS);
             return readBody(operation, response);
+        }
+    }
+
+    private static boolean carriesCurrentPassword(byte[] payload) {
+        try {
+            return WIRE.readTree(payload).has("current_password");
+        } catch (IOException e) {
+            throw new IllegalStateException("an encoded request body does not read back", e);
         }
     }
 
@@ -415,7 +439,8 @@ public final class ManagementTransport {
         String detail = describe(peeked);
         return switch (response.code()) {
             case 404 -> new NotFoundError(operation,
-                    operation + ": not found (or not visible to this tenant)" + detail);
+                    operation + ": not found (or not visible to this tenant)" + detail,
+                    textMember(peeked, "error"));
             case 409 -> new ConflictError(operation, operation + ": conflict" + detail,
                     reasonCode(peeked));
             case 400, 422 -> new ValidationError(operation, response.code(),
@@ -429,11 +454,16 @@ public final class ManagementTransport {
      * when the body is not JSON or names none. Never read out of {@code message}.
      */
     private static @Nullable String reasonCode(String body) {
+        return textMember(body, "reason_code");
+    }
+
+    /** A string member of an error body, or {@code null} when the body is not JSON or lacks it. */
+    private static @Nullable String textMember(String body, String member) {
         if (body.isEmpty()) {
             return null;
         }
         try {
-            JsonNode code = READER.readTree(body).path("reason_code");
+            JsonNode code = READER.readTree(body).path(member);
             return code.isTextual() ? code.asText() : null;
         } catch (IOException e) {
             return null;

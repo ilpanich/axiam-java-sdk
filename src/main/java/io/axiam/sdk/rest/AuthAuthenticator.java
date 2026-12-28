@@ -74,6 +74,13 @@ public final class AuthAuthenticator implements Authenticator {
                 // §5.2 rule 4 / §38.1 rule 12: a request carrying current_password is never
                 // re-sent — its 401 is a wrong password, and a refresh does not cure that.
                 || response.request().tag(io.axiam.sdk.internal.NoReplayTag.class) != null
+                // nor one that has presented a one-time token, code or proof
+                || SessionState.isOneTimeProofPath(encodedPath)
+                // a refused sign-in is about the credential it carried, not this session
+                || response.request().tag(io.axiam.sdk.internal.SignIn.class) != null
+                // the OPAQUE login start is part of a sign-in too, and carries no tag
+                || encodedPath.endsWith("/api/v1/auth/opaque/login/start")
+                || response.request().tag(io.axiam.sdk.internal.Detached.class) != null
                 || responseCount(response) >= 2) {
             return null;
         }
@@ -86,9 +93,28 @@ public final class AuthAuthenticator implements Authenticator {
             return null;
         }
 
-        String staleAccess = session.cachedAccessToken();
+        // §9 rule 8: a login, logout or close since the first send means this request belongs to a
+        // session that is gone: no refresh and no replay, the 401 reaches its caller.
+        if (sessionReplaced(response)) {
+            return null;
+        }
+
+        io.axiam.sdk.internal.SessionTag made =
+                response.request().tag(io.axiam.sdk.internal.SessionTag.class);
+        long sentUnder = made != null ? made.generation() : session.sessionGeneration();
+
+        String staleAccess = session.refreshableAccessToken();
         if (staleAccess == null) {
             return null; // never authenticated — nothing to refresh
+        }
+
+        // §9 rule 6(d): the token has changed since this request was sent, in the same session.
+        // The 401 is about the old one: replay with the current token and refresh nothing.
+        String sentBearer = response.request().header("Authorization");
+        String current = session.cachedAccessToken();
+        if (current != null && sentBearer != null && sentBearer.startsWith("Bearer ")
+                && !sentBearer.equals("Bearer " + current)) {
+            return replay(response, sentUnder, current);
         }
 
         // CONTRACT.md §5.2.2 rule 4: this reactive refresh carries the SAME
@@ -100,14 +126,26 @@ public final class AuthAuthenticator implements Authenticator {
 
         TokenPair refreshed;
         try {
-            refreshed = guard.refreshIfNeeded(staleAccess, () -> session.doHttpRefresh(actingTenant));
+            refreshed = guard.refreshIfNeeded(staleAccess, sentUnder,
+                    () -> session.doHttpRefresh(actingTenant, sentUnder));
         } catch (RuntimeException e) {
             // Refresh itself failed — surface the original 401, no retry (§9.3).
             return null;
         }
 
+        // Compared again after any wait for the refresh, immediately before the replay.
+        if (sessionReplaced(response)) {
+            return null;
+        }
+
+        return replay(response, sentUnder, refreshed.access());
+    }
+
+    private Request replay(Response response, long sentUnder, String access) {
         okhttp3.Request.Builder replay = response.request().newBuilder()
-                .header("Authorization", "Bearer " + refreshed.access());
+                .tag(io.axiam.sdk.internal.SessionTag.class,
+                        new io.axiam.sdk.internal.SessionTag(sentUnder, true))
+                .header("Authorization", "Bearer " + access);
         // This replay is built below the application interceptors, so AuthInterceptor does not run
         // again: the refresh rotated the CSRF token (session cookie and header), and a state-changing
         // request must carry the stored one (§3 non-browser rule 2), not the one it first went out with.
@@ -116,6 +154,12 @@ public final class AuthAuthenticator implements Authenticator {
             replay.header("X-CSRF-Token", csrf);
         }
         return replay.build();
+    }
+
+    private boolean sessionReplaced(Response response) {
+        io.axiam.sdk.internal.SessionTag sentUnder =
+                response.request().tag(io.axiam.sdk.internal.SessionTag.class);
+        return sentUnder != null && sentUnder.generation() != session.sessionGeneration();
     }
 
     private static int responseCount(Response response) {

@@ -3,6 +3,8 @@ package io.axiam.sdk.reactor;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import io.axiam.sdk.internal.LocalRefusal;
 import org.jspecify.annotations.Nullable;
 
 import javax.crypto.Mac;
@@ -173,15 +175,17 @@ public final class ReactorProtocol {
      * {@code key_version < 2}, verify the MAC, check freshness, check the nonce —
      * and only then decodes the payload.
      *
-     * <p>Never throws: a malformed body, a missing or null signature, non-hex
+     * <p>No body makes it throw: a malformed body, a missing or null signature, non-hex
      * signature text and a wrong-length signature all verify as {@code false}.
      * There is no accept-when-absent path.
      *
      * @param signingKey the tenant's derived AMQP subkey
      * @param body       the raw delivery body
      * @return {@code true} only when the MAC matches, compared in constant time
+     * @throws io.axiam.sdk.errors.ValidationError when {@code signingKey} is empty
      */
     public static boolean verifyEvent(byte[] signingKey, byte[] body) {
+        LocalRefusal.requireSigningKey(signingKey, "reactor.verify_event");
         try {
             ObjectNode node = parseObject(body);
             JsonNode sig = node.get(SIGNATURE_FIELD);
@@ -234,10 +238,12 @@ public final class ReactorProtocol {
      *                      uniqueness the reply body carries beyond its timestamp.
      * @param issuedAt      the reply's signing time
      * @return the signed reply body, ready to publish
+     * @throws io.axiam.sdk.errors.ValidationError when {@code signingKey} is empty
      */
     public static byte[] signedReply(byte[] signingKey, UUID correlationId, UUID tenantId,
                                      String event, ReactorDecision decision, UUID nonce,
                                      Instant issuedAt) {
+        LocalRefusal.requireSigningKey(signingKey, "reactor.sign_reply");
         ObjectNode node = replyNode(correlationId, tenantId, event, decision, nonce, issuedAt);
         String signature = HexFormat.of().formatHex(mac(signingKey, writeBytes(node)));
         node.put(SIGNATURE_FIELD, signature);

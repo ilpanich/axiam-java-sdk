@@ -87,12 +87,11 @@ class ManifestAdditionsCoverageTest extends ManagementTestBase {
         mount("GET", "/api/v1/groups", 200, pageOf("{\"id\":\"" + GROUP_ID
                 + "\",\"name\":\"Staff\",\"description\":\"Everyone\",\"metadata\":{},"
                 + "\"tenant_id\":\"" + TENANT_ID + "\"," + STAMPS + "}"));
-        // Existing: a PLAIN (tenant-wide) binding. Desired: scoped to the resource,
-        // non-inheriting — a drift on BOTH resource and inherit at once.
+        // Existing: inheriting, on the resource. Desired: the same, non-inheriting.
         mount("GET", "/api/v1/roles/" + ROLE_ID + "/groups", 200,
                 "[{\"group\":{\"id\":\"" + GROUP_ID + "\",\"name\":\"Staff\",\"description\":\"Everyone\","
                         + "\"metadata\":{},\"tenant_id\":\"" + TENANT_ID + "\"," + STAMPS
-                        + "},\"resource_id\":null,\"inherit\":true}]");
+                        + "},\"resource_id\":\"" + RESOURCE_ID + "\",\"inherit\":true}]");
         mount("GET", "/api/v1/groups/" + GROUP_ID + "/members", 200, pageOf(null));
         mount("DELETE", "/api/v1/roles/" + ROLE_ID + "/groups/" + GROUP_ID, 204, "");
         Route assign = mount("POST", "/api/v1/roles/" + ROLE_ID + "/groups", 204, "");
@@ -124,12 +123,12 @@ class ManifestAdditionsCoverageTest extends ManagementTestBase {
         mount("GET", "/api/v1/service-accounts", 200, pageOf("{\"id\":\"" + SA_ID
                 + "\",\"client_id\":\"client-" + SA_ID + "\",\"name\":\"ci-bot\",\"description\":null,"
                 + "\"status\":\"Active\",\"tenant_id\":\"" + TENANT_ID + "\"," + STAMPS + "}"));
-        // Existing: PLAIN, inheriting. Desired: scoped to the resource, non-inheriting.
+        // Existing: inheriting, on the resource. Desired: the same, non-inheriting.
         mount("GET", "/api/v1/roles/" + ROLE_ID + "/service-accounts", 200,
                 "[{\"service_account\":{\"id\":\"" + SA_ID + "\",\"client_id\":\"client-" + SA_ID
                         + "\",\"name\":\"ci-bot\",\"description\":null,\"status\":\"Active\","
                         + "\"tenant_id\":\"" + TENANT_ID + "\"," + STAMPS
-                        + "},\"resource_id\":null,\"inherit\":true}]");
+                        + "},\"resource_id\":\"" + RESOURCE_ID + "\",\"inherit\":true}]");
         mount("DELETE", "/api/v1/roles/" + ROLE_ID + "/service-accounts/" + SA_ID, 204, "");
         Route assign = mount("POST", "/api/v1/roles/" + ROLE_ID + "/service-accounts", 204, "");
 

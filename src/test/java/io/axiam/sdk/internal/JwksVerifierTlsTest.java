@@ -85,7 +85,7 @@ class JwksVerifierTlsTest {
         OctetKeyPair key = OidcTestSupport.generateEd25519KeyPair("k1");
         try (MockWebServer mock = httpsServer(server, key, 1)) {
             JwksVerifier verifier = new JwksVerifier("https://127.0.0.1:" + mock.getPort(),
-                    JwksVerifier.LocalVerificationPolicy.defaults(), null, server.certPem(), null, null);
+                    JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience(), null, server.certPem(), null, null);
 
             JWTClaimsSet claims = verifier.verifySignatureOnlyUnchecked(token(key));
 
@@ -98,7 +98,7 @@ class JwksVerifierTlsTest {
         Identity server = TestCerts.selfSignedIdentity(tempDir, "localhost-jwks-tls-neg");
         OctetKeyPair key = OidcTestSupport.generateEd25519KeyPair("k1");
         try (MockWebServer mock = httpsServer(server, key, 1)) {
-            JwksVerifier verifier = new JwksVerifier("https://127.0.0.1:" + mock.getPort());
+            JwksVerifier verifier = new JwksVerifier("https://127.0.0.1:" + mock.getPort(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
 
             assertThrows(AuthError.class, () -> verifier.verifySignatureOnlyUnchecked(token(key)));
         }
@@ -110,8 +110,8 @@ class JwksVerifierTlsTest {
         OctetKeyPair key = OidcTestSupport.generateEd25519KeyPair("k1");
         try (MockWebServer mock = httpsServer(server, key, 2)) {
             String base = "https://127.0.0.1:" + mock.getPort();
-            JwksVerifier plain = new JwksVerifier(base);
-            JwksVerifier trusting = new JwksVerifier(base, JwksVerifier.LocalVerificationPolicy.defaults(), null,
+            JwksVerifier plain = new JwksVerifier(base, JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
+            JwksVerifier trusting = new JwksVerifier(base, JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience(), null,
                     server.certPem(), null, null);
 
             // The plain one is built (and fails) first: a static client would have frozen its context for both.
@@ -130,11 +130,11 @@ class JwksVerifierTlsTest {
                 assertTrue(probe.isConnected(), "the mismatched name must be reachable, or this proves nothing");
             }
             JwksVerifier mismatched = new JwksVerifier("https://127.0.0.2:" + mock.getPort(),
-                    JwksVerifier.LocalVerificationPolicy.defaults(), null, server.certPem(), null, null);
+                    JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience(), null, server.certPem(), null, null);
             assertThrows(AuthError.class, () -> mismatched.verifySignatureOnlyUnchecked(token(key)));
 
             JwksVerifier matching = new JwksVerifier("https://127.0.0.1:" + mock.getPort(),
-                    JwksVerifier.LocalVerificationPolicy.defaults(), null, server.certPem(), null, null);
+                    JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience(), null, server.certPem(), null, null);
             assertEquals(TENANT, matching.verifySignatureOnlyUnchecked(token(key)).getStringClaim("tenant_id"));
         }
     }
@@ -166,9 +166,9 @@ class JwksVerifierTlsTest {
                 MockWebServer viaCustom = httpsServer(customServer, key, 1)) {
             // customCa names ONLY the second server; the first is trusted by the default store alone.
             JwksVerifier fromDefault = new JwksVerifier("https://127.0.0.1:" + viaDefault.getPort(),
-                    JwksVerifier.LocalVerificationPolicy.defaults(), null, customServer.certPem(), null, null);
+                    JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience(), null, customServer.certPem(), null, null);
             JwksVerifier fromCustom = new JwksVerifier("https://127.0.0.1:" + viaCustom.getPort(),
-                    JwksVerifier.LocalVerificationPolicy.defaults(), null, customServer.certPem(), null, null);
+                    JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience(), null, customServer.certPem(), null, null);
 
             assertEquals(TENANT, fromDefault.verifySignatureOnlyUnchecked(token(key)).getStringClaim("tenant_id"));
             assertEquals(TENANT, fromCustom.verifySignatureOnlyUnchecked(token(key)).getStringClaim("tenant_id"));
@@ -219,7 +219,7 @@ class JwksVerifierTlsTest {
     @Test
     void theProxySelectorIsReadWhenTheVerifierIsBuilt() throws Exception {
         OctetKeyPair key = OidcTestSupport.generateEd25519KeyPair("k1");
-        new JwksVerifier("http://localhost:1"); // class initialisation happens BEFORE the selector below exists
+        new JwksVerifier("http://localhost:1", JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience()); // class initialisation happens BEFORE the selector below exists
         AtomicInteger consulted = new AtomicInteger();
         ProxySelector previous = ProxySelector.getDefault();
         ProxySelector.setDefault(new ProxySelector() {
@@ -236,7 +236,7 @@ class JwksVerifierTlsTest {
         try (MockWebServer mock = new MockWebServer()) {
             mock.enqueue(OidcTestSupport.jwksResponse(key.toPublicJWK()));
             mock.start();
-            JwksVerifier verifier = new JwksVerifier(mock.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(mock.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
 
             verifier.verifySignatureOnlyUnchecked(token(key));
 
@@ -251,8 +251,8 @@ class JwksVerifierTlsTest {
         Identity server = TestCerts.selfSignedIdentity(tempDir, "localhost-jwks-tls13");
         OctetKeyPair key = OidcTestSupport.generateEd25519KeyPair("k1");
         // Nothing listens on port 1: the fetch fails, but it builds the client first.
-        for (JwksVerifier verifier : List.of(new JwksVerifier("https://127.0.0.1:1"),
-                new JwksVerifier("https://127.0.0.1:1", JwksVerifier.LocalVerificationPolicy.defaults(), null,
+        for (JwksVerifier verifier : List.of(new JwksVerifier("https://127.0.0.1:1", JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience()),
+                new JwksVerifier("https://127.0.0.1:1", JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience(), null,
                         server.certPem(), null, null))) {
             try (verifier) {
                 assertThrows(AuthError.class, () -> verifier.verifySignatureOnlyUnchecked(token(key)));

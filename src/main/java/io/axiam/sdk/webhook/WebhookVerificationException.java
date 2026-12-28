@@ -20,13 +20,14 @@ public final class WebhookVerificationException extends RuntimeException {
     public enum Reason {
         /**
          * The signature header failed to parse: empty, no {@code t=} pair,
-         * or more than one {@code t=} pair.
+         * or more than one {@code t=} pair. Also a delivery id or event type that
+         * {@code v2} cannot cover.
          */
         MALFORMED_HEADER,
         /**
-         * The header had a valid {@code t=} but no {@code v1=} pair at all
-         * (CONTRACT.md &sect;13.3 rule 3: always a failure, never treated as
-         * "nothing to verify").
+         * The header had a valid {@code t=} but no signature that can be checked:
+         * neither {@code v1=} nor {@code v2=}, or only {@code v2=} without both
+         * delivery headers (CONTRACT.md &sect;13.3 rule 3: always a failure).
          */
         MISSING_V1,
         /**
@@ -38,7 +39,8 @@ public final class WebhookVerificationException extends RuntimeException {
          * verify against the supplied secret and body — including the case
          * where every {@code v1=} value failed hex decoding, which fails
          * closed into a mismatch rather than falling back to any other
-         * comparison.
+         * comparison. An empty secret is reported so too (&sect;13.3 rule 8), and so
+         * is a delivery that does not meet {@code requireV2}.
          */
         SIGNATURE_MISMATCH,
         /**
@@ -65,6 +67,12 @@ public final class WebhookVerificationException extends RuntimeException {
      */
     public WebhookVerificationException(Reason reason) {
         super("axiam: webhook signature verification failed: " + reason);
+        this.reason = reason;
+    }
+
+    /** As {@link #WebhookVerificationException(Reason)}, saying why in words; {@code detail} never carries the secret. */
+    WebhookVerificationException(Reason reason, String detail) {
+        super("axiam: webhook signature verification failed: " + reason + " (" + detail + ")");
         this.reason = reason;
     }
 

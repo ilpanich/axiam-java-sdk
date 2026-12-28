@@ -17,11 +17,13 @@ import java.util.UUID;
  * @param message A sentence an operator can act on, rather than a bare boolean.
  * @param mtlsTrustAnchor The flag as now stored.
  * @param restartRequired Whether the change still needs a restart to take effect. {@code false}
- *     when the live listener accepted the new anchor set — the ordinary case on a TLS deployment.
- *     {@code true} only when there was no listener to reload into (plaintext, or {@code client_auth =
- *     off}), where the flag is stored and applies at the next start.
- * @param trustedAnchors How many CAs the listener now trusts for client authentication, when it
- *     was reloaded. {@code None} when nothing was reloaded.
+ *     when the live listeners were reloaded — the ordinary case on a TLS deployment. {@code true} when
+ *     there was no listener to reload into (plaintext), where the flag is stored and applies at the
+ *     next start, or when the reload of a listener, HTTPS or gRPC, failed, which the server tries
+ *     again by itself.
+ * @param trustedAnchors How many CAs the HTTPS listener (without one, the gRPC listener) now
+ *     trusts for client authentication, when it was reloaded: those of the operator's own bundle where
+ *     it reads one. {@code None} when it was not.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)

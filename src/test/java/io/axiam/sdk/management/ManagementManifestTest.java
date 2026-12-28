@@ -501,4 +501,30 @@ class ManagementManifestTest extends ManagementTestBase {
         assertEquals(List.of("description"), group.last().keys());
         assertEquals(List.of("email"), user.last().keys());
     }
+
+    /** §27.6.1 item 4 (contract 1.75): one natural name, one spec. */
+    @Test
+    void twoSpecsWithOneNaturalNameAreRefusedBeforeAnyRequest() {
+        mountEmptyTenant();
+        int before = totalCalls();
+        ManagementManifest manifest = new ManagementManifest(List.of(), List.of(),
+                List.of(new ManagementManifest.RoleSpec("r1", "Editor", "Edits", false, List.of()),
+                        new ManagementManifest.RoleSpec("r2", "Editor", "Edits", false, List.of())),
+                List.of(new ManagementManifest.GroupSpec("g1", "Staff", "S", List.of()),
+                        new ManagementManifest.GroupSpec("g2", "Staff", "S", List.of())),
+                List.of(new ManagementManifest.UserSpec("u1", "bob", "bob@example.test", null, List.of(), List.of()),
+                        new ManagementManifest.UserSpec("u2", "bob", "b2@example.test", null, List.of(), List.of())),
+                List.of(new ManagementManifest.ServiceAccountSpec("s1", "bot", null, List.of()),
+                        new ManagementManifest.ServiceAccountSpec("s2", "bot", null, List.of())));
+
+        NetworkError thrown = assertThrows(NetworkError.class,
+                () -> client.management().manifest().plan(manifest));
+
+        for (String named : new String[] {"'Editor' is declared by keys 'r1' and 'r2'",
+                "'Staff' is declared by keys 'g1' and 'g2'", "'bob' is declared by keys 'u1' and 'u2'",
+                "'bot' is declared by keys 's1' and 's2'"}) {
+            assertTrue(thrown.getMessage().contains(named), thrown.getMessage());
+        }
+        assertEquals(before, totalCalls(), "validation must precede every request");
+    }
 }

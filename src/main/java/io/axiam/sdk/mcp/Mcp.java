@@ -481,7 +481,7 @@ public final class Mcp {
 
         if (expectedAudience == null || expectedAudience.isEmpty()) {
             throw refuse(operation, "resourceMetadataUrl",
-                    "requires expectedAudience to be set on the same guard (CONTRACT.md §28.5 rule 2) — announcing a "
+                    "requires exactly one expectedAudience to be set on the same guard (CONTRACT.md §28.5 rule 2) — announcing a "
                             + "resource identifier obliges this server to check that an inbound token's `aud` is that "
                             + "identifier, and a resource server that announces itself without checking is opened by "
                             + "a token minted for somebody else");

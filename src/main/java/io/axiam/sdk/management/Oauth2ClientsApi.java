@@ -208,4 +208,25 @@ public final class Oauth2ClientsApi {
         return ManagementSupport.convertList(node, io.axiam.sdk.management.models.RegistrationTokenResponse.class, operation);
     }
 
+    /**
+     * Issues DELETE /api/v1/oauth2-clients/registration-tokens/{token_id}.
+     *
+     * <p>Not retried on failure (§27.4 rule 8): every write on this surface is issued exactly
+     * once, including the ones that look idempotent.
+     *
+     * @param tokenId the token_id path parameter
+     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
+     * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
+     * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
+     * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
+     *     status
+     */
+    public void revokeRegistrationToken(java.util.UUID tokenId) {
+        final String operation = "oauth2_clients.revoke_registration_token";
+        Map<String, @Nullable String> query = new LinkedHashMap<>();
+        transport.send(operation, "DELETE",
+                "/api/v1/oauth2-clients/registration-tokens/{token_id}", "/api/v1/oauth2-clients/registration-tokens/" + tokenId + "", query, null);
+    }
+
 }

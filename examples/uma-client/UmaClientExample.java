@@ -37,7 +37,7 @@ import java.net.http.HttpResponse;
  * explicitly, by comparing the nominated {@code as_uri} against the issuer this
  * client already trusts, and refusing when they differ.
  *
- * <p>Run: {@code AXIAM_BASE_URL=... AXIAM_INVOICE_ID=... java UmaClientExample.java}
+ * <p>Run: {@code AXIAM_BASE_URL=... AXIAM_TENANT_ID=... AXIAM_INVOICE_ID=... java UmaClientExample.java}
  */
 public final class UmaClientExample {
 
@@ -64,7 +64,8 @@ public final class UmaClientExample {
         // The exchange is a token-endpoint grant, so this client is confidential.
         try (AxiamClient client = AxiamClient.builder(
                         getenv("AXIAM_BASE_URL", "https://localhost:8443"),
-                        getenv("AXIAM_TENANT_SLUG", "acme"))
+                        // The /oauth2 endpoints take the tenant as a UUID, so not its slug.
+                        getenv("AXIAM_TENANT_ID", "00000000-0000-0000-0000-000000000000"))
                 .oidcClientId(getenv("AXIAM_OIDC_CLIENT_ID", "invoices-client"))
                 .oidcClientSecret(getenv("AXIAM_OIDC_CLIENT_SECRET", "client-secret"))
                 .build()) {

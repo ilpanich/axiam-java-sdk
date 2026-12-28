@@ -1,5 +1,6 @@
 package io.axiam.sdk.errors;
 
+import io.axiam.sdk.Sensitive;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -26,6 +27,15 @@ public class AuthzError extends RuntimeException {
     private final @Nullable String action;
     /** The denied resource's identifier, or {@code null} if the server did not report one. */
     private final @Nullable String resourceId;
+
+    /** The refused answer's {@code error} member. */
+    private @Nullable String errorCode;
+    /** The refused answer's {@code reason_code} member. */
+    private @Nullable String bodyReasonCode;
+    /** The refused answer's {@code message} member. */
+    private @Nullable String serverMessage;
+    /** The link offer of a refused sign-in through a provider. */
+    private transient @Nullable Sensitive linkOffer;
 
     /**
      * Creates an {@code AuthzError} with no known action/resource (the server
@@ -65,5 +75,54 @@ public class AuthzError extends RuntimeException {
      *         not report one (e.g. a non-resource-scoped denial) */
     public @Nullable String resourceId() {
         return resourceId;
+    }
+
+    /** Keeps the refused answer's members; none goes into {@link #getMessage()}. */
+    void attach(@Nullable String code, @Nullable String reason, @Nullable String said) {
+        this.errorCode = code;
+        this.bodyReasonCode = reason;
+        this.serverMessage = said;
+    }
+
+    /**
+     * Returns the {@code error} member of a refused REST call's body (contract 1.75).
+     *
+     * @return the code, or {@code null} when the body had none
+     */
+    public @Nullable String errorCode() {
+        return errorCode;
+    }
+
+    /**
+     * Returns the {@code reason_code} member of a refused REST call's body (contract 1.75).
+     * Branch on this, never on a message.
+     *
+     * @return the code, or {@code null} when the body had none
+     */
+    public @Nullable String reasonCode() {
+        return bodyReasonCode;
+    }
+
+    /**
+     * Returns the server's own {@code message} (contract 1.75), for a person to read.
+     *
+     * @return the message, or {@code null} when the body had none
+     */
+    public @Nullable String serverMessage() {
+        return serverMessage;
+    }
+
+    void attachLinkOffer(Sensitive offer) {
+        this.linkOffer = offer;
+    }
+
+    /**
+     * Returns the link offer of a {@code 409} from a sign-in through a provider (CONTRACT.md
+     * &sect;38.3), for {@code getProviderLinkOffer}.
+     *
+     * @return the offer, or {@code null} everywhere else and from an older server
+     */
+    public @Nullable Sensitive linkOffer() {
+        return linkOffer;
     }
 }

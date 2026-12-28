@@ -19,10 +19,12 @@ import com.nimbusds.jwt.SignedJWT;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.axiam.sdk.oidc.RptPermission;
 import io.axiam.sdk.errors.AuthError;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.UUID;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URI;
@@ -287,38 +289,43 @@ public final class JwksVerifier implements AutoCloseable {
     }
 
     /**
-     * The CONTRACT.md &sect;10.1 rule 5&ndash;7 policy: which conditional
-     * claims this verifier is configured to check, and how much clock skew
-     * it tolerates.
+     * The CONTRACT.md &sect;10.1 local-verification policy: what this verifier checks of a token's
+     * claims beyond the unconditional rules, and how much clock skew it tolerates.
      *
-     * <p>Rules 5 and 6 are <strong>conditional</strong> &mdash; "checked when
-     * the SDK is configured with an expected value; absent configuration
-     * means no check" &mdash; so both fields default to {@code null} and no
-     * issuer or audience is ever assumed or hardcoded. Rule 7 requires the
-     * skew to be a named, bounded value, which
-     * {@link #LocalVerificationPolicy(String, String, long)} enforces.
+     * <p>The issuer check is optional. The audience is a decision every guard must make
+     * (contract 1.75): name the expected audience(s), or set {@code acceptAnyTenantAudience}.
+     * With neither, or with both, {@code AxiamAuthenticationFilter} refuses to be constructed and
+     * {@link #verifyAccessToken} and {@link #verifySenderConstrained} refuse the call. No audience
+     * is ever filled in by default. The ID-token and logout-token paths do not read these settings.
      *
-     * @param expectedIssuer   the {@code iss} every locally-verified access
-     *                         token must carry, or {@code null} to not check
-     *                         {@code iss} at all
-     * @param expectedAudience the value that must appear in the {@code aud}
-     *                         claim, or {@code null} to not check
-     *                         {@code aud} at all; a user-facing resource
-     *                         server should pass
-     *                         {@link #RECOMMENDED_RESOURCE_SERVER_AUDIENCE}
-     * @param clockSkewSeconds leeway in seconds applied to BOTH {@code exp}
-     *                         and {@code nbf}, bounded to
-     *                         {@code 0 .. }{@link #MAX_CLOCK_SKEW_SECONDS}
+     * @param expectedIssuer          the {@code iss} every locally-verified access token must
+     *                                carry, or {@code null} to not check {@code iss}
+     * @param expectedAudiences       the audiences this resource server answers to; a token passes
+     *                                when its {@code aud} contains at least one. {@code null} and
+     *                                blank entries are dropped, so an empty list means unset. A
+     *                                user-facing resource server should name
+     *                                {@link #RECOMMENDED_RESOURCE_SERVER_AUDIENCE}; one serving
+     *                                machines, {@code axiam:m2m}
+     * @param clockSkewSeconds        leeway in seconds applied to {@code exp} and {@code nbf},
+     *                                bounded to {@code 0 .. }{@link #MAX_CLOCK_SKEW_SECONDS}
+     * @param acceptAnyTenantAudience accept any audience of the configured tenant (contract 1.75);
+     *                                off by default
+     * @param acceptPermissionTokens  admit a permission token (RPT, &sect;10.1 rule 14) whose
+     *                                permissions are well formed; off by default. Only for a
+     *                                resource server that enforces those permissions
      */
     public record LocalVerificationPolicy(
-            @Nullable String expectedIssuer, @Nullable String expectedAudience, long clockSkewSeconds) {
+            @Nullable String expectedIssuer,
+            List<String> expectedAudiences,
+            long clockSkewSeconds,
+            boolean acceptAnyTenantAudience,
+            boolean acceptPermissionTokens) {
 
         /**
-         * Validates the skew bound CONTRACT.md &sect;10.1 rule 7 places on an
-         * operator-supplied leeway.
+         * Validates the &sect;10.1 rule 7 skew bound. An audience list with a null or blank member
+         * counts as not configured (&sect;10.1 rule 6): it hides a setting that is missing.
          *
-         * @throws IllegalArgumentException if {@code clockSkewSeconds} is
-         *                                  negative or above
+         * @throws IllegalArgumentException if {@code clockSkewSeconds} is negative or above
          *                                  {@link #MAX_CLOCK_SKEW_SECONDS}
          */
         public LocalVerificationPolicy {
@@ -326,17 +333,88 @@ public final class JwksVerifier implements AutoCloseable {
                 throw new IllegalArgumentException("clockSkewSeconds must be between 0 and "
                         + MAX_CLOCK_SKEW_SECONDS + " seconds (CONTRACT.md §10.1 rule 7), got " + clockSkewSeconds);
             }
+            expectedAudiences = expectedAudiences == null
+                    || expectedAudiences.stream().anyMatch(audience -> audience == null || audience.isBlank())
+                    ? List.of() : List.copyOf(expectedAudiences);
         }
 
         /**
-         * The default policy: no issuer check, no audience check (both rules
-         * are conditional and unconfigured), and the RECOMMENDED
-         * {@link #DEFAULT_CLOCK_SKEW_SECONDS} leeway.
+         * A policy with at most one expected audience and both opt-ins off.
          *
-         * @return the default &sect;10.1 rule 5&ndash;7 policy
+         * @param expectedIssuer   as above
+         * @param expectedAudience the one expected audience, or {@code null} for none
+         * @param clockSkewSeconds as above
+         */
+        public LocalVerificationPolicy(
+                @Nullable String expectedIssuer, @Nullable String expectedAudience, long clockSkewSeconds) {
+            this(expectedIssuer, expectedAudience == null ? List.of() : List.of(expectedAudience),
+                    clockSkewSeconds, false, false);
+        }
+
+        /**
+         * No issuer, no audience and no opt-in, with {@link #DEFAULT_CLOCK_SKEW_SECONDS}. A guard
+         * or an access-token verification still needs an audience decision.
+         *
+         * @return the default policy
          */
         public static LocalVerificationPolicy defaults() {
-            return new LocalVerificationPolicy(null, null, DEFAULT_CLOCK_SKEW_SECONDS);
+            return new LocalVerificationPolicy(null, (String) null, DEFAULT_CLOCK_SKEW_SECONDS);
+        }
+
+        /**
+         * The single expected audience.
+         *
+         * @return it, or {@code null} when none or several are configured
+         */
+        public @Nullable String expectedAudience() {
+            return expectedAudiences.size() == 1 ? expectedAudiences.get(0) : null;
+        }
+
+        /**
+         * A copy expecting {@code audiences}.
+         *
+         * @param audiences the audiences this resource server answers to
+         * @return the copy
+         */
+        public LocalVerificationPolicy withExpectedAudiences(String... audiences) {
+            return new LocalVerificationPolicy(expectedIssuer, java.util.Arrays.asList(audiences),
+                    clockSkewSeconds, acceptAnyTenantAudience, acceptPermissionTokens);
+        }
+
+        /**
+         * A copy with {@code acceptAnyTenantAudience} set.
+         *
+         * @return the copy
+         */
+        public LocalVerificationPolicy withAcceptAnyTenantAudience() {
+            return new LocalVerificationPolicy(
+                    expectedIssuer, expectedAudiences, clockSkewSeconds, true, acceptPermissionTokens);
+        }
+
+        /**
+         * A copy with {@code acceptPermissionTokens} set.
+         *
+         * @return the copy
+         */
+        public LocalVerificationPolicy withAcceptPermissionTokens() {
+            return new LocalVerificationPolicy(
+                    expectedIssuer, expectedAudiences, clockSkewSeconds, acceptAnyTenantAudience, true);
+        }
+
+        /**
+         * Refuses a configuration with no audience decision, or with two (&sect;10.1, contract 1.75).
+         *
+         * @param operation the guard or function that refuses
+         * @throws io.axiam.sdk.errors.ValidationError naming both options
+         */
+        public void requireAudienceDecision(String operation) {
+            if (expectedAudiences.isEmpty() != acceptAnyTenantAudience) {
+                throw LocalRefusal.of(operation, "expectedAudience",
+                        "set exactly one of expectedAudience (axiam.expected-audience; usually "
+                                + "\"axiam:user\" for users or \"axiam:m2m\" for machines) and "
+                                + "acceptAnyTenantAudience (axiam.accept-any-tenant-audience), which admits "
+                                + "a token issued for any service of the tenant (CONTRACT.md §10.1)");
+            }
         }
     }
 
@@ -530,6 +608,8 @@ public final class JwksVerifier implements AutoCloseable {
      */
     private JWTClaimsSet verifyRules1Through8AndRevocation(
             String token, @Nullable String expectedTenantId) {
+        // A configuration error, reported before the token is read: not a 401 and not null.
+        policy.requireAudienceDecision("JwksVerifier.verifyAccessToken");
         if (expectedTenantId == null || expectedTenantId.isBlank()) {
             // Rule 4, fail-closed half: no configured tenant means there is
             // nothing to assert the token against, which is a rejection, not
@@ -545,11 +625,11 @@ public final class JwksVerifier implements AutoCloseable {
         // Each alone refuses every purpose token AXIAM mints; neither may be skipped
         // because the other is present.
         requireAccessTokenTyp(jwt.getHeader());
-        requireNoPurposeClaim(jwt);
+        requirePermissionClaim(requireAccessTokenPayload(jwt));
 
         JWTClaimsSet claims;
         try {
-            claims = jwt.getJWTClaimsSet();
+            claims = parseClaims(jwt);
         } catch (ParseException e) {
             throw new AuthError("malformed claims: " + e.getMessage());
         }
@@ -584,9 +664,9 @@ public final class JwksVerifier implements AutoCloseable {
             throw new AuthError("token iss does not match the configured issuer");
         }
 
-        // Rule 6 — aud, checked only when configured.
-        String expectedAudience = policy.expectedAudience();
-        if (expectedAudience != null && !claims.getAudience().contains(expectedAudience)) {
+        // Rule 6 — aud: at least one of the expected audiences, unless the policy opted out.
+        if (!policy.acceptAnyTenantAudience()
+                && java.util.Collections.disjoint(claims.getAudience(), policy.expectedAudiences())) {
             throw new AuthError("token aud does not contain the configured audience");
         }
 
@@ -1043,8 +1123,20 @@ public final class JwksVerifier implements AutoCloseable {
             throw oidcAuthError("invalid_signature", "invalid ID token signature");
         }
 
+        String outOfRange = outOfRangeTimeClaim(jwt);
+        if (outOfRange != null) {
+            throw oidcAuthError("token_expired", outOfRange + " is out of range");
+        }
+
+        // §12.4 rule 8 and §12.7.3 rule 5 (contract 1.75): a sub, where present, is a non-empty
+        // string. Read from the raw payload: the claims model turns a number into a string.
+        Map<String, Object> raw = jwt.getPayload().toJSONObject();
+        if (raw != null && raw.containsKey("sub") && !(raw.get("sub") instanceof String s && !s.isEmpty())) {
+            throw oidcAuthError("invalid_signature", "sub is not a non-empty string");
+        }
+
         try {
-            return jwt.getJWTClaimsSet();
+            return parseClaims(jwt);
         } catch (ParseException e) {
             throw oidcAuthError("invalid_signature", "malformed claims: " + e.getMessage());
         }
@@ -1075,7 +1167,7 @@ public final class JwksVerifier implements AutoCloseable {
      * is refused whatever its value ({@code null} included). Read from the verified payload
      * itself, not from the claims model, which would drop an unknown or null member.
      */
-    private static void requireNoPurposeClaim(SignedJWT jwt) {
+    private static JsonNode requireAccessTokenPayload(SignedJWT jwt) {
         JsonNode payload;
         try {
             payload = MAPPER.readTree(jwt.getPayload().toBytes());
@@ -1089,6 +1181,110 @@ public final class JwksVerifier implements AutoCloseable {
             throw new AuthError("token carries a purpose claim and is not an access token "
                     + "(CONTRACT.md §10.1 rule 11)");
         }
+        // Rule 13 — sub REQUIRED, a non-empty string: an identity with no subject is nobody. Read
+        // from the raw payload, where a number is still a number.
+        JsonNode subject = payload.get("sub");
+        if (subject == null || !subject.isTextual() || subject.textValue().isEmpty()) {
+            throw new AuthError("token has no usable sub claim (CONTRACT.md §10.1 rule 13)");
+        }
+        String outOfRange = outOfRangeTimeClaim(jwt);
+        if (outOfRange != null) {
+            throw new AuthError(outOfRange + " is out of range");
+        }
+        return payload;
+    }
+
+    /**
+     * The first of {@code exp}, {@code nbf} and {@code iat} that is present and not a time
+     * (&sect;10.1 "Time claims"), or {@code null}. Nimbus multiplies these by 1000 into a
+     * {@code Date} without an overflow check, so a huge {@code nbf} would otherwise wrap into the
+     * past and admit the token.
+     */
+    private static @Nullable String outOfRangeTimeClaim(SignedJWT jwt) {
+        Map<String, Object> raw = jwt.getPayload().toJSONObject();
+        if (raw == null) {
+            return null; // not a JSON object: the claim parsing refuses it
+        }
+        for (String claim : new String[] {"exp", "nbf", "iat"}) {
+            if (raw.containsKey(claim) && !TimeClaims.isNumericDate(raw.get(claim))) {
+                return claim;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The claims of {@code jwt}, with a fractional {@code nbf} or {@code iat} rounded up to the
+     * next second (nimbus rounds every time claim down, which is right for {@code exp} alone), so
+     * that a token never lives longer than it says.
+     */
+    private static JWTClaimsSet parseClaims(SignedJWT jwt) throws ParseException {
+        JWTClaimsSet claims = jwt.getJWTClaimsSet();
+        Map<String, Object> raw = jwt.getPayload().toJSONObject();
+        JWTClaimsSet.Builder rounded = new JWTClaimsSet.Builder(claims);
+        if (raw != null && raw.get("nbf") instanceof Number nbf) {
+            rounded.notBeforeTime(new Date((long) Math.ceil(nbf.doubleValue()) * 1000L));
+        }
+        if (raw != null && raw.get("iat") instanceof Number iat) {
+            rounded.issueTime(new Date((long) Math.ceil(iat.doubleValue()) * 1000L));
+        }
+        return rounded.build();
+    }
+
+    private static final java.util.regex.Pattern UUID_TEXT = java.util.regex.Pattern.compile(
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
+    /**
+     * &sect;10.1 rule 14 (contract 1.75): a payload with a {@code permissions} member, whatever its
+     * value, is a permission token (RPT). It is refused unless the policy admits it, and admitted
+     * only when the member has the documented shape.
+     */
+    private void requirePermissionClaim(JsonNode payload) {
+        JsonNode permissions = payload.get("permissions");
+        if (permissions == null) {
+            return;
+        }
+        if (!policy.acceptPermissionTokens()) {
+            throw new AuthError("token is a permission token (RPT) and this resource server does not "
+                    + "enforce its permissions; see acceptPermissionTokens (CONTRACT.md §10.1 rule 14)");
+        }
+        boolean wellFormed = permissions.isArray();
+        for (JsonNode entry : permissions) {
+            JsonNode scopes = entry.path("resource_scopes");
+            wellFormed &= UUID_TEXT.matcher(entry.path("resource_id").asText("")).matches()
+                    && scopes.isArray()
+                    && java.util.stream.StreamSupport.stream(scopes.spliterator(), false).allMatch(JsonNode::isTextual)
+                    && entry.path("exp").isNumber() && TimeClaims.isNumericDate(entry.path("exp").numberValue());
+        }
+        if (!wellFormed) {
+            throw new AuthError("malformed permissions claim (CONTRACT.md §10.1 rule 14)");
+        }
+    }
+
+    /**
+     * The permissions of a token this verifier has admitted, without the entries past their
+     * {@code exp} (within the policy's clock skew).
+     *
+     * @param claims the claims returned by {@link #verifyAccessToken} or
+     *               {@link #verifySenderConstrained}
+     * @return {@code null} when the token is not a permission token; otherwise its unexpired
+     *         entries, possibly none
+     */
+    public @Nullable List<RptPermission> permissions(JWTClaimsSet claims) {
+        if (!(claims.getClaim("permissions") instanceof List<?> entries)) {
+            return null;
+        }
+        long now = Instant.now().getEpochSecond() - policy.clockSkewSeconds();
+        List<RptPermission> permissions = new java.util.ArrayList<>();
+        for (Object raw : entries) {
+            Map<?, ?> entry = (Map<?, ?>) raw;
+            long exp = ((Number) entry.get("exp")).longValue(); // a fraction rounds down
+            if (exp > now) {
+                permissions.add(new RptPermission(UUID.fromString((String) entry.get("resource_id")),
+                        ((List<?>) entry.get("resource_scopes")).stream().map(String.class::cast).toList(), exp));
+            }
+        }
+        return List.copyOf(permissions);
     }
 
     private static AuthError oidcAuthError(String reason, String message) {
@@ -1153,7 +1349,7 @@ public final class JwksVerifier implements AutoCloseable {
                 .keyID(header.getKeyID())
                 .keyUses(KeyUse.SIGNATURE, null)
                 .algorithms(JWSAlgorithm.EdDSA, null)
-                .curves(Curve.Ed25519, Curve.Ed448)
+                .curves(Curve.Ed25519)
                 .build();
         JWKSelector selector = new JWKSelector(matcher);
 
@@ -1451,6 +1647,11 @@ public final class JwksVerifier implements AutoCloseable {
                     continue;
                 }
                 wellFormed++;
+                // §12.4 rule 1 (b), (c): only a MISSING alg is unspecified. Nimbus reads a null one
+                // as missing, so the raw member is checked before it parses the key.
+                if (entry.has("alg") && !"EdDSA".equals(entry.get("alg").textValue())) {
+                    continue;
+                }
                 try {
                     usable.add(JWK.parse(entry.toString()));
                 } catch (ParseException | RuntimeException skipped) {

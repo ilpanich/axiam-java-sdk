@@ -228,4 +228,19 @@ class IdTokenValidatorClaimsTest {
         assertTrue(!IdTokenValidator.constantTimeEquals("short", "much-longer-string"));
         assertTrue(IdTokenValidator.constantTimeEquals("same", "same"));
     }
+
+    /** §12.4 rule 8 (contract 1.75): sub is a non-empty string. */
+    @Test
+    void anIdTokenWithoutASubjectIsRefused() {
+        for (String sub : new String[] {null, ""}) {
+            com.nimbusds.jwt.JWTClaimsSet claims = new com.nimbusds.jwt.JWTClaimsSet.Builder()
+                    .issuer("https://iam.example.test").audience("rp").subject(sub)
+                    .expirationTime(new java.util.Date(2_000_000L))
+                    .issueTime(new java.util.Date(1_000_000L))
+                    .build();
+            AuthError e = assertThrows(AuthError.class, () -> IdTokenValidator.checkClaims(
+                    claims, "https://iam.example.test", "rp", null, null, 1_000L), "sub=" + sub);
+            assertEquals("invalid_signature", e.reason());
+        }
+    }
 }

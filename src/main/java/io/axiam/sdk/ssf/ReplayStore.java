@@ -29,7 +29,8 @@ public interface ReplayStore {
      * Nothing is ever accepted on a store failure.
      *
      * @param jti    the SET's unique id
-     * @param window how long to remember it
+     * @param window how long to remember it: the configured replay window plus 600 seconds
+     *               (contract 1.75), so keep it at least that long
      * @return {@code true} the first time, {@code false} for a replay
      * @throws RuntimeException when the store cannot answer
      */

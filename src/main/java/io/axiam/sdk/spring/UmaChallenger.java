@@ -28,6 +28,11 @@ import java.util.Objects;
  * letting a Protection API outage turn a deny into a 500 would hand the outage
  * a second consequence, and letting it turn into an allow would be a security
  * bug.
+ *
+ * <p>The caller redeems the ticket for an RPT and comes back with it. The guard refuses an RPT
+ * unless its policy sets {@code acceptPermissionTokens}
+ * ({@code axiam.accept-permission-tokens=true}), so a resource server that challenges sets it,
+ * together with its expected audience (CONTRACT.md &sect;20.7).
  */
 public final class UmaChallenger {
 

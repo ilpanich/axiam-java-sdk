@@ -48,7 +48,7 @@ class JwksVerifierKidCooldownTest {
         AtomicInteger fetches = new AtomicInteger();
         AtomicReference<OctetKeyPair> published = new AtomicReference<>(oldKey);
         try (MockWebServer server = server(fetches, published, 200)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             AtomicLong now = new AtomicLong(1_000_000_000L);
             verifier.setClockForTesting(now::get);
 
@@ -73,7 +73,7 @@ class JwksVerifierKidCooldownTest {
         OctetKeyPair key = key("key-1");
         AtomicInteger fetches = new AtomicInteger();
         try (MockWebServer server = server(fetches, new AtomicReference<>(key), 500)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             for (int i = 0; i < 20; i++) {
                 // Even a token naming the genuine kid: the cache is cold and the endpoint is down.
                 String token = sign(key, i % 2 == 0 ? "key-1" : "junk-" + i);
@@ -117,7 +117,7 @@ class JwksVerifierKidCooldownTest {
         });
         server.start();
         try (server) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             AtomicLong now = new AtomicLong(1_000_000_000L);
             verifier.setClockForTesting(now::get);
             String token = sign(key, "key-1");
@@ -149,7 +149,7 @@ class JwksVerifierKidCooldownTest {
         });
         server.start();
         try (server) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             AtomicLong now = new AtomicLong(1_000_000_000L);
             verifier.setClockForTesting(now::get);
             long second = 1_000_000_000L;
@@ -211,7 +211,7 @@ class JwksVerifierKidCooldownTest {
         });
         server.start();
         try (server) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             AtomicLong now = new AtomicLong(1_000_000_000L);
             verifier.setClockForTesting(now::get);
             long second = 1_000_000_000L;
@@ -252,7 +252,7 @@ class JwksVerifierKidCooldownTest {
         OctetKeyPair key = key("key-1");
         AtomicInteger fetches = new AtomicInteger();
         try (MockWebServer server = server(fetches, new AtomicReference<>(key), 500)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             AuthError first = assertThrows(AuthError.class, () -> verifier.verifyAccessToken(sign(key, "key-1"), TENANT));
             assertTrue(first.getMessage().contains("fetch failed"), first.getMessage());
             AuthError second = assertThrows(AuthError.class, () -> verifier.verifyAccessToken(sign(key, "key-1"), TENANT));

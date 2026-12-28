@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
@@ -54,12 +55,39 @@ public final class RefreshGuard {
     // the brief bookkeeping window after the outcome has been published (see
     // the class Javadoc) — so a non-null value does NOT by itself mean a
     // refresh is still on the wire.
-    private final AtomicReference<CompletableFuture<TokenPair>> inFlight = new AtomicReference<>();
+    private final AtomicReference<@Nullable Flight> inFlight = new AtomicReference<>();
 
-    private volatile @Nullable TokenPair current;
+    private volatile @Nullable Cached current;
+
+    // Test seam: runs once a result is published and before its slot is vacated.
+    volatile @Nullable Runnable afterPublishHook;
+
+    // §9 rule 8: a result or a flight of an earlier session is neither handed out nor joined.
+    private final LongSupplier sessionGeneration;
+
+    private record Flight(long generation, CompletableFuture<TokenPair> future) {
+    }
+
+    private record Cached(long generation, String replaced, TokenPair pair) {
+    }
 
     /** Creates a new, empty refresh guard (no cached token yet). */
     public RefreshGuard() {
+        this(() -> 0L);
+    }
+
+    /**
+     * Creates a guard that forgets what it holds when the session is replaced.
+     *
+     * @param sessionGeneration changes on every login, logout and close
+     */
+    public RefreshGuard(LongSupplier sessionGeneration) {
+        this.sessionGeneration = sessionGeneration;
+    }
+
+    private @Nullable TokenPair held() {
+        Cached snapshot = current;
+        return snapshot == null || snapshot.generation() != sessionGeneration.getAsLong() ? null : snapshot.pair();
     }
 
     /**
@@ -95,17 +123,43 @@ public final class RefreshGuard {
      *                          as-is to every waiter (§9.3 — no retry)
      */
     public TokenPair refreshIfNeeded(String observedAccessToken, Supplier<TokenPair> doRefresh) {
+        return refreshIfNeeded(observedAccessToken, sessionGeneration.getAsLong(), doRefresh);
+    }
+
+    /**
+     * As {@link #refreshIfNeeded(String, Supplier)}, for a caller whose need arose under
+     * {@code askedUnder}: once that session has been replaced or ended the caller neither starts nor
+     * joins a refresh (CONTRACT.md &sect;9 rule 8).
+     *
+     * @param observedAccessToken the token the caller saw as stale
+     * @param askedUnder          the session generation the caller's request belongs to
+     * @param doRefresh           the refresh wire call
+     * @return the refreshed tokens
+     */
+    public TokenPair refreshIfNeeded(String observedAccessToken, long askedUnder, Supplier<TokenPair> doRefresh) {
         lock.lock();
         try {
-            TokenPair snapshot = current;
-            if (snapshot != null && !snapshot.access().equals(observedAccessToken)) {
+            long generation = sessionGeneration.getAsLong();
+            if (askedUnder != generation) {
+                throw new io.axiam.sdk.errors.AuthError(
+                        "the session changed (login, logout or close); it is not refreshed for an earlier one");
+            }
+            Cached held = current;
+            // §9 rule 6(d): a settled result is only for a caller that still holds the token it
+            // replaced. Anyone else refreshes anew.
+            TokenPair snapshot = held();
+            if (snapshot != null && held != null && !observedAccessToken.isEmpty()
+                    && held.replaced().equals(observedAccessToken)
+                    && !snapshot.access().equals(observedAccessToken)) {
                 // Another thread already refreshed while we waited for the
                 // lock — no new refresh needed.
                 return snapshot;
             }
 
-            CompletableFuture<TokenPair> existing = inFlight.get();
-            if (existing != null) {
+            Flight running = inFlight.get();
+            // §9 rule 6(d): a settled flight still waiting to be vacated is not joined.
+            if (running != null && running.generation() == generation && !running.future().isDone()) {
+                CompletableFuture<TokenPair> existing = running.future();
                 lock.unlock(); // release before blocking on join()
                 try {
                     return existing.join();
@@ -126,12 +180,17 @@ public final class RefreshGuard {
             }
 
             CompletableFuture<TokenPair> future = new CompletableFuture<>();
-            inFlight.set(future);
+            Flight flight = new Flight(generation, future);
+            inFlight.set(flight);
             lock.unlock(); // perform the actual HTTP call OUTSIDE the lock
             try {
-                TokenPair result = doRefresh.get(); // POST /api/v1/auth/refresh
-                current = result; // cached BEFORE the slot is vacated (see above)
+                TokenPair result = onItsOwnThread(doRefresh); // POST /api/v1/auth/refresh
+                current = new Cached(generation, observedAccessToken, result); // cached BEFORE the slot is vacated (see above)
                 future.complete(result);
+                Runnable hook = afterPublishHook;
+                if (hook != null) {
+                    hook.run();
+                }
                 return result;
             } catch (Throwable t) {
                 // Publish to every waiter first, THEN vacate the slot, so no
@@ -145,11 +204,40 @@ public final class RefreshGuard {
             } finally {
                 // Reached with the outcome published and the slot still
                 // occupied, on both the success and the failure path.
-                inFlight.compareAndSet(future, null);
+                inFlight.compareAndSet(flight, null);
                 lock.lock(); // re-acquire so the outer finally's unlock() is balanced
             }
         } finally {
             lock.unlock();
+        }
+    }
+
+    /**
+     * Runs the shared refresh on a thread no caller can interrupt (CONTRACT.md &sect;9 rule 8):
+     * run on the thread that happened to ask first, cancelling that one caller would abort the
+     * request and fail everyone waiting for it. The caller's interrupt status is kept.
+     */
+    private static TokenPair onItsOwnThread(Supplier<TokenPair> doRefresh) {
+        CompletableFuture<TokenPair> outcome = new CompletableFuture<>();
+        Thread thread = new Thread(() -> {
+            try {
+                outcome.complete(doRefresh.get());
+            } catch (Throwable t) {
+                outcome.completeExceptionally(t);
+            }
+        }, "axiam-refresh");
+        thread.setDaemon(true);
+        thread.start();
+        try {
+            return outcome.join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RuntimeException re) {
+                throw re;
+            }
+            if (e.getCause() instanceof Error err) {
+                throw err;
+            }
+            throw e;
         }
     }
 
@@ -163,7 +251,7 @@ public final class RefreshGuard {
      *         has completed yet
      */
     public Optional<TokenPair> cached() {
-        return Optional.ofNullable(current);
+        return Optional.ofNullable(held());
     }
 
     /**
@@ -174,7 +262,7 @@ public final class RefreshGuard {
      *         completed yet
      */
     public @Nullable String cachedAccessToken() {
-        TokenPair snapshot = current;
+        TokenPair snapshot = held();
         return snapshot == null ? null : snapshot.access();
     }
 }

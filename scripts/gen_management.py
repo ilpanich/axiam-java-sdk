@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the CONTRACT §27 management surface for the Java SDK.
 
-Reads ``management-registry.json`` (206 operations across 29 namespaces as of
+Reads ``management-registry.json`` (207 operations across 29 namespaces as of
 contract 1.62, maintained in ``ilpanich/axiam`` and vendored here) plus ``openapi.json`` for the
 schemas those operations carry, and writes:
 
@@ -260,6 +260,9 @@ CALL_SITE_NOTES: dict[str, str] = {
 # the request body.
 PRECHECKS: dict[str, str] = {
     "saml.parse_sp_metadata": "parseSpMetadataExactlyOne",
+    "roles.assign_to_user": "tenantScopeNotEmpty",
+    "roles.assign_to_group": "tenantScopeNotEmpty",
+    "roles.assign_to_service_account": "tenantScopeNotEmpty",
 }
 
 # Contract 1.60 B6 / §34.2 P12.9: "cannot be built without" binds the constructor
@@ -1081,16 +1084,6 @@ def field_list(schema_name: str, secrets: set[str]) -> tuple[list[dict[str, Any]
     return fields, required, description
 
 
-# Fields the server refuses when present-but-empty, so the record normalises
-# them to null — which `@JsonInclude(NON_NULL)` then drops.
-#
-# Deliberately a name list rather than a rule over every list component: for
-# most of them an empty list is meaningful (a replacement body clearing a
-# list), and normalising it away would make "remove every entry"
-# inexpressible. Only CONTRACT.md §5.2.3's `tenant_scope` has a server that
-# reads `[]` as a contradiction and answers 400.
-OMIT_WHEN_EMPTY = {"tenantScope"}
-
 # CONTRACT.md §27.13 S-10 rule 3 (contract 1.51): `inherit` on the three
 # role-side assignment listings (RoleUserAssignment, RoleGroupAssignment,
 # RoleServiceAccountAssignment) is REQUIRED in the 1.51 schema, but a server
@@ -1109,7 +1102,16 @@ DEFAULT_TRUE_WHEN_ABSENT = {"inherit"}
 # `false` rather than a `null` every caller would have to read as `false`.
 # Keyed by schema: on the request bodies the member is an ordinary optional,
 # sent only when the caller sets it.
-DEFAULT_FALSE_WHEN_ABSENT = {("FederationConfigResponse", "allow_sha1_signatures")}
+# Contract 1.75 (§27.17 (p)): a server up to 1.7.1 sends neither
+# `manages_accounts` nor the token-exchange block's `single_use`.
+DEFAULT_FALSE_WHEN_ABSENT = {
+    ("FederationConfigResponse", "allow_sha1_signatures"),
+    ("FederationConfigResponse", "manages_accounts"),
+    ("TokenExchangeTrustResponse", "single_use"),
+}
+
+# The empty-list counterpart: `allowed_client_ids` of the same block.
+DEFAULT_EMPTY_LIST_WHEN_ABSENT = {("TokenExchangeTrustResponse", "allowed_client_ids")}
 
 # Timestamps an SDK passes through as the caller's string rather than as a
 # parsed OffsetDateTime. CONTRACT.md §31.8 test 3 (contract 1.60):
@@ -1195,29 +1197,18 @@ def emit_required_checks(type_name: str, fields: list[dict]) -> list[str]:
     return out
 
 
-def emit_omit_when_empty(type_name: str, fields: list[dict]) -> list[str]:
-    """A compact constructor normalising an empty OMIT_WHEN_EMPTY list to null.
-
-    `@JsonInclude(NON_NULL)` already drops the absent case. `List.of()` is the
-    one that needs help: it is the natural thing to pass for "no tenants
-    named", and it would put the refused shape on the wire.
-    """
-    targets = [f for f in fields if f["name"] in OMIT_WHEN_EMPTY]
+def emit_default_empty(name: str, type_name: str, fields: list[dict]) -> list[str]:
+    """A compact constructor for DEFAULT_EMPTY_LIST_WHEN_ABSENT members."""
+    targets = [f for f in fields if (name, f["wire"]) in DEFAULT_EMPTY_LIST_WHEN_ABSENT]
     if not targets:
         return []
-    out = ["", "    /**",
-           "     * CONTRACT.md §5.2.3 rule 1: {@code tenant_scope: []} is refused with 400.",
-           "     *",
-           "     * <p>An assignment that reaches no tenant contributes nothing anywhere, so it is a",
-           "     * grant that does not exist rather than a restriction, and the server declines to",
-           "     * guess which was meant. Normalising to {@code null} here means both spellings of",
-           "     * absent travel the same way — by not appearing, via {@code JsonInclude.NON_NULL}.",
-           "     */"]
+    out = ["    /**", "     * A list the server did not send decodes as empty.", "     *"]
+    for f in fields:
+        out.append(f"     * @param {f['name']} see the record component")
+    out.append("     */")
     out.append(f"    public {type_name} {{")
     for f in targets:
-        out.append(f"        if ({f['name']} != null && {f['name']}.isEmpty()) {{")
-        out.append(f"            {f['name']} = null;")
-        out.append("        }")
+        out.append(f"        {f['name']} = {f['name']} == null ? java.util.List.of() : {f['name']};")
     out.append("    }")
     return out
 
@@ -1245,6 +1236,16 @@ def emit_default_true_helpers(fields: list[dict]) -> list[str]:
         out.append(f"        return {f['name']} == null || {f['name']};")
         out.append("    }")
     return out
+
+
+#: What the contract says a schema means and the spec's description does not.
+SCHEMA_NOTES = {
+    "UserAttributeMap": (
+        "`external_id` is what binds an AXIAM account to its directory entry, so map it only "
+        "to an attribute that users cannot write on their own entry (the default is "
+        "`entryUUID` / `objectGUID`)."
+    ),
+}
 
 
 def emit_record(name: str, secrets: set[str], replacement: bool, draft: bool = False) -> str:
@@ -1291,6 +1292,8 @@ def emit_record(name: str, secrets: set[str], replacement: bool, draft: bool = F
         if not all(f["required"] for f in fields):
             text += (" An optional component left null is omitted and takes its default, not "
                      "the value stored.")
+    if name in SCHEMA_NOTES:
+        text += "\n\n" + SCHEMA_NOTES[name]
 
     tags = []
     for f in fields:
@@ -1319,7 +1322,7 @@ def emit_record(name: str, secrets: set[str], replacement: bool, draft: bool = F
         body.append(") {")
         if name in null_checked_schemas() and not draft:
             body.extend(emit_required_checks(type_name, fields))
-        body.extend(emit_omit_when_empty(type_name, fields))
+        body.extend(emit_default_empty(name, type_name, fields))
         body.extend(emit_default_true_helpers(fields))
         body.extend(emit_raw_timestamp_accessors(fields, name))
         if not draft:
@@ -2147,6 +2150,7 @@ def emit_test() -> str:
     canonical_all: list[str] = []
     lines = [BANNER.rstrip("\n"), "package io.axiam.sdk.management;", "",
              "import org.junit.jupiter.api.Test;", "",
+             "import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;",
              "import static org.junit.jupiter.api.Assertions.assertEquals;", ""]
     lines.extend(javadoc(
         "Generated §27 surface conformance: every operation is reached once.\n\n"
@@ -2171,12 +2175,12 @@ def emit_test() -> str:
             lines.append(f"    void {test_name}() throws Exception {{")
             lines.append(f'        mount("{op["method"]}", "{route}", {op["response"]["status"]}, '
                          f'{example_response(op)});')
-            lines.append(f"        {call};")
+            lines.append(f"        assertDoesNotThrow(() -> {call});")
             if op["paginated"]:
                 lead = ", ".join(a for a in args if a != "PageRequest.of(50)")
                 tail = f"{lead}, " if lead else ""
-                lines.append(f"        client.management().{member(namespace)}()."
-                             f"{member(opname)}All({tail}PageRequest.of(50));")
+                lines.append(f"        assertDoesNotThrow(() -> client.management().{member(namespace)}()."
+                             f"{member(opname)}All({tail}PageRequest.of(50)));")
             lines.append("    }")
             lines.append("")
 

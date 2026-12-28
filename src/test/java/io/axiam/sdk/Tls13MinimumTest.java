@@ -193,7 +193,7 @@ class Tls13MinimumTest {
                 new JWTClaimsSet.Builder().subject("user-1").claim("tenant_id", TENANT)
                         .expirationTime(new Date(System.currentTimeMillis() + 900_000)).build());
         try (JwksVerifier verifier = new JwksVerifier("https://localhost:" + server.port,
-                JwksVerifier.LocalVerificationPolicy.defaults(), null, server.caPem, null, null)) {
+                JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience(), null, server.caPem, null, null)) {
             assertThrows(RuntimeException.class, () -> verifier.verifySignatureOnlyUnchecked(token));
         }
     }

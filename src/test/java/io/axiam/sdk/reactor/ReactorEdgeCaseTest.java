@@ -210,7 +210,7 @@ class ReactorEdgeCaseTest {
 
     @Test
     void anUnusableSigningKeyFailsLoudlyRatherThanSigningWithSomethingElse() {
-        assertThrows(IllegalArgumentException.class, () -> ReactorProtocol.signedReply(
+        assertThrows(io.axiam.sdk.errors.ValidationError.class, () -> ReactorProtocol.signedReply(
                 new byte[0], UUID.randomUUID(), tenantId, ReactorEvents.LOGIN_POST_AUTH,
                 ReactorDecision.allow(), UUID.randomUUID(), NOW));
     }

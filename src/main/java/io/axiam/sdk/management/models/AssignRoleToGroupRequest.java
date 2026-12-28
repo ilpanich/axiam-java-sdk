@@ -40,20 +40,6 @@ public record AssignRoleToGroupRequest(
 ) {
 
     /**
-     * CONTRACT.md §5.2.3 rule 1: {@code tenant_scope: []} is refused with 400.
-     *
-     * <p>An assignment that reaches no tenant contributes nothing anywhere, so it is a
-     * grant that does not exist rather than a restriction, and the server declines to
-     * guess which was meant. Normalising to {@code null} here means both spellings of
-     * absent travel the same way — by not appearing, via {@code JsonInclude.NON_NULL}.
-     */
-    public AssignRoleToGroupRequest {
-        if (tenantScope != null && tenantScope.isEmpty()) {
-            tenantScope = null;
-        }
-    }
-
-    /**
      * Whether this binding inherits to descendants, defaulting to {@code true} when the server
      * omitted {@code inherit} (CONTRACT.md §27.13 S-10 rule 3 — a server older than contract 1.51
      * never sends it, and absence means what every assignment has always meant).

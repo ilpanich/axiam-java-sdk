@@ -9,6 +9,7 @@ import io.grpc.ClientCall;
 import io.grpc.ClientInterceptor;
 import io.grpc.ForwardingClientCall;
 import io.grpc.Metadata;
+import io.grpc.Status;
 import io.grpc.MethodDescriptor;
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
@@ -104,6 +105,9 @@ public final class AuthClientInterceptor implements ClientInterceptor {
             MethodDescriptor<ReqT, RespT> method, CallOptions callOptions, Channel next) {
         ClientCall<ReqT, RespT> call = next.newCall(method, callOptions);
         return new ForwardingClientCall.SimpleForwardingClientCall<>(call) {
+            // set when the call was refused here: the wrapped call is never started
+            private volatile boolean refused;
+
             @Override
             public void start(Listener<RespT> responseListener, Metadata headers) {
                 // Non-blocking read — NEVER refreshGuard.refreshIfNeeded()
@@ -112,9 +116,44 @@ public final class AuthClientInterceptor implements ClientInterceptor {
                 String token = tokenAccessor.get();
                 if (token != null) {
                     headers.put(AUTHORIZATION_KEY, "Bearer " + token);
+                } else if (!headers.containsKey(AUTHORIZATION_KEY)) {
+                    // The server refuses every call without a bearer token, with a client
+                    // certificate too: fail here and send nothing.
+                    refused = true;
+                    responseListener.onClose(Status.UNAUTHENTICATED.withDescription(
+                            "no access token is available; the call was not sent"), new Metadata());
+                    return;
                 }
                 headers.put(TENANT_KEY, tenantId);
                 super.start(responseListener, headers);
+            }
+
+            @Override
+            public void request(int numMessages) {
+                if (!refused) {
+                    super.request(numMessages);
+                }
+            }
+
+            @Override
+            public void sendMessage(ReqT message) {
+                if (!refused) {
+                    super.sendMessage(message);
+                }
+            }
+
+            @Override
+            public void halfClose() {
+                if (!refused) {
+                    super.halfClose();
+                }
+            }
+
+            @Override
+            public void cancel(@Nullable String message, @Nullable Throwable cause) {
+                if (!refused) {
+                    super.cancel(message, cause);
+                }
             }
         };
     }
@@ -217,20 +256,20 @@ public final class AuthClientInterceptor implements ClientInterceptor {
 
     /**
      * The key-exchange group a gRPC call's TLS session negotiated, as its IANA {@code NamedGroup}
-     * name ({@code "X25519MLKEM768"}, {@code "x25519"}, {@code "secp256r1"}, ...), or {@code null}
-     * when the TLS stack cannot report it (the JDK provider has no API for it) or there is no
-     * session. CONTRACT.md &sect;6.2 rule 5; diagnostic only.
+     * name ({@code "X25519MLKEM768"}, {@code "x25519"}, {@code "secp256r1"}, ...), or
+     * {@code "unknown"} when the TLS stack does not name it (the JDK provider has no API for it).
+     * CONTRACT.md &sect;6.2 rule 5; diagnostic only.
      *
      * @param session the call's TLS session ({@code Grpc.TRANSPORT_ATTR_SSL_SESSION}), or null
-     * @return the negotiated group, or null
+     * @return the negotiated group, or null when there is no session
      */
     static @Nullable String negotiatedGroup(@Nullable SSLSession session) {
-        if (!(session instanceof OpenSslSession openSsl)) {
+        if (session == null) {
             return null;
         }
-        String group = openSsl.getNamedGroup();
+        String group = session instanceof OpenSslSession openSsl ? openSsl.getNamedGroup() : null;
         if (group == null || group.isEmpty()) {
-            return null;
+            return "unknown";
         }
         // BoringSSL names the classical groups its own way; the contract speaks IANA names.
         return switch (group.toUpperCase(Locale.ROOT)) {
@@ -302,13 +341,16 @@ public final class AuthClientInterceptor implements ClientInterceptor {
 
     /** Netty's JDK provider: puts X25519MLKEM768 first on each engine this context creates. */
     private static final class JdkOfferingSslContext extends DelegatingSslContext {
-        JdkOfferingSslContext(SslContext ctx) {
+        private final String @Nullable [] supported;
+
+        JdkOfferingSslContext(JdkSslContext ctx) {
             super(ctx);
+            this.supported = ctx.context().getSupportedSSLParameters().getNamedGroups();
         }
 
         @Override
         protected void initEngine(SSLEngine engine) {
-            io.axiam.sdk.internal.PostQuantumTls.configure(engine);
+            io.axiam.sdk.internal.PostQuantumTls.configure(engine, supported);
         }
     }
 

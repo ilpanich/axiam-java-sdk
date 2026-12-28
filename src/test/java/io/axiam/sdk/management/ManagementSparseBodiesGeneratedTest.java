@@ -331,6 +331,8 @@ class ManagementSparseBodiesGeneratedTest {
         assertKeys(TokenExchangeTrustRequest.builder()
                 .acceptedAudiences(java.util.List.of()).build(), "accepted_audiences");
         assertKeys(TokenExchangeTrustRequest.builder()
+                .allowedClientIds(java.util.List.of()).build(), "allowed_client_ids");
+        assertKeys(TokenExchangeTrustRequest.builder()
                 .enabled(true).build(), "enabled");
         assertKeys(TokenExchangeTrustRequest.builder()
                 .maxLifetimeSecs(1L).build(), "max_lifetime_secs");
@@ -339,17 +341,21 @@ class ManagementSparseBodiesGeneratedTest {
         assertKeys(TokenExchangeTrustRequest.builder()
                 .scopeMap(JSON.createObjectNode()).build(), "scope_map");
         assertKeys(TokenExchangeTrustRequest.builder()
+                .singleUse(true).build(), "single_use");
+        assertKeys(TokenExchangeTrustRequest.builder()
                 .subjectMapping("example").build(), "subject_mapping");
         assertKeys(TokenExchangeTrustRequest.builder()
                 .acceptedAudiences(java.util.List.of())
+                .allowedClientIds(java.util.List.of())
                 .enabled(true)
                 .maxLifetimeSecs(1L)
                 .maxTokenAgeSecs(1L)
                 .scopeMap(JSON.createObjectNode())
+                .singleUse(true)
                 .subjectMapping("example")
                 .build(),
-                "accepted_audiences", "enabled", "max_lifetime_secs", "max_token_age_secs",
-                "scope_map", "subject_mapping");
+                "accepted_audiences", "allowed_client_ids", "enabled", "max_lifetime_secs",
+                "max_token_age_secs", "scope_map", "single_use", "subject_mapping");
         assertKeys(TokenExchangeTrustRequest.builder().build());
     }
 
@@ -450,6 +456,8 @@ class ManagementSparseBodiesGeneratedTest {
         assertKeys(UpdateFederationConfigRequest.builder()
                 .idpSigningCertPem("example").build(), "idp_signing_cert_pem");
         assertKeys(UpdateFederationConfigRequest.builder()
+                .managesAccounts(true).build(), "manages_accounts");
+        assertKeys(UpdateFederationConfigRequest.builder()
                 .metadataUrl("example").build(), "metadata_url");
         assertKeys(UpdateFederationConfigRequest.builder()
                 .nativeLogin(new NativeLoginTrustRequest(null, null, null)).build(), "native_login");
@@ -464,7 +472,7 @@ class ManagementSparseBodiesGeneratedTest {
         assertKeys(UpdateFederationConfigRequest.builder()
                 .tokenEndpoint("example").build(), "token_endpoint");
         assertKeys(UpdateFederationConfigRequest.builder()
-                .tokenExchange(new TokenExchangeTrustRequest(null, null, null, null, null, null)).build(), "token_exchange");
+                .tokenExchange(new TokenExchangeTrustRequest(null, null, null, null, null, null, null, null)).build(), "token_exchange");
         assertKeys(UpdateFederationConfigRequest.builder()
                 .userinfoEndpoint("example").build(), "userinfo_endpoint");
         assertKeys(UpdateFederationConfigRequest.builder()
@@ -482,6 +490,7 @@ class ManagementSparseBodiesGeneratedTest {
                 .enabled(true)
                 .idpMetadataSigningCertPem("example")
                 .idpSigningCertPem("example")
+                .managesAccounts(true)
                 .metadataUrl("example")
                 .nativeLogin(new NativeLoginTrustRequest(null, null, null))
                 .provider("example")
@@ -489,15 +498,16 @@ class ManagementSparseBodiesGeneratedTest {
                 .requirePkce(true)
                 .scopes(java.util.List.of())
                 .tokenEndpoint("example")
-                .tokenExchange(new TokenExchangeTrustRequest(null, null, null, null, null, null))
+                .tokenExchange(new TokenExchangeTrustRequest(null, null, null, null, null, null, null, null))
                 .userinfoEndpoint("example")
                 .build(),
                 "allow_sha1_signatures", "allow_tenant_inheritance", "allowed_algorithms",
                 "allowed_issuer_tenants", "apple_key_id", "apple_team_id", "attribute_map",
                 "authorization_endpoint", "button_icon", "client_id", "client_secret",
                 "enabled", "idp_metadata_signing_cert_pem", "idp_signing_cert_pem",
-                "metadata_url", "native_login", "provider", "provider_slug", "require_pkce",
-                "scopes", "token_endpoint", "token_exchange", "userinfo_endpoint");
+                "manages_accounts", "metadata_url", "native_login", "provider",
+                "provider_slug", "require_pkce", "scopes", "token_endpoint", "token_exchange",
+                "userinfo_endpoint");
         assertKeys(UpdateFederationConfigRequest.builder().build());
         assertExplicitNull(UpdateFederationConfigRequest.builder().appleKeyId(null).build(), "apple_key_id");
         assertExplicitNull(UpdateFederationConfigRequest.builder().appleTeamId(null).build(), "apple_team_id");
@@ -847,15 +857,19 @@ class ManagementSparseBodiesGeneratedTest {
         assertKeys(UpdateWebhookRequest.builder()
                 .secret(Sensitive.of("example")).build(), "secret");
         assertKeys(UpdateWebhookRequest.builder()
+                .secretGraceSecs(1).build(), "secret_grace_secs");
+        assertKeys(UpdateWebhookRequest.builder()
                 .url("example").build(), "url");
         assertKeys(UpdateWebhookRequest.builder()
                 .enabled(true)
                 .events(java.util.List.of())
                 .retryPolicy(new RetryPolicy(1.0, 1L, 1))
                 .secret(Sensitive.of("example"))
+                .secretGraceSecs(1)
                 .url("example")
                 .build(),
-                "enabled", "events", "retry_policy", "secret", "url");
+                "enabled", "events", "retry_policy", "secret", "secret_grace_secs",
+                "url");
         assertKeys(UpdateWebhookRequest.builder().build());
     }
 

@@ -34,7 +34,6 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -272,7 +271,7 @@ class McpGuardTest {
 
     private static void authenticate() {
         SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken("user-1", null, List.of()));
+                new AxiamAuthentication("user-1", List.of(), null, List.of(), null));
     }
 
     private static MockMvc mvc(AxiamClient client) {
@@ -413,10 +412,23 @@ class McpGuardTest {
     void constructingTheFilterWithResourceMetadataUrlAndNoExpectedAudienceFailsAtConstructionNamingBoth() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier noAudienceVerifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier noAudienceVerifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             ValidationError e = assertThrows(ValidationError.class,
                     () -> new AxiamAuthenticationFilter(noAudienceVerifier, CONFIGURED_TENANT, METADATA_URL));
             assertTrue(e.getMessage().contains("resourceMetadataUrl"));
+            assertTrue(e.getMessage().contains("expectedAudience"));
+        }
+    }
+
+    /** §28.5 rule 2: a resource is one audience, so several of them do not name it. */
+    @Test
+    void constructingTheFilterWithResourceMetadataUrlAndSeveralAudiencesFailsAtConstruction() throws Exception {
+        OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
+        try (MockWebServer server = startJwksServer(keyPair)) {
+            JwksVerifier several = new JwksVerifier(server.url("/").toString(),
+                    JwksVerifier.LocalVerificationPolicy.defaults().withExpectedAudiences(RESOURCE, "https://other.example"));
+            ValidationError e = assertThrows(ValidationError.class,
+                    () -> new AxiamAuthenticationFilter(several, CONFIGURED_TENANT, METADATA_URL));
             assertTrue(e.getMessage().contains("expectedAudience"));
         }
     }
@@ -437,7 +449,7 @@ class McpGuardTest {
     void withResourceMetadataUrlUnsetNoResponseEverGainsAHeader() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             AxiamAuthenticationFilter filter = new AxiamAuthenticationFilter(verifier, CONFIGURED_TENANT);
 
             MockHttpServletRequest noCredRequest = new MockHttpServletRequest();

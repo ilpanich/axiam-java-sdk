@@ -90,13 +90,24 @@ public final class NonceStore {
         // non-null => an unexpired prior sighting, i.e. a replay.
         Instant[] replayExpiry = new Instant[1];
         seenUntil.compute(nonce, (key, existingExpiry) -> {
-            if (existingExpiry != null && existingExpiry.isAfter(now)) {
+            if (existingExpiry != null && !existingExpiry.isBefore(now)) {
                 replayExpiry[0] = existingExpiry;
                 return existingExpiry; // unchanged: keep the original expiry
             }
             return newExpiry; // fresh, or a stale/expired entry being refreshed
         });
         return replayExpiry[0] == null;
+    }
+
+    /**
+     * Forgets {@code nonce}, so the next {@link #observe} of it reports it fresh. For a consumer
+     * that puts a verified message back on the queue itself (CONTRACT.md &sect;8, contract 1.75),
+     * and only then: never after an ack, a drop or a refusal.
+     *
+     * @param nonce the nonce of the message being requeued
+     */
+    public void release(String nonce) {
+        seenUntil.remove(nonce);
     }
 
     /**
@@ -112,7 +123,7 @@ public final class NonceStore {
         boolean overCapacity = seenUntil.size() >= maxTrackedNonces;
         boolean periodicDue = callCount.incrementAndGet() % PRUNE_EVERY_N_CALLS == 0;
         if (overCapacity || periodicDue) {
-            seenUntil.entrySet().removeIf(entry -> !entry.getValue().isAfter(now));
+            seenUntil.entrySet().removeIf(entry -> entry.getValue().isBefore(now));
         }
     }
 }

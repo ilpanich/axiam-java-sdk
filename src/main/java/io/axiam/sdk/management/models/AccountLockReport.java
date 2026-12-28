@@ -31,6 +31,7 @@ import java.util.UUID;
  * @param previousAddressRestored Whether the lock put the account back on {@code old_email} (O-7b,
  *     H2b). {@code false} when that address belonged to another account of the tenant: the account
  *     then kept {@code current_email}, which the lock marked unverified.
+ * @param previousStatus the server's previous_status field
  * @param reportedAt When the report was filed (the link was used).
  * @param resolutionNote The reviewer's note.
  * @param resolvedAt When a reviewer resolved it.
@@ -51,6 +52,7 @@ public record AccountLockReport(
         @JsonProperty("old_email") String oldEmail,
         @JsonProperty("outcome") @Nullable UnlockOutcome outcome,
         @JsonProperty("previous_address_restored") Boolean previousAddressRestored,
+        @JsonProperty("previous_status") @Nullable UserStatus previousStatus,
         @JsonProperty("reported_at") OffsetDateTime reportedAt,
         @JsonProperty("resolution_note") @Nullable String resolutionNote,
         @JsonProperty("resolved_at") @Nullable OffsetDateTime resolvedAt,

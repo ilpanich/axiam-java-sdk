@@ -5,6 +5,7 @@ import io.axiam.sdk.internal.LocalRefusal;
 
 import org.jspecify.annotations.Nullable;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -21,12 +22,16 @@ public final class SsfReceiverConfig {
     /** The replay window's floor and default: seven days, the transmitter's buffer retention. */
     public static final Duration MIN_REPLAY_WINDOW = Duration.ofDays(7);
 
+    /** How far ahead of this receiver's clock a SET's {@code iat} may be (CONTRACT.md &sect;32.7). */
+    public static final Duration MAX_IAT_AHEAD = Duration.ofSeconds(300);
+
     private final String issuer;
     private final String audience;
     private final SsfKeySource keySource;
     private final @Nullable Supplier<Sensitive> accessTokenProvider;
     private final Duration replayWindow;
     private final ReplayStore replayStore;
+    private final Clock clock;
 
     private SsfReceiverConfig(Builder b) {
         this.issuer = b.issuer;
@@ -34,7 +39,8 @@ public final class SsfReceiverConfig {
         this.keySource = b.keySource;
         this.accessTokenProvider = b.accessTokenProvider;
         this.replayWindow = b.replayWindow;
-        this.replayStore = b.replayStore != null ? b.replayStore : new MemoryReplayStore();
+        this.clock = b.clock;
+        this.replayStore = b.replayStore != null ? b.replayStore : new MemoryReplayStore(b.clock);
     }
 
     /**
@@ -80,6 +86,15 @@ public final class SsfReceiverConfig {
         return replayStore;
     }
 
+    /**
+     * The clock a SET's {@code iat} is judged by.
+     *
+     * @return the clock
+     */
+    public Clock clock() {
+        return clock;
+    }
+
     @Override
     public String toString() {
         return "SsfReceiverConfig[issuer=" + issuer + ", audience=" + audience + ", keySource=" + keySource
@@ -94,6 +109,7 @@ public final class SsfReceiverConfig {
         private @Nullable Supplier<Sensitive> accessTokenProvider;
         private Duration replayWindow = MIN_REPLAY_WINDOW;
         private @Nullable ReplayStore replayStore;
+        private Clock clock = Clock.systemUTC();
 
         private Builder(String issuer, String audience, SsfKeySource keySource) {
             this.issuer = issuer;
@@ -124,6 +140,18 @@ public final class SsfReceiverConfig {
          */
         public Builder replayWindow(Duration window) {
             this.replayWindow = Objects.requireNonNull(window, "window");
+            return this;
+        }
+
+        /**
+         * The clock a SET's {@code iat} is judged by, and the default replay store expires by;
+         * the system UTC clock by default. It must be synchronized with the transmitter's.
+         *
+         * @param clock the clock
+         * @return this builder
+         */
+        public Builder clock(Clock clock) {
+            this.clock = Objects.requireNonNull(clock, "clock");
             return this;
         }
 

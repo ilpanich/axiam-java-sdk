@@ -25,22 +25,30 @@ import java.util.List;
  *
  * @param acceptedAudiences Audiences an incoming subject token may name. Required (non-empty) when
  *     {@code enabled}; there is deliberately no accept-all value.
+ * @param allowedClientIds The OAuth2 clients ({@code client_id}) that may exchange this provider's
+ *     tokens. Empty means any client registered for the exchange grant. At most 64 entries, none
+ *     blank, each a client of this tenant. **Omitted on an update, the stored list is kept**, unlike
+ *     the other members; send {@code []} to clear it.
  * @param enabled Off unless explicitly enabled. Configuring a provider for *login* is not
  *     agreement to accept its tokens as API credentials.
  * @param maxLifetimeSecs Per-provider ceiling on the issued AXIAM token's lifetime.
  * @param maxTokenAgeSecs Bound on {@code now - iat}, independent of the token's own {@code exp}.
  * @param scopeMap External asserted value -&gt; AXIAM scopes. Deny-by-default: an external value
  *     with no entry contributes nothing.
+ * @param singleUse Accept each token of this provider for one exchange only. {@code false} by
+ *     default. **Omitted on an update, the stored value is kept.**
  * @param subjectMapping {@code linked_only} (default) or {@code jit_provision}.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record TokenExchangeTrustRequest(
         @JsonProperty("accepted_audiences") @Nullable List<String> acceptedAudiences,
+        @JsonProperty("allowed_client_ids") @Nullable List<String> allowedClientIds,
         @JsonProperty("enabled") @Nullable Boolean enabled,
         @JsonProperty("max_lifetime_secs") @Nullable Long maxLifetimeSecs,
         @JsonProperty("max_token_age_secs") @Nullable Long maxTokenAgeSecs,
         @JsonProperty("scope_map") @Nullable JsonNode scopeMap,
+        @JsonProperty("single_use") @Nullable Boolean singleUse,
         @JsonProperty("subject_mapping") @Nullable String subjectMapping
 ) {
 
@@ -68,10 +76,12 @@ public record TokenExchangeTrustRequest(
         }
 
         private @Nullable List<String> acceptedAudiences;
+        private @Nullable List<String> allowedClientIds;
         private @Nullable Boolean enabled;
         private @Nullable Long maxLifetimeSecs;
         private @Nullable Long maxTokenAgeSecs;
         private @Nullable JsonNode scopeMap;
+        private @Nullable Boolean singleUse;
         private @Nullable String subjectMapping;
 
         /**
@@ -82,6 +92,17 @@ public record TokenExchangeTrustRequest(
          */
         public Builder acceptedAudiences(List<String> acceptedAudiences) {
             this.acceptedAudiences = acceptedAudiences;
+            return this;
+        }
+
+        /**
+         * Sets allowed_client_ids.
+         *
+         * @param allowedClientIds the value to send
+         * @return this builder
+         */
+        public Builder allowedClientIds(List<String> allowedClientIds) {
+            this.allowedClientIds = allowedClientIds;
             return this;
         }
 
@@ -130,6 +151,17 @@ public record TokenExchangeTrustRequest(
         }
 
         /**
+         * Sets single_use.
+         *
+         * @param singleUse the value to send
+         * @return this builder
+         */
+        public Builder singleUse(Boolean singleUse) {
+            this.singleUse = singleUse;
+            return this;
+        }
+
+        /**
          * Sets subject_mapping.
          *
          * @param subjectMapping the value to send
@@ -146,7 +178,7 @@ public record TokenExchangeTrustRequest(
          * @return a TokenExchangeTrustRequest carrying exactly the fields that were set
          */
         public TokenExchangeTrustRequest build() {
-            return new TokenExchangeTrustRequest(acceptedAudiences, enabled, maxLifetimeSecs, maxTokenAgeSecs, scopeMap, subjectMapping);
+            return new TokenExchangeTrustRequest(acceptedAudiences, allowedClientIds, enabled, maxLifetimeSecs, maxTokenAgeSecs, scopeMap, singleUse, subjectMapping);
         }
     }
 }

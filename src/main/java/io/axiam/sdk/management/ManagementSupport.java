@@ -161,16 +161,19 @@ final class ManagementSupport {
      * costs one wasted request rather than an unbounded loop.
      */
     static <T> List<T> collectPages(@Nullable PageRequest start, Function<PageRequest, Page<T>> fetch) {
-        PageRequest request = start == null ? PageRequest.first() : start;
-        List<T> out = new ArrayList<>();
-        while (true) {
-            Page<T> page = fetch.apply(request);
-            out.addAll(page.items());
-            int next = page.offset() + page.items().size();
-            if (page.items().isEmpty() || next >= page.total()) {
-                return List.copyOf(out);
+        // §9 rule 8: every page is of the same session, or the walk stops
+        return io.axiam.sdk.internal.OperationPin.run(() -> {
+            PageRequest request = start == null ? PageRequest.first() : start;
+            List<T> out = new ArrayList<>();
+            while (true) {
+                Page<T> page = fetch.apply(request);
+                out.addAll(page.items());
+                int next = page.offset() + page.items().size();
+                if (page.items().isEmpty() || next >= page.total()) {
+                    return List.copyOf(out);
+                }
+                request = request.atOffset(next);
             }
-            request = request.atOffset(next);
-        }
+        });
     }
 }

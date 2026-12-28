@@ -193,6 +193,7 @@ public final class RolesApi {
      */
     public void assignToUser(java.util.UUID roleId, io.axiam.sdk.management.models.AssignRoleToUserRequest body) {
         final String operation = "roles.assign_to_user";
+        ManagementChecks.tenantScopeNotEmpty(operation, body);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         transport.send(operation, "POST",
                 "/api/v1/roles/{role_id}/users", "/api/v1/roles/" + roleId + "/users", query, body);
@@ -259,6 +260,7 @@ public final class RolesApi {
      */
     public void assignToGroup(java.util.UUID roleId, io.axiam.sdk.management.models.AssignRoleToGroupRequest body) {
         final String operation = "roles.assign_to_group";
+        ManagementChecks.tenantScopeNotEmpty(operation, body);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         transport.send(operation, "POST",
                 "/api/v1/roles/{role_id}/groups", "/api/v1/roles/" + roleId + "/groups", query, body);
@@ -389,6 +391,7 @@ public final class RolesApi {
      */
     public void assignToServiceAccount(java.util.UUID roleId, io.axiam.sdk.management.models.AssignRoleToServiceAccountRequest body) {
         final String operation = "roles.assign_to_service_account";
+        ManagementChecks.tenantScopeNotEmpty(operation, body);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         transport.send(operation, "POST",
                 "/api/v1/roles/{role_id}/service-accounts", "/api/v1/roles/" + roleId + "/service-accounts", query, body);

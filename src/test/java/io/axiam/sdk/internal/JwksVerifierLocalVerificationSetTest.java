@@ -68,7 +68,7 @@ class JwksVerifierLocalVerificationSetTest {
     void validTokenIsAccepted() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
 
             JWTClaimsSet claims = verifier.verifyAccessToken(signEdDsa(keyPair, validClaims().build()), TENANT);
 
@@ -82,7 +82,7 @@ class JwksVerifierLocalVerificationSetTest {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         AtomicInteger fetches = new AtomicInteger();
         try (MockWebServer server = startCountingJwksServer(keyPair, fetches)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
 
             AuthError e = assertThrows(
                     AuthError.class, () -> verifier.verifyAccessToken(unsignedAlgNoneToken(), TENANT));
@@ -97,7 +97,7 @@ class JwksVerifierLocalVerificationSetTest {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         AtomicInteger fetches = new AtomicInteger();
         try (MockWebServer server = startCountingJwksServer(keyPair, fetches)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             // HS256 whose kid names the published EdDSA key: the confusion
             // attack that would press the Ed25519 public key into service as
             // an HMAC secret if the token's own alg selected the algorithm.
@@ -115,7 +115,7 @@ class JwksVerifierLocalVerificationSetTest {
         OctetKeyPair published = generateEd25519KeyPair();
         OctetKeyPair foreign = new OctetKeyPairGenerator(Curve.Ed25519).keyID(KID).generate();
         try (MockWebServer server = startJwksServer(published)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
 
             assertThrows(
                     AuthError.class,
@@ -129,7 +129,7 @@ class JwksVerifierLocalVerificationSetTest {
     void expiredTokenIsRejected() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, validClaims().expirationTime(secondsFromNow(-3600)).build());
 
             AuthError e = assertThrows(AuthError.class, () -> verifier.verifyAccessToken(token, TENANT));
@@ -142,7 +142,7 @@ class JwksVerifierLocalVerificationSetTest {
     void tokenWithNoExpIsRejected() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             // No expirationTime() at all — a permanent credential (SEC-080).
             String token = signEdDsa(
                     keyPair,
@@ -182,7 +182,7 @@ class JwksVerifierLocalVerificationSetTest {
     void tokenWithANonNumericExpIsRejected() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
 
             for (Object badExp : List.of("not-a-number", "9999999999", Boolean.TRUE)) {
                 Map<String, Object> payload = new LinkedHashMap<>();
@@ -205,7 +205,7 @@ class JwksVerifierLocalVerificationSetTest {
     void futureNbfIsRejected() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, validClaims().notBeforeTime(secondsFromNow(3600)).build());
 
             AuthError e = assertThrows(AuthError.class, () -> verifier.verifyAccessToken(token, TENANT));
@@ -218,7 +218,7 @@ class JwksVerifierLocalVerificationSetTest {
     void absentNbfIsValid() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, validClaims().build());
 
             assertDoesNotThrow(() -> verifier.verifyAccessToken(token, TENANT));
@@ -229,7 +229,7 @@ class JwksVerifierLocalVerificationSetTest {
     void pastNbfIsValid() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, validClaims().notBeforeTime(secondsFromNow(-3600)).build());
 
             assertDoesNotThrow(() -> verifier.verifyAccessToken(token, TENANT));
@@ -242,7 +242,7 @@ class JwksVerifierLocalVerificationSetTest {
     void differentTenantIsRejected() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(
                     keyPair,
                     new JWTClaimsSet.Builder()
@@ -261,7 +261,7 @@ class JwksVerifierLocalVerificationSetTest {
     void tokenWithNoTenantIdIsRejected() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(
                     keyPair,
                     new JWTClaimsSet.Builder()
@@ -277,7 +277,7 @@ class JwksVerifierLocalVerificationSetTest {
     void noConfiguredTenantFailsClosed() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, validClaims().build());
 
             for (String noTenant : new String[] {null, "", "   "}) {
@@ -291,7 +291,7 @@ class JwksVerifierLocalVerificationSetTest {
     void nonStringTenantIdIsRejected() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("sub", "user-1");
             payload.put("tenant_id", 42);
@@ -308,7 +308,7 @@ class JwksVerifierLocalVerificationSetTest {
     void issuerNotConfiguredMeansNoIssuerCheck() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, validClaims().issuer("https://whoever.example").build());
 
             assertDoesNotThrow(() -> verifier.verifyAccessToken(token, TENANT));
@@ -322,7 +322,8 @@ class JwksVerifierLocalVerificationSetTest {
             JwksVerifier verifier = new JwksVerifier(
                     server.url("/").toString(),
                     new JwksVerifier.LocalVerificationPolicy(
-                            "https://axiam.example", null, JwksVerifier.DEFAULT_CLOCK_SKEW_SECONDS));
+                            "https://axiam.example", (String) null, JwksVerifier.DEFAULT_CLOCK_SKEW_SECONDS)
+                            .withAcceptAnyTenantAudience());
 
             String matching = signEdDsa(keyPair, validClaims().issuer("https://axiam.example").build());
             assertDoesNotThrow(() -> verifier.verifyAccessToken(matching, TENANT));
@@ -340,7 +341,7 @@ class JwksVerifierLocalVerificationSetTest {
     void audienceNotConfiguredMeansNoAudienceCheck() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, validClaims().audience("some-other-api").build());
 
             assertDoesNotThrow(() -> verifier.verifyAccessToken(token, TENANT));
@@ -386,7 +387,7 @@ class JwksVerifierLocalVerificationSetTest {
     void clockSkewAbsorbsAJustExpiredTokenAndAJustFutureNbf() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
 
             String justExpired = signEdDsa(keyPair, validClaims().expirationTime(secondsFromNow(-10)).build());
             assertDoesNotThrow(() -> verifier.verifyAccessToken(justExpired, TENANT));
@@ -401,7 +402,7 @@ class JwksVerifierLocalVerificationSetTest {
         for (long bad : new long[] {-1L, JwksVerifier.MAX_CLOCK_SKEW_SECONDS + 1, 86_400L}) {
             assertThrows(
                     IllegalArgumentException.class,
-                    () -> new JwksVerifier.LocalVerificationPolicy(null, null, bad),
+                    () -> new JwksVerifier.LocalVerificationPolicy(null, null, bad).withAcceptAnyTenantAudience(),
                     "skew " + bad + " must be refused");
         }
     }
@@ -424,7 +425,7 @@ class JwksVerifierLocalVerificationSetTest {
     void theOldCeilingIsNowRefused() {
         assertThrows(
                 IllegalArgumentException.class,
-                () -> new JwksVerifier.LocalVerificationPolicy(null, null, 300L),
+                () -> new JwksVerifier.LocalVerificationPolicy(null, null, 300L).withAcceptAnyTenantAudience(),
                 "a 300s leeway must no longer be accepted");
     }
 
@@ -433,7 +434,7 @@ class JwksVerifierLocalVerificationSetTest {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
             JwksVerifier verifier = new JwksVerifier(
-                    server.url("/").toString(), new JwksVerifier.LocalVerificationPolicy(null, null, 0L));
+                    server.url("/").toString(), new JwksVerifier.LocalVerificationPolicy(null, null, 0L).withAcceptAnyTenantAudience());
             String justExpired = signEdDsa(keyPair, validClaims().expirationTime(secondsFromNow(-10)).build());
 
             assertThrows(AuthError.class, () -> verifier.verifyAccessToken(justExpired, TENANT));
@@ -446,7 +447,7 @@ class JwksVerifierLocalVerificationSetTest {
     void signatureOnlyPrimitiveIsNamedToAdvertiseItsOmission() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             // No exp, foreign tenant: accepted by the raw primitive, which is
             // exactly why the SDK's own guards never call it.
             String token = signEdDsa(
@@ -569,7 +570,7 @@ class JwksVerifierLocalVerificationSetTest {
     void rule9UnboundTokenIsAcceptedWithOrWithoutACertificate() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, validClaims().build());
 
             assertDoesNotThrow(() -> verifier.verifySenderConstrained(token, TENANT, null));
@@ -581,7 +582,7 @@ class JwksVerifierLocalVerificationSetTest {
     void rule9BoundTokenIsAcceptedWithItsOwnCertificate() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, boundClaims(THUMBPRINT));
 
             JWTClaimsSet claims = verifier.verifySenderConstrained(token, TENANT, THUMBPRINT);
@@ -594,7 +595,7 @@ class JwksVerifierLocalVerificationSetTest {
     void rule9BoundTokenIsRejectedWithNoCertificate() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, boundClaims(THUMBPRINT));
 
             AuthError e = assertThrows(
@@ -607,7 +608,7 @@ class JwksVerifierLocalVerificationSetTest {
     void rule9BoundTokenIsRejectedWithADifferentCertificate() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, boundClaims(THUMBPRINT));
 
             AuthError e = assertThrows(
@@ -651,7 +652,7 @@ class JwksVerifierLocalVerificationSetTest {
     void rule9VerifyAccessTokenRefusesABoundTokenItHasNoEvidenceFor() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair();
         try (MockWebServer server = startJwksServer(keyPair)) {
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String bound = signEdDsa(keyPair, boundClaims(THUMBPRINT));
             String unbound = signEdDsa(keyPair, validClaims().build());
 

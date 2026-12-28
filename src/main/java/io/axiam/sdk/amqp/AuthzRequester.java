@@ -264,6 +264,10 @@ public final class AuthzRequester implements AutoCloseable {
     /**
      * The seam between the requester and a broker: it declares the private reply queue and publishes
      * requests. {@link #forChannel(Channel)} is the RabbitMQ implementation; a test supplies a fake.
+     *
+     * <p>A transport that replies to a NAMED queue (neither a broker-named {@code amq.gen-…} one
+     * nor direct reply-to) needs the operator to list that queue in the server's
+     * {@code AXIAM__AMQP__AUTHZ_REPLY_QUEUES}, or every check times out (CONTRACT.md §8 rule 5).
      */
     public interface Transport {
 

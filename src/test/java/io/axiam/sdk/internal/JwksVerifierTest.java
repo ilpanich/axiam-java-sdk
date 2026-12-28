@@ -51,7 +51,7 @@ class JwksVerifierTest {
             server.enqueue(jwksResponse(keyPair.toPublicJWK()));
             server.start();
 
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, claims("tenant-a"));
 
             JWTClaimsSet result = verifier.verifySignatureOnlyUnchecked(token);
@@ -71,7 +71,7 @@ class JwksVerifierTest {
             server.enqueue(jwksResponse(keyPair.toPublicJWK()));
             server.start();
 
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String hs256Token = signHs256("some-shared-secret-key-material-32b", claims("tenant-a"));
 
             assertThrows(AuthError.class, () -> verifier.verifySignatureOnlyUnchecked(hs256Token));
@@ -111,7 +111,7 @@ class JwksVerifierTest {
             server.enqueue(jwksResponse(keyPair.toPublicJWK()));
             server.start();
 
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, claims("tenant-a"));
 
             assertDoesNotThrow(() -> verifier.verifySignatureOnlyUnchecked(token));
@@ -138,7 +138,7 @@ class JwksVerifierTest {
             });
             server.start();
 
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, claims("tenant-a"));
 
             int threadCount = 8;

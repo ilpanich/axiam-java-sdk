@@ -51,6 +51,8 @@ class CsrfInterceptorTest {
             OkHttpClient client = new OkHttpClient.Builder()
                     .cookieJar(new JavaNetCookieJar(cookieManager))
                     .addInterceptor(new AuthInterceptor(guard, session))
+                    // as AxiamClient wires it: the CSRF token is stored below the cookie handling
+                    .addNetworkInterceptor(session::guardSessionCookies)
                     .build();
             session.attachHttpClient(client);
 

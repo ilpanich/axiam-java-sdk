@@ -35,7 +35,7 @@ class JwksVerifierExtraTest {
     @Test
     void malformedTokenThrowsAuthErrorWithoutTouchingTheServer() {
         // Parse fails before any JWKS lookup, so no server is needed at all.
-        JwksVerifier verifier = new JwksVerifier("http://localhost:1");
+        JwksVerifier verifier = new JwksVerifier("http://localhost:1", JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
         assertThrows(AuthError.class, () -> verifier.verifySignatureOnlyUnchecked("this-is-not-a-jwt"));
         assertThrows(AuthError.class, () -> verifier.verifySignatureOnlyUnchecked("only.two"));
     }
@@ -56,7 +56,7 @@ class JwksVerifierExtraTest {
             });
             server.start();
 
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(signing, claims("tenant-a"));
 
             AuthError error = assertThrows(AuthError.class, () -> verifier.verifySignatureOnlyUnchecked(token));
@@ -76,7 +76,7 @@ class JwksVerifierExtraTest {
             server.enqueue(jwksResponse(keyB.toPublicJWK()));
             server.start();
 
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyA, claims("tenant-a"));
 
             AuthError error = assertThrows(AuthError.class, () -> verifier.verifySignatureOnlyUnchecked(token));
@@ -93,7 +93,7 @@ class JwksVerifierExtraTest {
             server.enqueue(new MockResponse().setResponseCode(500).setBody("boom"));
             server.start();
 
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(signing, claims("tenant-a"));
 
             // A 500 on the JWKS endpoint makes RemoteJWKSet#get raise a
@@ -117,7 +117,7 @@ class JwksVerifierExtraTest {
             });
             server.start();
 
-            JwksVerifier verifier = new JwksVerifier(server.url("/").toString());
+            JwksVerifier verifier = new JwksVerifier(server.url("/").toString(), JwksVerifier.LocalVerificationPolicy.defaults().withAcceptAnyTenantAudience());
             String token = signEdDsa(keyPair, claims("tenant-a"));
 
             JWTClaimsSet first = verifier.verifySignatureOnlyUnchecked(token);

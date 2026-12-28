@@ -59,6 +59,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class DpopVerifier {
 
+    // The window's end is inclusive and judged by the request's clock: the entry outlasts it.
+    private static final Duration REPLAY_MARGIN = Duration.ofSeconds(5);
+
     /**
      * §21.7.2 check 7 — the {@code iat} acceptance window, applied in <b>both</b>
      * directions. RFC 9449 recommends a small window without fixing a number; 60 seconds is
@@ -288,10 +291,11 @@ public final class DpopVerifier {
         // suspect as a stale one: it is how a one-sided skew allowance becomes a long-lived
         // proof.
         Object iatRaw = claims.get("iat");
-        if (!(iatRaw instanceof Number iatNum)) {
-            throw new AuthError("DPoP proof iat must be a number");
+        // §10.1 "Time claims"; outside the range Instant or longValue() would throw or wrap.
+        if (!(iatRaw instanceof Number iatNum && TimeClaims.isNumericDate(iatNum))) {
+            throw new AuthError("DPoP proof iat must be a number of seconds since the epoch");
         }
-        Instant iat = Instant.ofEpochSecond(iatNum.longValue());
+        Instant iat = Instant.ofEpochSecond((long) Math.ceil(iatNum.doubleValue()));
         Instant now = request.now() == null ? Instant.now() : request.now();
         Duration leeway = request.leeway() == null ? IAT_LEEWAY : request.leeway();
         if (Duration.between(iat, now).abs().compareTo(leeway) > 0) {
@@ -326,7 +330,7 @@ public final class DpopVerifier {
         if (!(jti instanceof String jtiStr) || jtiStr.isEmpty()) {
             throw new AuthError("DPoP proof is missing a non-empty jti");
         }
-        if (!jtiStore.claim(jtiStr, iat.plus(leeway))) {
+        if (!jtiStore.claim(jtiStr, iat.plus(leeway).plus(REPLAY_MARGIN))) {
             throw new AuthError("DPoP proof jti has already been used (replay)");
         }
 

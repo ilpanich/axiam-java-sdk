@@ -18,8 +18,29 @@ import java.util.UUID;
  * @param externalAccount    the provider-side account, as the server renders it
  * @param externalEmail      the provider's email, when it reported one
  * @param createdAt          when the link was made, as the server wrote it
+ * @param canStepUp          whether a new sign-in at this provider can confirm a change
+ *                           (contract 1.75); {@code null} from an older server means unknown
  */
 public record LinkedProvider(UUID id, UUID federationConfigId, String providerName,
                              String providerKind, String externalAccount,
-                             @Nullable String externalEmail, String createdAt) {
+                             @Nullable String externalEmail, String createdAt,
+                             @Nullable Boolean canStepUp) {
+
+    /**
+     * The members a server older than AXIAM 1.8.0 answers.
+     *
+     * @param id                 the link's id
+     * @param federationConfigId the provider
+     * @param providerName       the provider's display name
+     * @param providerKind       the provider's kind
+     * @param externalAccount    the linked provider account
+     * @param externalEmail      the email the provider reported, or {@code null}
+     * @param createdAt          when the link was made
+     */
+    public LinkedProvider(UUID id, UUID federationConfigId, String providerName,
+                          String providerKind, String externalAccount,
+                          @Nullable String externalEmail, String createdAt) {
+        this(id, federationConfigId, providerName, providerKind, externalAccount, externalEmail,
+                createdAt, null);
+    }
 }

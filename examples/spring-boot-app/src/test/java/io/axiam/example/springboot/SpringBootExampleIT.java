@@ -12,7 +12,9 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
 import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -44,7 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SpringBootExampleIT {
 
-    private static final String CONFIGURED_TENANT = "example-tenant";
+    private static final String CONFIGURED_TENANT = "11111111-1111-4111-8111-111111111111";
 
     private static MockWebServer jwksServer;
     private static OctetKeyPair keyPair;
@@ -53,15 +55,19 @@ class SpringBootExampleIT {
     static void axiamProperties(DynamicPropertyRegistry registry) throws Exception {
         keyPair = new OctetKeyPairGenerator(Curve.Ed25519).keyID("key-1").generate();
         jwksServer = new MockWebServer();
-        // Enqueue generously — RemoteJWKSet may re-fetch across the
-        // multiple HTTP requests this test class issues.
-        for (int i = 0; i < 8; i++) {
-            jwksServer.enqueue(jwksResponse(keyPair.toPublicJWK()));
-        }
+        jwksServer.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) {
+                String path = request.getPath() == null ? "" : request.getPath();
+                return path.startsWith("/api/v1/auth/device")
+                        ? ServiceAccountStub.signedIn() : jwksResponse(keyPair.toPublicJWK());
+            }
+        });
         jwksServer.start();
 
         registry.add("axiam.base-url", () -> jwksServer.url("/").toString());
         registry.add("axiam.tenant-id", () -> CONFIGURED_TENANT);
+        ServiceAccountStub.register(registry);
     }
 
     @AfterAll
@@ -107,6 +113,13 @@ class SpringBootExampleIT {
     }
 
     @Test
+    void csrfProtectionStaysOnForARequestWithoutAnAxiamBearerToken() {
+        client().post().uri("/public/anything")
+                .exchange()
+                .expectStatus().isForbidden();
+    }
+
+    @Test
     void protectedEndpointRejectsValidSignatureWrongTenantToken() throws Exception {
         // Validly signed by the SAME key/JWKS, but minted for a different
         // tenant — proves the cross-tenant replay defense (T-20-07) is wired
@@ -123,6 +136,7 @@ class SpringBootExampleIT {
         return new JWTClaimsSet.Builder()
                 .subject("user-1")
                 .claim("tenant_id", tenantId)
+                .audience("axiam:user")
                 .claim("scope", "users:read users:write")
                 .expirationTime(new Date(System.currentTimeMillis() + expiresInMillis))
                 .build();

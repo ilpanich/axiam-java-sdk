@@ -6,6 +6,10 @@ import io.axiam.sdk.oidc.MemoryOidcStateStore;
 import io.axiam.sdk.oidc.OidcStateStore;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.core.env.Environment;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,7 +20,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -28,6 +31,8 @@ import org.springframework.web.servlet.function.ServerResponse;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
 
 /**
  * Zero-config Spring Boot auto-registration for {@link AxiamAuthenticationFilter}
@@ -63,24 +68,23 @@ public class AxiamAutoConfiguration {
      * Builds the default {@link AxiamAuthenticationFilter} bean from {@code axiam.base-url}/
      * {@code axiam.tenant-id}, unless the consuming application already defines its own.
      *
-     * <p>The CONTRACT.md &sect;10.1 rule 5&ndash;7 settings are read from three
-     * <strong>optional</strong> properties. Rules 5 and 6 are conditional
-     * ("checked when the SDK is configured with an expected value; absent
-     * configuration means no check"), so {@code axiam.expected-issuer} and
-     * {@code axiam.expected-audience} default to blank &rarr; unset, and no
-     * issuer or audience is ever assumed. {@code axiam.clock-skew-seconds}
-     * defaults to the RECOMMENDED
+     * <p>The CONTRACT.md &sect;10.1 settings are read from properties. <strong>Exactly one</strong>
+     * of {@code axiam.expected-audience} (one value, a comma-separated value or a YAML list)
+     * and {@code axiam.accept-any-tenant-audience=true} is required, or the context fails to
+     * start (contract 1.75); no audience is ever assumed. {@code axiam.accept-permission-tokens}
+     * (default {@code false}) admits permission tokens (RPTs), for a resource server that enforces
+     * their permissions. {@code axiam.expected-issuer} is optional.
+     * {@code axiam.clock-skew-seconds} defaults to
      * {@link JwksVerifier#DEFAULT_CLOCK_SKEW_SECONDS} and is bounded by
-     * {@link JwksVerifier#MAX_CLOCK_SKEW_SECONDS} (rule 7 forbids an
-     * operator-settable unbounded leeway), so an out-of-range value fails
-     * context startup rather than silently widening acceptance.
+     * {@link JwksVerifier#MAX_CLOCK_SKEW_SECONDS}, so an out-of-range value fails context startup.
      *
      * @param baseUrl          the AXIAM server base URL ({@code axiam.base-url} property)
      * @param tenantId         the configured tenant identifier ({@code axiam.tenant-id} property)
      * @param expectedIssuer   the expected {@code iss} ({@code axiam.expected-issuer} property);
      *                         blank means the {@code iss} claim is not checked
-     * @param expectedAudience the expected {@code aud} ({@code axiam.expected-audience} property);
-     *                         blank means the {@code aud} claim is not checked
+     * @param environment      where the expected audiences ({@code axiam.expected-audience}) are bound from
+     * @param acceptAnyTenantAudience the audience opt-out ({@code axiam.accept-any-tenant-audience})
+     * @param acceptPermissionTokens  the RPT opt-in ({@code axiam.accept-permission-tokens})
      * @param clockSkewSeconds the &sect;10.1 rule 7 leeway in seconds
      *                         ({@code axiam.clock-skew-seconds} property)
      * @param customCaPath     path of a PEM CA bundle the JWKS fetch also trusts
@@ -94,13 +98,20 @@ public class AxiamAutoConfiguration {
             @Value("${axiam.base-url}") String baseUrl,
             @Value("${axiam.tenant-id}") String tenantId,
             @Value("${axiam.expected-issuer:}") String expectedIssuer,
-            @Value("${axiam.expected-audience:}") String expectedAudience,
+            Environment environment,
+            @Value("${axiam.accept-any-tenant-audience:false}") boolean acceptAnyTenantAudience,
+            @Value("${axiam.accept-permission-tokens:false}") boolean acceptPermissionTokens,
             @Value("${axiam.clock-skew-seconds:60}") long clockSkewSeconds,
             @Value("${axiam.custom-ca-path:}") String customCaPath) {
         JwksVerifier.LocalVerificationPolicy policy = new JwksVerifier.LocalVerificationPolicy(
                 expectedIssuer.isBlank() ? null : expectedIssuer,
-                expectedAudience.isBlank() ? null : expectedAudience,
-                clockSkewSeconds);
+                // Binder, not @Value: a YAML list arrives as indexed keys, which @Value does not see.
+                Binder.get(environment).bind("axiam.expected-audience", Bindable.listOf(String.class))
+                        .map(values -> values.stream().map(String::trim).toList())
+                        .orElse(List.of()),
+                clockSkewSeconds,
+                acceptAnyTenantAudience,
+                acceptPermissionTokens);
         byte[] customCaPem = readCustomCa(customCaPath);
         return new AxiamAuthenticationFilter(
                 new JwksVerifier(baseUrl, policy, null, customCaPem, null, null), tenantId);
@@ -122,6 +133,9 @@ public class AxiamAutoConfiguration {
      * Builds a default {@link SecurityFilterChain} requiring authentication for every
      * request via {@code filter}, unless the consuming application already defines its own.
      *
+     * <p>Spring Security's CSRF protection stays on for every request that presents no AXIAM
+     * credential (no {@code Authorization: Bearer} header and no {@code axiam_access} cookie),
+     * and for a {@code POST /logout} with only the cookie.
      * @param http   the {@code HttpSecurity} builder to configure
      * @param filter the {@link AxiamAuthenticationFilter} bean to register
      * @return the default {@link SecurityFilterChain}
@@ -132,15 +146,14 @@ public class AxiamAutoConfiguration {
     public SecurityFilterChain axiamSecurityFilterChain(HttpSecurity http, AxiamAuthenticationFilter filter)
             throws Exception {
         http
-                // Spring's own CSRF token protects Spring's session-cookie auth,
-                // which this app does not use. AxiamAuthenticationFilter enforces
-                // its OWN cookie double-submit check (X-CSRF-Token vs axiam_csrf,
-                // CONTRACT.md §3) for any request authenticated via the
-                // axiam_access cookie — see the filter's class Javadoc. Enabling
-                // Spring's CSRF filter here would 403 legitimate Bearer-token
-                // requests (which never carry a Spring CSRF token) without adding
-                // any protection the filter doesn't already provide.
-                .csrf(AbstractHttpConfigurer::disable)
+                // CONTRACT.md §3a: a request carrying an AXIAM credential is this
+                // filter's to protect — a Bearer header cannot be set cross-site,
+                // and an axiam_access cookie is held to the X-CSRF-Token /
+                // axiam_csrf double-submit check — so Spring's CSRF token is not
+                // asked of it. POST /logout is the exception for the cookie: LogoutFilter
+                // answers it before this filter runs. Every other request (the application's own session,
+                // for one) keeps Spring Security's CSRF protection.
+                .csrf(csrf -> csrf.ignoringRequestMatchers(AxiamAuthenticationFilter::exemptFromSpringCsrf))
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
                 .addFilterBefore(filter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
@@ -166,6 +179,11 @@ public class AxiamAutoConfiguration {
         /** Creates the nested MVC configuration (instantiated by Spring, not user code). */
         public AxiamAuthorizationMvcConfiguration() {
         }
+
+        // a field, not a parameter: the bean method keeps its public signature
+        @Autowired
+        @Qualifier("axiamOidcClient")
+        private @Nullable ObjectProvider<AxiamClient> oidcClient;
 
         /**
          * Builds a default {@link AxiamClient} for the &sect;11 interceptor from
@@ -200,7 +218,8 @@ public class AxiamAutoConfiguration {
          * {@code axiam.oidc.enabled=true} a second {@link AxiamClient},
          * {@code axiamOidcClient}, exists as well, so injection by type alone
          * would be ambiguous. Without an {@code axiamClient} bean the
-         * consumer's single {@link AxiamClient}, whatever its name, is used.
+         * consumer's single {@link AxiamClient}, whatever its name, is used;
+         * {@code axiamOidcClient} is used only when there is no other.
          *
          * @param axiamClient the bean named {@code axiamClient}, if any
          * @param anyClient   every {@link AxiamClient} bean, for a consumer-defined one under another name
@@ -211,7 +230,13 @@ public class AxiamAutoConfiguration {
         public WebMvcConfigurer axiamAuthorizationWebMvcConfigurer(
                 @Qualifier("axiamClient") ObjectProvider<AxiamClient> axiamClient,
                 ObjectProvider<AxiamClient> anyClient) {
-            return authorizationWebMvcConfigurer(axiamClient.getIfAvailable(anyClient::getObject));
+            return authorizationWebMvcConfigurer(axiamClient.getIfAvailable(() -> {
+                AxiamClient oidc = oidcClient == null ? null : oidcClient.getIfAvailable();
+                List<AxiamClient> others = anyClient.stream().filter(client -> client != oidc).toList();
+                // Several (or none but the OIDC one): by type, which honours @Primary and names
+                // the candidates when it cannot choose.
+                return others.size() == 1 ? others.get(0) : anyClient.getObject();
+            }));
         }
 
         /** The &sect;11 interceptor registration over {@code client}. */
@@ -240,7 +265,8 @@ public class AxiamAutoConfiguration {
      * (optional — confidential clients only), {@code axiam.oidc.redirect-uri}
      * (required), {@code axiam.oidc.login-path}/{@code axiam.oidc.callback-path}
      * (default {@code /oidc/login}/{@code /oidc/callback}), {@code axiam.oidc.scope},
-     * and {@code axiam.oidc.success-redirect}. Builds its own {@link AxiamClient}
+     * {@code axiam.oidc.success-redirect} and {@code axiam.oidc.tenant-id} (the tenant UUID, needed
+     * when {@code axiam.tenant-id} is a slug). Builds its own {@link AxiamClient}
      * bean (named {@code axiamOidcClient}, distinct from
      * {@link AxiamAuthorizationMvcConfiguration}'s {@code axiamClient} — the
      * two auto-configurations are independent and, if both are enabled without
@@ -255,6 +281,11 @@ public class AxiamAutoConfiguration {
         /** Creates the nested OIDC configuration (instantiated by Spring, not user code). */
         public AxiamOidcMvcConfiguration() {
         }
+
+        // the tenant UUID of the code exchange, blank for the client's own (§12.8 rule 5); a
+        // field, so that the routes bean method keeps its public signature
+        @Value("${axiam.oidc.tenant-id:}")
+        private String exchangeTenantId = "";
 
         /**
          * Builds the OIDC-configured {@link AxiamClient} bean, unless the
@@ -328,6 +359,9 @@ public class AxiamAutoConfiguration {
                     scope.isBlank() ? null : scope,
                     successRedirect.isBlank() ? null : successRedirect,
                     null);
+            if (!exchangeTenantId.isBlank()) {
+                options = options.withTenantId(UUID.fromString(exchangeTenantId.trim()));
+            }
             return AxiamOidcLoginRoutes.routes(client, store, options);
         }
     }

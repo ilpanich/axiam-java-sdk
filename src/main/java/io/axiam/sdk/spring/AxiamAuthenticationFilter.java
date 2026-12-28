@@ -9,6 +9,7 @@ import io.axiam.sdk.errors.AuthError;
 import io.axiam.sdk.errors.AuthzError;
 import io.axiam.sdk.internal.JwksVerifier;
 import io.axiam.sdk.mcp.Mcp;
+import io.axiam.sdk.oidc.RptPermission;
 import io.axiam.sdk.mcp.McpGuardChallenges;
 
 import jakarta.servlet.FilterChain;
@@ -19,9 +20,13 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.jspecify.annotations.Nullable;
 
+import org.springframework.http.HttpMethod;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -32,6 +37,7 @@ import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Spring Security {@code OncePerRequestFilter} that locally verifies the
@@ -67,7 +73,12 @@ import java.util.Set;
  * weaker guard, it is not a guard. On success, an {@code Authentication} is
  * built from the verified subject, with roles from the {@code roles} claim and scopes
  * (under {@code SCOPE_}) from the {@code scope} claim, and set on
- * {@code SecurityContextHolder}.
+ * a {@code SecurityContext} of this request's own.
+ *
+ * <p><strong>That identity belongs to the request, never to the session.</strong> The filter
+ * neither changes the context it finds (which may be the HTTP session's) nor saves one, and
+ * restores what it found after the chain. Async and error dispatches of the same request verify
+ * the token again. Send the token on every request.
  *
  * <p>{@link AuthError} maps to HTTP 401, {@link AuthzError} maps to HTTP
  * 403, both via a standardized JSON error body ({@link #writeJsonError}) —
@@ -85,9 +96,10 @@ import java.util.Set;
  * same-site deployment where {@code axiam_access} reaches this app, the
  * non-{@code httpOnly} {@code axiam_csrf} cookie does too. This mirrors,
  * locally, the same double-submit check the AXIAM server performs on its
- * own endpoints (&sect;3) — {@code AxiamAutoConfiguration} disables Spring
- * Security's own CSRF filter specifically because this filter now covers
- * that ground for cookie-sourced requests.
+ * own endpoints (&sect;3) — {@code AxiamAutoConfiguration} therefore exempts
+ * requests carrying a Bearer header or an {@code axiam_access} cookie, and only
+ * those, from Spring Security's own CSRF filter; on {@code POST /logout}, which
+ * this filter never sees, only a Bearer header is exempt.
  *
  * <p><strong>MCP resource-server challenge (CONTRACT.md &sect;28, opt-in):</strong>
  * pass {@code resourceMetadataUrl} to {@link #AxiamAuthenticationFilter(JwksVerifier, String, String)}
@@ -120,6 +132,9 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
     private static final String BEARER_PREFIX = "Bearer ";
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS");
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static final RequestMatcher LOGOUT =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/logout");
 
     private final JwksVerifier jwksVerifier;
     private final String configuredTenantId;
@@ -162,8 +177,25 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             JwksVerifier jwksVerifier, String configuredTenantId, @Nullable String resourceMetadataUrl) {
         this.jwksVerifier = jwksVerifier;
         this.configuredTenantId = configuredTenantId;
+        // §10.1 (contract 1.75): no audience decision is a start-up failure, not a per-request 401.
+        jwksVerifier.policy().requireAudienceDecision("AxiamAuthenticationFilter");
         this.mcpChallenges = Mcp.mcpGuardChallenges(
                 resourceMetadataUrl, jwksVerifier.policy().expectedAudience(), "AxiamAuthenticationFilter");
+    }
+
+    /**
+     * {@code false}: an async dispatch is authenticated from the request's token again. Spring
+     * Security would otherwise load the HTTP session's own identity for it.
+     */
+    @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return false;
+    }
+
+    /** {@code false}, for the same reason as {@link #shouldNotFilterAsyncDispatch()}. */
+    @Override
+    protected boolean shouldNotFilterErrorDispatch() {
+        return false;
     }
 
     @Override
@@ -223,8 +255,18 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             JWTClaimsSet claims = jwksVerifier.verifySenderConstrained(
                     token, configuredTenantId, peerCertificateThumbprint(request));
 
-            SecurityContextHolder.getContext().setAuthentication(authenticationFor(claims));
-            chain.doFilter(request, response);
+            // A context of this request's own. The one in the holder may be the very object the
+            // application's HTTP session holds: setting the authentication on it would put the
+            // token's identity into the session, past the token's expiry and into other requests.
+            Supplier<SecurityContext> previous = SecurityContextHolder.getDeferredContext();
+            SecurityContext context = SecurityContextHolder.createEmptyContext();
+            context.setAuthentication(authenticationFor(claims, jwksVerifier.permissions(claims)));
+            SecurityContextHolder.setContext(context);
+            try {
+                chain.doFilter(request, response);
+            } finally {
+                SecurityContextHolder.setDeferredContext(previous);
+            }
         } catch (AuthzError e) {
             // §28.5 rule 5: this 403 is not a §11 no_grant scope denial — no header.
             writeJsonError(response, HttpServletResponse.SC_FORBIDDEN, e.getMessage());
@@ -257,7 +299,13 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
      * derived from {@code scope} into a role, and a {@code roles} claim that is not a JSON array
      * of strings is treated as absent.
      */
-    private static AxiamAuthentication authenticationFor(JWTClaimsSet claims) {
+    private static AxiamAuthentication authenticationFor(
+            JWTClaimsSet claims, @Nullable List<RptPermission> permissions) {
+        if (permissions != null) {
+            // §11.2 rule 12: a permission token carries no role or scope, so nothing that reads
+            // authorities (hasRole, @PreAuthorize) can be satisfied by one.
+            return new AxiamAuthentication(claims.getSubject(), List.of(), null, List.of(), permissions);
+        }
         List<String> roles = rolesClaim(claims);
         List<String> scopes = scopeClaim(claims);
         List<GrantedAuthority> authorities = new ArrayList<>();
@@ -269,7 +317,7 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
         for (String scope : scopes) {
             authorities.add(new SimpleGrantedAuthority("SCOPE_" + scope));
         }
-        return new AxiamAuthentication(claims.getSubject(), authorities, roles, scopes);
+        return new AxiamAuthentication(claims.getSubject(), authorities, roles, scopes, null);
     }
 
     /** The {@code roles} claim, or {@code null} when absent or not a JSON array of non-blank strings. */
@@ -320,6 +368,18 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             }
         }
         return null;
+    }
+
+    /**
+     * Whether {@code request} carries a credential whose cross-site protection Spring's CSRF token
+     * is not needed for (&sect;3a): a Bearer token, or an {@code axiam_access} cookie on a request
+     * this filter sees and checks itself. {@code POST /logout} is answered by Spring Security's
+     * {@code LogoutFilter} before this filter runs, so a cookie alone exempts nothing there. The
+     * same extraction as {@link #doFilterInternal}, so the two cannot disagree.
+     */
+    static boolean exemptFromSpringCsrf(HttpServletRequest request) {
+        Credential credential = extractToken(request);
+        return credential != null && !(credential.fromCookie() && LOGOUT.matches(request));
     }
 
     /** A verified-candidate token plus whether it was sourced from the {@code axiam_access} cookie. */

@@ -1,5 +1,7 @@
 package io.axiam.sdk.errors;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * HTTP 404 on the CONTRACT.md &sect;27 management surface: the resource does
  * not exist, <em>or</em> it belongs to another tenant.
@@ -26,6 +28,20 @@ public final class NotFoundError extends AuthzError {
     public NotFoundError(String operation, String message) {
         super(message);
         this.operation = operation;
+    }
+
+    /**
+     * Creates a {@code NotFoundError} that carries the body's {@code error} member.
+     *
+     * @param operation the registry operation that found nothing
+     * @param message   the full, caller-facing description
+     * @param errorCode the {@code error} member of the {@code 404} body, or {@code null}; AXIAM's
+     *                  own {@code 404} carries {@code not_found}, a proxy's or an ingress's page
+     *                  carries none and says nothing about the resource ({@link #errorCode()})
+     */
+    public NotFoundError(String operation, String message, @Nullable String errorCode) {
+        this(operation, message);
+        attach(errorCode, null, null);
     }
 
     /**

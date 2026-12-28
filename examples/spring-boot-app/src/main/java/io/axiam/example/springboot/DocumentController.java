@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
  * registers {@link io.axiam.sdk.spring.AxiamAuthorizationInterceptor}, which
  * runs after {@link io.axiam.sdk.spring.AxiamAuthenticationFilter} has
  * authenticated the request and checks the annotated permission for the
- * authenticated user (401 unauthenticated, 403 denied, 400 for a
+ * authenticated user, with the service account of {@link ServiceAccountConfig} asking (401 unauthenticated, 403 denied, 400 for a
  * missing/non-UUID {@code id}, 503 if the authz service is unreachable).
  */
 @RestController

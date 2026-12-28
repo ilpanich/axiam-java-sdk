@@ -49,8 +49,9 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class SessionState {
 
-    private static final String ACCESS_COOKIE = "axiam_access";
-    private static final String REFRESH_COOKIE = "axiam_refresh";
+    static final String ACCESS_COOKIE = "axiam_access";
+    private static final String LOGOUT_PATH = "/api/v1/auth/logout";
+    static final String REFRESH_COOKIE = "axiam_refresh";
 
     /** The refresh endpoint path — special-cased by {@code AuthInterceptor}/
      * {@code AuthAuthenticator} so a refresh call can never recursively
@@ -87,6 +88,29 @@ public final class SessionState {
     private final @Nullable UUID configuredOrgId;
 
     private final AtomicReference<String> csrfToken = new AtomicReference<>();
+    // CONTRACT.md §9 rule 8: every write of the jar, the generation and the CSRF token that a
+    // response or a sign-in makes happens under this lock.
+    private final Object commitLock = new Object();
+    private long generation;
+    // How many times logout or close ran: a sign-in started before one adopts nothing.
+    private long endings;
+    private boolean signInStarted;
+    // §9 rule 8: sign-ins are ordered by when they were started, not by when they finish.
+    private long signInsStarted;
+    private long lastAdopted;
+    // §5.2.2 rule 2: the tenant of the signed-in principal's record, held for this session only.
+    private final AtomicReference<@Nullable UUID> principalTenant = new AtomicReference<>();
+    // The refresh on the wire, for a logout that must not spend the same token again.
+    private @Nullable RefreshAttempt inFlight;
+    private volatile Runnable credentialsChanged = () -> { };
+    // §9 rule 9: the last access token seen in the jar, for a refresh after the cookie expired.
+    private volatile @Nullable Seen lastAccess;
+    // Set by logout and close, until a credential arrives.
+    private volatile boolean signedOut;
+    private volatile boolean clientCertificate;
+
+    private record Seen(long generation, String token) {
+    }
     // CONTRACT.md §6.1 rules 6-10 (contract 1.51): the mTLS device login's
     // token. Unlike every other credential this session holds, it never
     // arrives as a Set-Cookie — adopting it means AuthInterceptor sends it as
@@ -193,6 +217,28 @@ public final class SessionState {
      * @return the configured organization UUID, or {@code null} if none/a slug was configured instead */
     public @Nullable UUID configuredOrgId() {
         return configuredOrgId;
+    }
+
+    /** The requests that carry a one-time token, code or proof. */
+    private static final List<String> ONE_TIME_PROOF_PATHS = List.of(
+            "/api/v1/auth/mfa/confirm",
+            "/api/v1/auth/mfa/setup/enroll",
+            "/api/v1/auth/webauthn/register/finish",
+            "/api/v1/auth/webauthn/authenticate/start",
+            "/api/v1/auth/verify-email",
+            "/api/v1/auth/reset/context",
+            "/api/v1/auth/reset/confirm",
+            "/api/v1/users/me/federation-links/complete");
+
+    /**
+     * Whether a request to this path carries a one-time token, code or proof. A {@code 401} to
+     * one is not replayed: the proof has been presented.
+     *
+     * @param encodedPath the request's encoded path
+     * @return whether the §9 guard must leave its {@code 401} alone
+     */
+    public static boolean isOneTimeProofPath(String encodedPath) {
+        return ONE_TIME_PROOF_PATHS.stream().anyMatch(encodedPath::endsWith);
     }
 
     /**
@@ -342,7 +388,213 @@ public final class SessionState {
      */
     public @Nullable String cachedAccessToken() {
         String adopted = adoptedAccessToken.get();
-        return adopted != null ? adopted : cookieValue(ACCESS_COOKIE);
+        if (adopted != null) {
+            signedOut = false;
+            return adopted;
+        }
+        long seenUnder = sessionGeneration();
+        String cookie = cookieValue(ACCESS_COOKIE);
+        if (cookie != null) {
+            signedOut = false;
+            lastAccess = new Seen(seenUnder, cookie);
+        }
+        return cookie;
+    }
+
+    /**
+     * The access token a refresh starts from: the current one, or, when its cookie has expired out
+     * of the jar (its {@code Max-Age} is the token's lifetime), the last one seen in this session.
+     *
+     * @return {@code null} when this session never held one, or was replaced, logged out or closed
+     */
+    public @Nullable String refreshableAccessToken() {
+        String current = cachedAccessToken();
+        if (current != null) {
+            return current;
+        }
+        Seen seen = lastAccess;
+        return seen == null || seen.generation() != sessionGeneration() ? null : seen.token();
+    }
+
+    /**
+     * Forgets every credential of this session (CONTRACT.md &sect;9 rule 9): the cookies at every
+     * path, the CSRF token and an adopted device token. Called by logout, whatever the server
+     * answered, and by close.
+     */
+    public void signOut() {
+        synchronized (commitLock) {
+            endings++;
+            // A client that never held or asked for a session has nothing to be signed out of.
+            if (signInStarted || lastAccess != null
+                    || !cookieManager.getCookieStore().getCookies().isEmpty()) {
+                signedOut = true;
+            }
+            clear();
+            cookieManager.getCookieStore().removeAll();
+            lastAccess = null;
+        }
+    }
+
+    /**
+     * Logout: detaches the session's credentials and clears the client, in one step, before
+     * anything is sent (CONTRACT.md &sect;9 rule 9).
+     *
+     * @return what the logout request is to be made with
+     */
+    public @Nullable Departure depart() {
+        synchronized (commitLock) {
+            // §6.1 rule 11: a device-certificate token names no session at the server, so there is
+            // nothing to send: the token is discarded here and that is the whole logout.
+            if (adoptedAccessToken.get() != null) {
+                signOut();
+                return null;
+            }
+            String access = cachedAccessToken();
+            Claims claims = access == null ? null : decodeUnverifiedClaims(access);
+            boolean usable = access != null && (claims == null || claims.exp() <= 0
+                    || claims.exp() * 1000L > System.currentTimeMillis());
+            String expired = refreshableAccessToken();
+            Claims session = expired == null ? null : decodeUnverifiedClaims(expired);
+            UUID org = session == null ? null : resolveOrgId(session);
+            okhttp3.JavaNetCookieJar jar = new okhttp3.JavaNetCookieJar(cookieManager);
+            Departure departure = new Departure(access, usable, csrfToken.get(),
+                    jar.loadForRequest(okhttp3.HttpUrl.get(baseUrl + LOGOUT_PATH)),
+                    jar.loadForRequest(okhttp3.HttpUrl.get(baseUrl + REFRESH_PATH)),
+                    session == null ? null : session.tenantId(),
+                    org == null ? null : org.toString(),
+                    inFlight == null ? null : inFlight.answer);
+            inFlight = null;
+            signOut();
+            return departure;
+        }
+    }
+
+    /**
+     * Sets what runs, inside the same step, whenever the session's credentials are replaced or
+     * refreshed (CONTRACT.md &sect;17.1 rule 9).
+     *
+     * @param action the action to run
+     */
+    public void onCredentialsChanged(Runnable action) {
+        credentialsChanged = action;
+    }
+
+    /**
+     * Starts a sign-in. A logout or close from here on stops it from being adopted.
+     *
+     * @return the sign-in to tag the request with
+     */
+    public SignIn beginSignIn() {
+        synchronized (commitLock) {
+            signInStarted = true;
+            return new SignIn(endings, ++signInsStarted);
+        }
+    }
+
+    /**
+     * Makes a successful sign-in the session, in one step (CONTRACT.md &sect;9 rule 8): the earlier
+     * session's cookies go, the response's cookies and CSRF token (or the device token) take their
+     * place, and the generation moves.
+     *
+     * @param signIn      the sign-in being completed
+     * @param deviceToken the &sect;6.1 device token, or {@code null} for a cookie session
+     * @param record      what the caller stores about the new principal, run in the same step
+     * @throws AuthError if a logout or close happened since the sign-in started, or a sign-in
+     *                   started after it has been adopted; nothing changes
+     */
+    public void adopt(SignIn signIn, @Nullable String deviceToken, Runnable record) {
+        synchronized (commitLock) {
+            requireNotEnded(signIn);
+            if (signIn.order() < lastAdopted) {
+                throw new AuthError("a sign-in started after this one has already signed in; "
+                        + "nothing was signed in by this one");
+            }
+            // rule l: an answer that carries no session replaces none
+            if (deviceToken == null && !signIn.hasLiveAccessCookie()) {
+                throw new AuthError("the sign-in was answered without an access token; nothing was "
+                        + "signed in");
+            }
+            lastAdopted = signIn.order();
+            principalTenant.set(null);
+            generation++;
+            CookieStore store = cookieManager.getCookieStore();
+            for (HttpCookie cookie : List.copyOf(store.getCookies())) {
+                String name = cookie.getName();
+                if (name.equals(ACCESS_COOKIE) || name.equals(REFRESH_COOKIE) || name.equals("axiam_csrf")
+                        || name.startsWith("axiam_op")) {
+                    store.remove(null, cookie);
+                }
+            }
+            okhttp3.HttpUrl url = signIn.url();
+            if (url != null) {
+                new okhttp3.JavaNetCookieJar(cookieManager).saveFromResponse(url, signIn.cookies());
+            }
+            csrfToken.set(signIn.csrfToken());
+            adoptedAccessToken.set(deviceToken);
+            principalScope.set(null);
+            signedOut = false;
+            String access = signIn.accessToken();
+            // kept for a refresh after the cookie expired, even if nothing reads it before then
+            lastAccess = deviceToken == null && access != null ? new Seen(generation, access) : null;
+            credentialsChanged.run();
+            record.run();
+        }
+    }
+
+    /**
+     * Runs {@code action} only while the session is still the one that existed at
+     * {@code askedUnder}, atomically with any change of session.
+     *
+     * @param askedUnder a value {@link #sessionGeneration()} returned earlier
+     * @param action     what to run
+     */
+    public void ifCurrent(long askedUnder, Runnable action) {
+        synchronized (commitLock) {
+            if (askedUnder == generation) {
+                action.run();
+            }
+        }
+    }
+
+    /**
+     * Refuses the challenge or pending setup of a sign-in that was overtaken: nothing may be
+     * continued from it (&sect;9 rule 10).
+     *
+     * @param signIn the sign-in that was answered
+     * @throws AuthError if a logout or close happened since it started, or a sign-in started
+     *                   after it has been adopted
+     */
+    public void requireWanted(SignIn signIn) {
+        synchronized (commitLock) {
+            requireNotEnded(signIn);
+            if (signIn.order() < lastAdopted) {
+                throw new AuthError("a sign-in started after this one has already signed in; "
+                        + "nothing may be continued from this one");
+            }
+        }
+    }
+
+    private void requireNotEnded(SignIn signIn) {
+        synchronized (commitLock) {
+            if (signIn.endings() != endings) {
+                throw new AuthError("logout or close happened while signing in; nothing was signed in");
+            }
+        }
+    }
+
+    /**
+     * Whether a logout or close left this session with no credential of its own. A client
+     * certificate is one.
+     *
+     * @return {@code true} when an authenticated call has nothing to authenticate with
+     */
+    public boolean isSignedOut() {
+        return !clientCertificate && cachedAccessToken() == null && signedOut;
+    }
+
+    /** Records that this client authenticates its connections with a client certificate. */
+    public void useClientCertificate() {
+        clientCertificate = true;
     }
 
     /**
@@ -414,9 +666,30 @@ public final class SessionState {
      * is cleared by the server's clear-cookie {@code Set-Cookie} response
      * headers, captured automatically by the shared {@link CookieManager}. */
     public void clear() {
+        beginNewSession();
         csrfToken.set(null);
         principalScope.set(null);
+        principalTenant.set(null);
         adoptedAccessToken.set(null);
+    }
+
+    /**
+     * The tenant of the signed-in principal's record (CONTRACT.md &sect;5.2.2), as this session's
+     * sign-in reported it.
+     *
+     * @return the tenant, or {@code null} when this session's sign-in named none
+     */
+    public @Nullable UUID principalTenantId() {
+        return principalTenant.get();
+    }
+
+    /**
+     * Records the principal's tenant; only from the record step of {@link #adopt}.
+     *
+     * @param tenant the tenant the sign-in reported
+     */
+    public void recordPrincipalTenant(UUID tenant) {
+        principalTenant.set(tenant);
     }
 
     /**
@@ -521,7 +794,22 @@ public final class SessionState {
      * @return the newly issued {@link TokenPair}
      */
     public TokenPair doHttpRefresh(@Nullable UUID actingTenant) {
-        String observedAccess = cachedAccessToken();
+        return doHttpRefresh(actingTenant, sessionGeneration());
+    }
+
+    /**
+     * As {@link #doHttpRefresh(UUID)}, on behalf of the session that existed at {@code askedUnder}:
+     * nothing is sent once that session has been replaced or ended, the check being the last step
+     * before the send (CONTRACT.md &sect;9 rule 8).
+     *
+     * @param actingTenant the tenant this handle acts on, or {@code null} for none
+     * @param askedUnder   the {@link #sessionGeneration()} of the caller that needs the refresh
+     * @return the newly issued {@link TokenPair}
+     */
+    public TokenPair doHttpRefresh(@Nullable UUID actingTenant, long askedUnder) {
+        RefreshAttempt attempt = new RefreshAttempt(askedUnder);
+        requireSameSession(askedUnder);
+        String observedAccess = refreshableAccessToken();
         if (observedAccess == null) {
             throw new AuthError("no access token to refresh — call login() first");
         }
@@ -549,7 +837,8 @@ public final class SessionState {
 
         Request.Builder requestBuilder = new Request.Builder()
                 .url(baseUrl + REFRESH_PATH)
-                .post(RequestBody.create(payload, JSON));
+                .tag(RefreshAttempt.class, attempt)
+                .post(new OneShotRequestBody(RequestBody.create(payload, JSON)));
         if (actingTenant != null) {
             requestBuilder.tag(io.axiam.sdk.internal.ActingTenantTag.class,
                     new io.axiam.sdk.internal.ActingTenantTag(actingTenant));
@@ -561,8 +850,10 @@ public final class SessionState {
             throw new IllegalStateException("SessionState.attachHttpClient() was never called");
         }
 
-        try (Response response = client.newCall(request).execute()) {
+        try (Response response = withDeadline(client, request).execute()) {
             if (!response.isSuccessful()) {
+                // an earlier session's failure is not this one's: its waiters get the AuthError
+                requireSameSession(askedUnder);
                 // §9.3: no retry — RefreshGuard propagates this as-is to every waiter.
                 throw ErrorMapper.fromHttpStatus(response.code(), "token refresh failed", response);
             }
@@ -575,10 +866,180 @@ public final class SessionState {
             long expiresAtEpochMs = newClaims != null && newClaims.exp() > 0
                     ? newClaims.exp() * 1000L
                     : System.currentTimeMillis();
+            // Read after the cookies: a newer session's token is never handed out as this one's.
+            requireSameSession(askedUnder);
             return new TokenPair(newAccess, newRefresh == null ? "" : newRefresh, expiresAtEpochMs);
         } catch (IOException e) {
+            requireSameSession(askedUnder);
             throw new NetworkError("refresh request failed: " + e.getMessage(), e);
         }
+    }
+
+    /** One refresh call: the session it was started for, and what it was answered. */
+    private static final class RefreshAttempt {
+        private final long generation;
+        private final java.util.concurrent.CompletableFuture<Departure.Answer> answer =
+                new java.util.concurrent.CompletableFuture<>();
+
+        RefreshAttempt(long generation) {
+            this.generation = generation;
+        }
+
+        long generation() {
+            return generation;
+        }
+    }
+
+    /**
+     * How many times this session has been replaced or ended. A refresh started under an older
+     * value is discarded (CONTRACT.md &sect;9 rule 8).
+     *
+     * @return the current value
+     */
+    public long sessionGeneration() {
+        synchronized (commitLock) {
+            return generation;
+        }
+    }
+
+    /** Marks the session as replaced or ended: a login, a logout or a close. */
+    public void beginNewSession() {
+        synchronized (commitLock) {
+            generation++;
+        }
+    }
+
+    private void settled(RefreshAttempt attempt) {
+        synchronized (commitLock) {
+            if (inFlight == attempt) {
+                inFlight = null;
+            }
+        }
+    }
+
+    /**
+     * The whole-call deadline of a client: its call timeout, or else its three phase timeouts
+     * together. A phase timeout alone does not end a body that trickles.
+     *
+     * @param client the client
+     * @return the deadline in milliseconds, or {@code 0} for none
+     */
+    public static long totalTimeoutMillis(OkHttpClient client) {
+        if (client.callTimeoutMillis() > 0 || client.readTimeoutMillis() == 0) {
+            return client.callTimeoutMillis();
+        }
+        return (long) client.connectTimeoutMillis() + client.readTimeoutMillis() + client.writeTimeoutMillis();
+    }
+
+    /**
+     * A call on {@code client} bounded by {@link #totalTimeoutMillis}.
+     *
+     * @param client  the client
+     * @param request the request
+     * @return the call, not yet executed
+     */
+    public okhttp3.Call withDeadline(OkHttpClient client, Request request) {
+        okhttp3.Call call = client.newCall(request);
+        call.timeout().timeout(totalTimeoutMillis(client), java.util.concurrent.TimeUnit.MILLISECONDS);
+        return call;
+    }
+
+    private void requireSameSession(long askedUnder) {
+        if (askedUnder != sessionGeneration()) {
+            throw new AuthError("the session changed (login, logout or close); the request made for the "
+                    + "earlier session is not sent, and its result is discarded");
+        }
+    }
+
+    /**
+     * The one place a response's cookies and CSRF token are stored (CONTRACT.md &sect;9 rule 8); the
+     * client's cookie jar only reads. It runs below OkHttp's own cookie handling, immediately around
+     * the exchange:
+     *
+     * <ul>
+     * <li>a refresh, a replay, and a request of a several-request operation are not sent once their
+     * session is gone, nor is a sign-in after a logout or close;</li>
+     * <li>a sign-in's answer is held for {@link #adopt};</li>
+     * <li>any other answer is stored only while the session it was asked for is current.</li>
+     * </ul>
+     *
+     * @param chain the OkHttp chain
+     * @return the response, unchanged
+     * @throws IOException if the exchange fails
+     */
+    public okhttp3.Response guardSessionCookies(okhttp3.Interceptor.Chain chain) throws IOException {
+        okhttp3.Request request = chain.request();
+        RefreshAttempt attempt = request.tag(RefreshAttempt.class);
+        SignIn signIn = request.tag(SignIn.class);
+        SessionTag sent = request.tag(SessionTag.class);
+        if (request.tag(Detached.class) != null) {
+            return chain.proceed(request); // a logout's own requests touch nothing here
+        }
+        if (signIn != null) {
+            requireNotEnded(signIn);
+        } else if (attempt == null && sent != null && sent.required()) {
+            requireSameSession(sent.generation());
+        }
+        long askedUnder = attempt != null ? attempt.generation()
+                : sent != null ? sent.generation() : sessionGeneration();
+        if (attempt != null) {
+            synchronized (commitLock) {
+                requireSameSession(attempt.generation());
+                inFlight = attempt; // sent: a logout from here on waits for it
+            }
+        }
+
+        okhttp3.Response response;
+        try {
+            response = chain.proceed(request);
+        } catch (IOException | RuntimeException e) {
+            if (attempt != null) {
+                settled(attempt);
+                attempt.answer.completeExceptionally(e);
+            }
+            throw e;
+        }
+
+        if (signIn != null) {
+            signIn.hold(response);
+            return response;
+        }
+        okhttp3.HttpUrl url = response.request().url();
+        List<okhttp3.Cookie> cookies = okhttp3.Cookie.parseAll(url, response.headers());
+        String csrf = response.header("X-CSRF-Token");
+        synchronized (commitLock) {
+            if (attempt != null) {
+                settled(attempt);
+                attempt.answer.complete(new Departure.Answer(response.code(), cookies, csrf));
+            }
+            if (askedUnder != generation) {
+                return response;
+            }
+            if (!cookies.isEmpty()) {
+                new okhttp3.JavaNetCookieJar(cookieManager).saveFromResponse(url, cookies);
+            }
+            if (csrf != null && isBaseHost(url.host())) {
+                csrfToken.set(csrf);
+            }
+            boolean setsSession = false;
+            for (okhttp3.Cookie cookie : cookies) {
+                if (cookie.name().equals(ACCESS_COOKIE) || cookie.name().equals(REFRESH_COOKIE)) {
+                    setsSession = true;
+                }
+            }
+            if (attempt == null && setsSession) {
+                generation++; // cookies re-issued outside a refresh: a refresh in flight is stale
+            }
+            if (setsSession || (attempt != null && response.isSuccessful())) {
+                for (okhttp3.Cookie cookie : cookies) {
+                    if (cookie.name().equals(ACCESS_COOKIE) && !cookie.value().isEmpty()) {
+                        lastAccess = new Seen(generation, cookie.value());
+                    }
+                }
+                credentialsChanged.run();
+            }
+        }
+        return response;
     }
 
     private @Nullable UUID resolveOrgId(Claims fallbackClaims) {
@@ -719,7 +1180,7 @@ public final class SessionState {
 
     /** Reads the org or tenant UUID out of the live access token's claims. */
     private @Nullable UUID claim(boolean org) {
-        String token = cachedAccessToken();
+        String token = refreshableAccessToken();
         if (token == null) {
             return null;
         }

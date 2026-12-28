@@ -237,6 +237,20 @@ class AxiamClientOpaqueLoginTest {
         }
     }
 
+    @Test
+    @org.junit.jupiter.api.DisplayName("a refused OPAQUE start neither refreshes the session held nor is replayed")
+    void aRefusedLoginStartRefreshesNothing() throws Exception {
+        FakeOpaqueServer fake = new FakeOpaqueServer();
+        fake.loginStartStatus = 401;
+        withClient(fake, (server, client) -> {
+            client.login(USER, new String(PASSWORD));
+            org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.AuthError.class,
+                    () -> client.loginOpaque(USER, PASSWORD.clone()));
+            // The password login and the one start; no refresh and no second start.
+            org.junit.jupiter.api.Assertions.assertEquals(2, server.getRequestCount());
+        });
+    }
+
     // -----------------------------------------------------------------
     // What crosses the wire
     // -----------------------------------------------------------------
@@ -252,7 +266,7 @@ class AxiamClientOpaqueLoginTest {
         // password would be SRP's failure mode with extra steps.
         assertTrue(body.path("password").isMissingNode());
         assertEquals(USER, body.path("username_or_email").asText());
-        assertEquals(TENANT_ID, body.path("tenant_slug").asText());
+        assertEquals(TENANT_ID, body.path("tenant_id").asText());
         assertEquals("ke1:" + new String(PASSWORD),
                 OpaqueTestSupport.decode(body.path("ke1").asText()));
     }
@@ -273,7 +287,7 @@ class AxiamClientOpaqueLoginTest {
         // No username either: a record binds to a credential identifier the
         // server chooses, which is why a later rename cannot invalidate one.
         assertTrue(body.path("username_or_email").isMissingNode());
-        assertEquals(TENANT_ID, body.path("tenant_slug").asText());
+        assertEquals(TENANT_ID, body.path("tenant_id").asText());
         assertEquals("req:" + new String(PASSWORD),
                 OpaqueTestSupport.decode(body.path("registration_request").asText()));
     }
@@ -427,7 +441,7 @@ class AxiamClientOpaqueLoginTest {
             JsonNode retry = parse(fake.passwordLoginBodies.get(0));
             assertEquals(USER, retry.path("username_or_email").asText());
             assertEquals(new String(PASSWORD), retry.path("password").asText());
-            assertEquals(TENANT_ID, retry.path("tenant_slug").asText());
+            assertEquals(TENANT_ID, retry.path("tenant_id").asText());
 
             // Rule 7's absolute: KE3 is never sent once KE2 fails to open.
             assertTrue(fake.loginFinishBodies.isEmpty());

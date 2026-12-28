@@ -211,7 +211,7 @@ class ManifestAdditionsTest extends ManagementTestBase {
                         + "as a literal true (N6.2)");
     }
 
-    /** §27.6.1: a subject holds a role at most once — plain-and-scoped included. */
+    /** §27.6.1: a subject holds a role at most once per resource. */
     @Test
     void bindingOneRoleTwiceToOneSubjectIsRejectedWithZeroWireCalls() throws Exception {
         int before = totalCalls();
@@ -219,7 +219,7 @@ class ManifestAdditionsTest extends ManagementTestBase {
                 .resource("docs", "documents", "collection")
                 .role("editor", "Editor", "Edits")
                 .user("alice", "user0", "user0@example.test", null)
-                .assignRole("alice", "editor")
+                .assignRole("alice", ManagementManifest.RoleBinding.scoped("editor", "docs"))
                 .assignRole("alice", ManagementManifest.RoleBinding.scoped("editor", "docs"))
                 .build());
         assertTrue(e.getMessage().contains("more than once"), e.getMessage());
@@ -238,7 +238,7 @@ class ManifestAdditionsTest extends ManagementTestBase {
         assertTrue(e.getMessage().contains("declared global"), e.getMessage());
     }
 
-    /** Changing a binding's resource is unassign-then-assign, restoring on a failed assign. */
+    /** Changing a binding's inherit is unassign-then-assign, restoring on a failed assign. */
     @Test
     void aFailedRebindRestoresThePreviousBinding() throws Exception {
         mountEmptyTenant();
@@ -262,7 +262,7 @@ class ManifestAdditionsTest extends ManagementTestBase {
                 .childResource("archive", "archive", "collection", "docs")
                 .role("editor", "Editor", "Edits")
                 .user("alice", "user0", "user0@example.test", null)
-                .assignRole("alice", ManagementManifest.RoleBinding.scoped("editor", "archive"))
+                .assignRole("alice", ManagementManifest.RoleBinding.scoped("editor", "docs", false))
                 .build();
 
         ApplyReport report = client.management().manifest().apply(manifest);
@@ -283,11 +283,11 @@ class ManifestAdditionsTest extends ManagementTestBase {
      * CONTRACT.md &sect;27.6.1 item 2's definition of the plain shape as "no resource":
      * a server assignment that carries a {@code resource_id} is NOT the same binding as
      * a manifest that states the role plainly, even when both inherit — the plain form
-     * unconditionally means "no resource", so this must plan as {@code Update}
-     * (unassign, then assign with no {@code resource_id}), never {@code NoChange}.
+     * unconditionally means "no resource", so this must plan as a {@code Create} and a
+     * {@code Remove} (contract 1.75), never {@code NoChange}.
      */
     @Test
-    void aPlainBindingOverAScopedAssignmentIsAnUpdate() throws Exception {
+    void aPlainBindingOverAScopedAssignmentIsACreateAndARemove() throws Exception {
         mountEmptyTenant();
         mount("GET", "/api/v1/resources", 200,
                 pageOf(resourceBody(RESOURCE_ID, "site-1", metadata("{}"))));
@@ -310,13 +310,11 @@ class ManifestAdditionsTest extends ManagementTestBase {
 
         ManagementPlan plan = client.management().manifest().plan(manifest);
 
-        ManagementPlan.PlannedAction binding = plan.changes().stream()
-                .filter(a -> a.target() == ManagementPlan.Target.USER_ROLE)
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("no USER_ROLE action in " + plan.changes()));
-        assertEquals(ManagementPlan.Change.UPDATE, binding.change(),
-                "a plain binding over a resource-scoped assignment must be an Update, "
-                        + "not NoChange: " + plan.changes());
+        assertEquals(List.of(ManagementPlan.Change.CREATE, ManagementPlan.Change.REMOVE),
+                plan.changes().stream()
+                        .filter(a -> a.target() == ManagementPlan.Target.USER_ROLE)
+                        .map(ManagementPlan.PlannedAction::change).toList(),
+                "a plain binding over a resource-scoped assignment is a move: " + plan.changes());
     }
 
     private static final UUID ARCHIVE_ID = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");

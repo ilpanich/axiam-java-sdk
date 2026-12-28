@@ -16,8 +16,9 @@ import io.axiam.sdk.Sensitive;
  *
  * @param events Event types to subscribe to (e.g. {@code ["user.created", "auth.login"]}).
  * @param retryPolicy the server's retry_policy field
- * @param secret HMAC-SHA256 shared secret for signing payloads. -- SECRET: redacted from toString
- *     and from every JSON rendering except the one request body it is sent in
+ * @param secret Shared secret deliveries are signed with (HMAC-SHA256 for {@code v1}, HMAC-SHA-512
+ *     for {@code v2}). -- SECRET: redacted from toString and from every JSON rendering except the one
+ *     request body it is sent in
  * @param url The HTTPS URL to deliver events to.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)

@@ -9,7 +9,6 @@ import com.nimbusds.jose.JWSObject;
 import com.nimbusds.jose.crypto.Ed25519Verifier;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.JWK;
-import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.OctetKeyPair;
 
 import io.axiam.sdk.AxiamClient;
@@ -24,6 +23,7 @@ import io.axiam.sdk.errors.ValidationError;
 import io.axiam.sdk.internal.Sessionless;
 import io.axiam.sdk.internal.StatusRetry;
 import io.axiam.sdk.internal.TelemetryDispatcher;
+import io.axiam.sdk.internal.TimeClaims;
 import io.axiam.sdk.telemetry.TelemetryEvent;
 
 import okhttp3.HttpUrl;
@@ -39,6 +39,7 @@ import org.jspecify.annotations.Nullable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -241,8 +242,26 @@ public final class SsfReceiver {
             throw refuse(SetFailureReason.INVALID_REQUEST, "no jti");
         }
         JsonNode iat = claims.path("iat");
-        if (!iat.isIntegralNumber() || !iat.canConvertToLong()) {
+        // §10.1 "Time claims" (contract 1.75): a fraction is allowed and rounds up.
+        if (!iat.isNumber() || !TimeClaims.isNumericDate(iat.numberValue())) {
             throw refuse(SetFailureReason.INVALID_REQUEST, "no numeric iat");
+        }
+        long issuedAt = (long) Math.ceil(iat.doubleValue());
+        // §32.7: an nbf, where present, is honoured with the same 300 s.
+        JsonNode nbf = claims.path("nbf");
+        if (claims.has("nbf") && (!nbf.isNumber() || !TimeClaims.isNumericDate(nbf.numberValue())
+                || Math.ceil(nbf.doubleValue()) > config.clock().instant().getEpochSecond()
+                        + SsfReceiverConfig.MAX_IAT_AHEAD.toSeconds())) {
+            throw refuse(SetFailureReason.INVALID_REQUEST, "the SET is not yet valid (nbf)");
+        }
+        // §32.7 (contract 1.75, H-116): the replay store forgets a jti after the window, so a SET
+        // older than that could be played again. Refused before the jti is recorded.
+        long now = config.clock().instant().getEpochSecond();
+        if (issuedAt < now - Math.min(config.replayWindow().toSeconds(), Long.MAX_VALUE / 2)) {
+            throw refuse(SetFailureReason.INVALID_REQUEST, "iat is older than the replay window");
+        }
+        if (issuedAt > now + SsfReceiverConfig.MAX_IAT_AHEAD.toSeconds()) {
+            throw refuse(SetFailureReason.INVALID_REQUEST, "iat is too far in the future");
         }
         JsonNode subId = claims.path("sub_id");
         if (!subId.isObject()) {
@@ -258,7 +277,7 @@ public final class SsfReceiver {
         }
         Map.Entry<String, JsonNode> event = events.properties().iterator().next();
         // Step 9 is record(), run once every SET of a poll has passed steps 1–8.
-        return new SecurityEvent(jti, iat.asLong(), iss, aud.deepCopy(),
+        return new SecurityEvent(jti, issuedAt, iss, aud.deepCopy(),
                 claims.path("txn").isTextual() ? claims.get("txn").asText() : null,
                 event.getKey(), event.getValue().deepCopy(), subId.deepCopy());
     }
@@ -272,7 +291,7 @@ public final class SsfReceiver {
     private SecurityEvent record(SecurityEvent event) {
         boolean first;
         try {
-            first = config.replayStore().checkAndRecord(event.jti(), config.replayWindow());
+            first = config.replayStore().checkAndRecord(event.jti(), retention(config.replayWindow()));
         } catch (NetworkError | AuthzError e) {
             throw e; // already a §2 type: not a verdict on the SET
         } catch (SetVerificationError e) {
@@ -290,6 +309,15 @@ public final class SsfReceiver {
             throw refuse(SetFailureReason.REPLAYED, "jti already seen");
         }
         return event;
+    }
+
+    /**
+     * How long a {@code jti} is recorded: the window, plus the {@code iat} allowance twice over, so
+     * that a SET dated ahead is still remembered for as long as its {@code iat} is acceptable.
+     */
+    private static Duration retention(Duration window) {
+        Duration margin = SsfReceiverConfig.MAX_IAT_AHEAD.multipliedBy(2);
+        return window.getSeconds() > Long.MAX_VALUE - margin.getSeconds() ? window : window.plus(margin);
     }
 
     // ------------------------------------------------------------------
@@ -345,16 +373,24 @@ public final class SsfReceiver {
                     : config.keySource().url();
         }
         JsonNode document = getJson(secureUrl("jwks_uri", jwksUri), "JWKS");
-        JWKSet set;
-        try {
-            set = JWKSet.parse(document.toString());
-        } catch (ParseException e) {
-            throw new NetworkError("the JWKS document could not be parsed: " + e.getMessage(), e);
+        JsonNode entries = document.path("keys");
+        if (!entries.isArray()) {
+            throw new NetworkError("the JWKS document could not be parsed: no keys array", (String) null);
         }
         Map<String, OctetKeyPair> out = new HashMap<>();
-        for (JWK jwk : set.getKeys()) {
-            if (jwk instanceof OctetKeyPair okp && Curve.Ed25519.equals(okp.getCurve()) && okp.getKeyID() != null) {
-                out.put(okp.getKeyID(), okp);
+        for (JsonNode entry : entries) {
+            // §12.4 rule 1 (b), (c): a key is EdDSA by its own alg member, or by being an Ed25519
+            // key with none. The raw member is read: a null alg is present, not missing.
+            if (entry.has("alg") && !"EdDSA".equals(entry.get("alg").textValue())) {
+                continue;
+            }
+            try {
+                if (JWK.parse(entry.toString()) instanceof OctetKeyPair okp
+                        && Curve.Ed25519.equals(okp.getCurve()) && okp.getKeyID() != null) {
+                    out.put(okp.getKeyID(), okp);
+                }
+            } catch (ParseException | RuntimeException skipped) {
+                // one unusable entry does not stop the others
             }
         }
         return out;

@@ -115,10 +115,9 @@ class RefreshGuardSingleFlightTest {
         });
         assertEquals(1, refreshCallCount.get());
 
-        // A caller whose observedAccessToken already differs from the
-        // cached current token (double-check) must get the cached token
-        // WITHOUT triggering a new refresh.
-        TokenPair result = guard.refreshIfNeeded("some-other-stale-token", () -> {
+        // A caller still holding the token that refresh replaced (double-check) must get the
+        // cached token WITHOUT triggering a new refresh.
+        TokenPair result = guard.refreshIfNeeded(EXPIRED_TOKEN, () -> {
             refreshCallCount.incrementAndGet();
             return new TokenPair("access-v2", "refresh-v2", System.currentTimeMillis() + 900_000);
         });

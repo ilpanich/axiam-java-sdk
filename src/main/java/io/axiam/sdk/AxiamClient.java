@@ -23,7 +23,11 @@ import io.axiam.sdk.webauthn.WebauthnLoginResult;
 import io.axiam.sdk.webauthn.WebauthnWorkspace;
 import io.axiam.sdk.telemetry.TelemetryHook;
 import io.axiam.sdk.internal.Retry;
+import io.axiam.sdk.internal.Departure;
+import io.axiam.sdk.internal.Detached;
+import io.axiam.sdk.internal.OperationPin;
 import io.axiam.sdk.internal.SessionState;
+import io.axiam.sdk.internal.SignIn;
 import io.axiam.sdk.internal.SingleFlight;
 import io.axiam.sdk.oidc.AuthorizationRequest;
 import io.axiam.sdk.oidc.DeviceAuthorization;
@@ -55,6 +59,9 @@ import io.axiam.sdk.account.PasswordResetContext;
 import io.axiam.sdk.account.PasswordResetRequest;
 import io.axiam.sdk.account.ProviderLinkResult;
 import io.axiam.sdk.account.ProviderLinkStart;
+import io.axiam.sdk.account.ProviderLinkOffer;
+import io.axiam.sdk.account.ProviderLinkStepUp;
+import io.axiam.sdk.account.ProviderNativeLinkStart;
 import io.axiam.sdk.opaque.KsfParams;
 import io.axiam.sdk.opaque.LoginExchange;
 import io.axiam.sdk.opaque.Opaque;
@@ -103,6 +110,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -207,21 +216,6 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private final byte @Nullable [] clientKeyPem;
     private final SessionState session;
 
-    /**
-     * CONTRACT.md &sect;5.2.2 — the tenant the signed-in principal's record
-     * <em>lives</em> in, as reported by the login response.
-     *
-     * <p>Distinct from {@link #tenantId}, which is the tenant being acted on:
-     * the two diverge for an organization-level principal that has selected
-     * another one. Read by {@link #opaqueEnrollmentForSelf(char[])}, which must
-     * seal a &sect;23 record against the account's own tenant rather than
-     * whichever one this client is currently pointed at.
-     *
-     * <p>{@code volatile} for the same reason the rest of the session state is
-     * thread-safe: a client is shared, and a login on one thread must be
-     * visible to an enrolment on another. {@code null} until a login completes.
-     */
-    private volatile @Nullable UUID principalTenantId;
 
     // CONTRACT.md §12 OIDC/SSO relying-party state — see the Builder's
     // oidcClientId/oidcClientSecret/oidcDiscoveryTtl/oidcClockSkew.
@@ -280,6 +274,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private final OkHttpClient sendOnceHttpClient;
     /** The client the device and CIBA polls use: OkHttp's silent replay of a POST is off, so the §16 runner alone counts attempts (§16.1: three in total). */
     private final OkHttpClient pollHttpClient;
+    /** {@link #httpClient} without OkHttp's silent re-send: every request that must go out once. */
+    private final OkHttpClient writeHttpClient;
     /**
      * The client every {@code /oauth2/*} form POST rides: {@link #httpClient} with redirects off
      * (CONTRACT.md &sect;12.1 rule 3 -- a {@code 3xx} is a {@link io.axiam.sdk.errors.NetworkError}, never followed, so a
@@ -760,10 +756,14 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         this.decisionMemo.reportClamp(b.decisionMemoTtl, this.telemetry);
 
         CookieManager cookieManager = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
-        this.refreshGuard = new RefreshGuard();
         this.oidcRefreshFlights = new SingleFlight<>();
         this.oidcRefreshExecutor = newOidcRefreshExecutor();
         this.session = new SessionState(cookieManager, this.baseUrl, this.tenantId, b.orgSlug, b.orgId);
+        this.refreshGuard = new RefreshGuard(this.session::sessionGeneration);
+        this.session.onCredentialsChanged(this.decisionMemo::clear);
+        if (b.clientCertPem != null && b.clientKeyPem != null) {
+            this.session.useClientCertificate();
+        }
 
         X509TrustManager trustManager = buildTrustManager(b.customCaPem);
         KeyManager[] keyManagers = (b.clientCertPem != null && b.clientKeyPem != null)
@@ -799,7 +799,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // would reject EVERY HTTPS host, including a correctly-presented server
         // certificate. Not overriding keeps verification strict and correct.
         clientBuilder
-                .cookieJar(new JavaNetCookieJar(cookieManager))
+                // read-only: SessionState.guardSessionCookies is the only writer (§9 rule 8)
+                .cookieJar(new JavaNetCookieJar(readOnly(cookieManager)))
                 .sslSocketFactory(sslContext.getSocketFactory(), trustManager)
                 // §6.3: TLS 1.3 only. The socket factory already enables nothing older; the connection
                 // specs say the same, so an overridden client's own specs cannot reintroduce TLS 1.2.
@@ -812,16 +813,37 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 .readTimeout(b.readTimeout)
                 .writeTimeout(b.writeTimeout)
                 .addInterceptor(new io.axiam.sdk.rest.AuthInterceptor(refreshGuard, session))
-                .authenticator(new io.axiam.sdk.rest.AuthAuthenticator(refreshGuard, session));
+                .authenticator(new io.axiam.sdk.rest.AuthAuthenticator(refreshGuard, session))
+                .addNetworkInterceptor(session::guardSessionCookies)
+                .addNetworkInterceptor(new io.axiam.sdk.internal.NoResend());
 
         this.httpClient = clientBuilder.build();
         this.session.attachHttpClient(this.httpClient);
         this.sessionlessHttpClient = io.axiam.sdk.internal.Sessionless.of(this.httpClient);
         this.oauth2HttpClient = this.httpClient.newBuilder().followRedirects(false).followSslRedirects(false).build();
         this.pollHttpClient = this.oauth2HttpClient.newBuilder().retryOnConnectionFailure(false).build();
+        // §34.2 P11. The flag does not gate OkHttp 5's fallback to the next address while
+        // connecting, when nothing has been sent; the 401 authenticator stays.
+        this.writeHttpClient = this.httpClient.newBuilder().retryOnConnectionFailure(false).build();
         this.sendOnceHttpClient = this.httpClient.newBuilder().retryOnConnectionFailure(false)
                 .authenticator(okhttp3.Authenticator.NONE).followRedirects(false).followSslRedirects(false)
                 .build();
+    }
+
+    /** A cookie handler that sends cookies and stores none. */
+    private static java.net.CookieHandler readOnly(java.net.CookieHandler cookies) {
+        return new java.net.CookieHandler() {
+            @Override
+            public Map<String, List<String>> get(java.net.URI uri, Map<String, List<String>> headers)
+                    throws IOException {
+                return cookies.get(uri, headers);
+            }
+
+            @Override
+            public void put(java.net.URI uri, Map<String, List<String>> headers) {
+                // stored by the session, once it has checked whose answer this is
+            }
+        };
     }
 
     /**
@@ -844,6 +866,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         this.sessionlessHttpClient = other.sessionlessHttpClient;
         this.sendOnceHttpClient = other.sendOnceHttpClient;
         this.pollHttpClient = other.pollHttpClient;
+        this.writeHttpClient = other.writeHttpClient;
         this.oauth2HttpClient = other.oauth2HttpClient;
         this.refreshGuard = other.refreshGuard;
         this.oidcRefreshFlights = other.oidcRefreshFlights; // one flight map per session (§9)
@@ -852,7 +875,6 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         this.clientCertPem = other.clientCertPem;
         this.clientKeyPem = other.clientKeyPem;
         this.session = other.session;
-        this.principalTenantId = other.principalTenantId;
         this.oidcClientId = other.oidcClientId;
         this.oidcClientSecret = other.oidcClientSecret;
         this.oidcClockSkewSec = other.oidcClockSkewSec;
@@ -942,7 +964,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
         // Every handle owns its own lazily-built OIDC jwks_uri verifiers; each holds an HTTP client with a thread.
         oidcJwksVerifiers.values().forEach(JwksVerifier::close);
-        if (!isPrimaryHandle) {
+        if (isPrimaryHandle) {
+            session.signOut(); // §9 rules 8 and 9: nothing is kept, and nothing in flight restores it
+        } else {
             // A rebound handle (actingTenant(UUID)/clearActingTenant()) does not own
             // httpClient — every other handle over this same session is still using
             // it, so closing THIS one must not shut the shared transport down under
@@ -971,6 +995,13 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * quietly rebuilt its transport would make {@code close()} meaningless and
      * hide the lifecycle bug that caused the call.
      */
+    /** A retry that waited past {@code close()} is abandoned like any other change of session. */
+    private void requireStillOpen() {
+        if (closed.get()) {
+            throw new AuthError("the client was closed; the retry is abandoned");
+        }
+    }
+
     private void ensureOpen() {
         if (closed.get()) {
             throw new NetworkError("client is closed: this AxiamClient was shut down with close()");
@@ -996,6 +1027,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     private void onCredentialChange() {
         resetDecisionMemoAndScope();
+        session.beginNewSession();
         session.clearAdoptedAccessToken();
     }
 
@@ -1626,9 +1658,12 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public LoginResult login(String email, String password) {
         ensureOpen();
-        onCredentialChange();
+        return login(email, password, session.beginSignIn());
+    }
+
+    private LoginResult login(String email, String password, SignIn signIn) {
         ObjectNode body = MAPPER.createObjectNode();
-        body.put("tenant_slug", tenantId);
+        putConfiguredTenant(body);
         UUID orgId = session.configuredOrgId();
         String orgSlug = session.configuredOrgSlug();
         if (orgId != null) {
@@ -1639,13 +1674,14 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.put("username_or_email", email);
         body.put("password", password);
 
-        try (Response response = executeJsonPost(LOGIN_PATH, body)) {
+        try (Response response = executeSignIn(LOGIN_PATH, body, false, signIn)) {
             if (response.code() == 200) {
-                return authenticatedFrom(response);
+                return authenticatedFrom(response, signIn);
             }
             if (response.code() == 202) {
                 JsonNode wire = readJson(response);
                 String challengeToken = wire.path("challenge_token").asText();
+                session.requireWanted(signIn);
                 return new LoginResult(true, Sensitive.of(challengeToken), null);
             }
             if (response.code() == 403) {
@@ -1665,6 +1701,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 // becoming a parse failure.
                 Sensitive setupToken = readSetupToken(response);
                 if (setupToken != null) {
+                    session.requireWanted(signIn);
                     return LoginResult.mfaSetupRequired(setupToken);
                 }
                 throw ErrorMapper.fromHttpStatus(403, "login failed", response);
@@ -1716,16 +1753,16 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public LoginResult verifyMfa(Sensitive mfaToken, String totpCode) {
         ensureOpen();
-        onCredentialChange();
+        SignIn signIn = session.beginSignIn();
         ObjectNode body = MAPPER.createObjectNode();
         body.put("challenge_token", mfaToken.expose());
         body.put("totp_code", totpCode);
 
-        try (Response response = executeJsonPost(MFA_VERIFY_PATH, body)) {
+        try (Response response = executeSignIn(MFA_VERIFY_PATH, body, false, signIn)) {
             if (response.code() != 200) {
                 throw ErrorMapper.fromHttpStatus(response.code(), "MFA verification failed", response);
             }
-            return authenticatedFrom(response);
+            return authenticatedFrom(response, signIn);
         }
     }
 
@@ -1750,14 +1787,16 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // credential this session already holds, it never establishes a
         // different one, so an adopted device token must survive this call.
         resetDecisionMemoAndScope();
-        String observedAccess = session.cachedAccessToken();
+        long askedUnder = session.sessionGeneration();
+        String observedAccess = session.refreshableAccessToken();
         if (observedAccess == null) {
             throw new AuthError("no access token to refresh — call login() first");
         }
         // CONTRACT.md §5.2.2 rule 4: X-Axiam-Tenant is sent "as normal" on
         // refresh(), like every other authenticated call — never cleared or
         // rewritten to work around the header naming a different tenant.
-        refreshGuard.refreshIfNeeded(observedAccess, () -> session.doHttpRefresh(actingTenant));
+        refreshGuard.refreshIfNeeded(observedAccess, askedUnder,
+                () -> session.doHttpRefresh(actingTenant, askedUnder));
     }
 
     /** {@code CompletableFuture} async twin of {@link #refresh}.
@@ -1772,11 +1811,104 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * {@code POST /api/v1/auth/logout} (CONTRACT.md &sect;1) and clears
      * in-memory session state. The session id comes from the current access
      * token's {@code jti} claim.
+     *
+     * <p>The client is cleared whatever happens. Only a {@code 204} is success: after an
+     * exception, do not tell the person that they are signed out, because the session may still be
+     * live at the server.
      */
     public void logout() {
         ensureOpen();
-        onCredentialChange();
-        String access = session.cachedAccessToken();
+        // §9 rule 9: the client is cleared first, whatever the server then answers, so that
+        // neither a slow answer nor a late one can touch what signs in next.
+        Departure departure = session.depart();
+        resetDecisionMemoAndScope();
+        if (departure != null) {
+            endAtServer(departure);
+        }
+    }
+
+    /**
+     * Ends the departed session at the server. {@code POST /auth/logout} needs a valid access
+     * token: without one, or on a {@code 401}, the session is refreshed once for this purpose alone.
+     * Only a {@code 204} of the logout is a success: a refused refresh ({@code 401}) does not prove
+     * that the session is over.
+     */
+    private void endAtServer(Departure departure) {
+        boolean refreshed = false;
+        if (departure.inFlight() != null) {
+            // never spend the same single-use refresh token twice
+            refreshed = true;
+            departure = renewedBy(departure, departure.inFlight(), true);
+        } else if (!departure.usable() && departure.canRefresh()) {
+            refreshed = true;
+            departure = renewedBy(departure, refreshDetached(departure), false);
+        }
+        Response response = sendLogout(departure);
+        try {
+            if (response.code() == 401 && !refreshed && departure.canRefresh()) {
+                response.close();
+                response = sendLogout(renewedBy(departure, refreshDetached(departure), false));
+            }
+            if (response.code() != 204) {
+                throw ErrorMapper.fromHttpStatus(response.code(), "logout failed", response);
+            }
+            consumeBody(response);
+        } finally {
+            response.close();
+        }
+    }
+
+    /**
+     * The credentials to log out with after {@code refresh}. A refresh that failed, a {@code 401}
+     * included, is reported. After one that was already running ({@code inFlight}) the logout is
+     * still sent once with the access token held, if there is one.
+     */
+    private Departure renewedBy(Departure departure, CompletableFuture<Departure.Answer> refresh,
+            boolean inFlight) {
+        boolean held = inFlight && departure.access() != null;
+        Departure.Answer answer;
+        try {
+            long deadline = SessionState.totalTimeoutMillis(httpClient);
+            answer = deadline == 0 ? refresh.get() : refresh.get(deadline, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new NetworkError("logout interrupted while waiting for the refresh", e);
+        } catch (java.util.concurrent.ExecutionException | TimeoutException e) {
+            if (held) {
+                return departure;
+            }
+            throw new NetworkError("logout failed: the refresh it needs did not answer", e);
+        }
+        Departure renewed = answer.status() < 300 ? departure.renewedBy(answer) : null;
+        if (renewed != null) {
+            return renewed;
+        }
+        if (held) {
+            return departure;
+        }
+        if (answer.status() >= 300) {
+            throw ErrorMapper.fromHttpStatus(answer.status(), "logout failed: refresh refused", null);
+        }
+        throw new AuthError("logout failed: the refresh set no access token");
+    }
+
+    private CompletableFuture<Departure.Answer> refreshDetached(Departure departure) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("tenant_id", departure.tenantId());
+        body.put("org_id", departure.orgId());
+        Request request = detachedPost(io.axiam.sdk.internal.SessionState.REFRESH_PATH, body, departure,
+                departure.refreshCookies(), null);
+        try (Response response = session.withDeadline(transportFor(request), request).execute()) {
+            return CompletableFuture.completedFuture(new Departure.Answer(response.code(),
+                    okhttp3.Cookie.parseAll(response.request().url(), response.headers()),
+                    response.header("X-CSRF-Token")));
+        } catch (IOException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    private Response sendLogout(Departure departure) {
+        String access = departure.access();
         if (access == null) {
             throw new AuthError("no active session to log out");
         }
@@ -1784,17 +1916,32 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         if (claims == null || claims.jti() == null) {
             throw new AuthError("access token has no session id (jti) to log out");
         }
-
         ObjectNode body = MAPPER.createObjectNode();
         body.put("session_id", claims.jti());
+        return executeRequest(detachedPost(LOGOUT_PATH, body, departure, departure.logoutCookies(), access));
+    }
 
-        try (Response response = executeJsonPost(LOGOUT_PATH, body, true)) {
-            if (response.code() >= 300) {
-                throw ErrorMapper.fromHttpStatus(response.code(), "logout failed", response);
-            }
-            consumeBody(response);
-            session.clear();
+    private Request detachedPost(String path, ObjectNode body, Departure departure,
+            List<okhttp3.Cookie> cookies, @Nullable String bearer) {
+        Request.Builder builder = jsonPost(path, body, true);
+        builder.post(new io.axiam.sdk.internal.OneShotRequestBody(builder.build().body()))
+                .tag(Detached.class, new Detached())
+                .header("X-Tenant-Id", session.tenantId());
+        if (actingTenant != null) {
+            builder.header("X-Axiam-Tenant", actingTenant.toString());
         }
+        if (bearer != null) {
+            builder.header("Authorization", "Bearer " + bearer);
+        }
+        if (departure.csrfToken() != null) {
+            builder.header("X-CSRF-Token", departure.csrfToken());
+        }
+        if (!cookies.isEmpty()) {
+            builder.header("Cookie", cookies.stream()
+                    .map(cookie -> cookie.name() + "=" + cookie.value())
+                    .collect(java.util.stream.Collectors.joining("; ")));
+        }
+        return builder.build();
     }
 
     /** {@code CompletableFuture} async twin of {@link #logout}.
@@ -1897,7 +2044,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public LoginResult loginOpaque(String usernameOrEmail, char[] password) {
         ensureOpen();
-        onCredentialChange();
+        SignIn signIn = session.beginSignIn();
 
         try (LoginExchange exchange = Opaque.startLogin(password)) {
             JsonNode started = opaqueStart(OPAQUE_LOGIN_START_PATH,
@@ -1928,7 +2075,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             }
 
             if (ke3 != null) {
-                return opaqueLoginFinish(started.path("opaque_session").asText(""), ke3);
+                return opaqueLoginFinish(started.path("opaque_session").asText(""), ke3, signIn);
             }
         }
 
@@ -1938,7 +2085,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // attempt is not reported separately, because it is indistinguishable
         // from a wrong password and saying otherwise would claim to know which
         // occurred.
-        return login(usernameOrEmail, new String(password));
+        return login(usernameOrEmail, new String(password), signIn);
     }
 
     /**
@@ -1950,22 +2097,31 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * {@code KE2} that opened perfectly well is not a failed credential check
      * and must never trigger a plaintext retry.
      */
-    private LoginResult opaqueLoginFinish(String opaqueSession, String ke3) {
+    private LoginResult opaqueLoginFinish(String opaqueSession, String ke3, SignIn signIn) {
         ObjectNode body = MAPPER.createObjectNode();
         body.put("opaque_session", opaqueSession);
         body.put("ke3", ke3);
 
-        try (Response response = executeJsonPost(OPAQUE_LOGIN_FINISH_PATH, body)) {
+        try (Response response = executeSignIn(OPAQUE_LOGIN_FINISH_PATH, body, false, signIn)) {
             int code = response.code();
+            // §23.2: the same 200/202/403 union as login, the pending MFA setup included.
+            if (code == 403) {
+                Sensitive setupToken = readSetupToken(response);
+                if (setupToken != null) {
+                    session.requireWanted(signIn);
+                    return LoginResult.mfaSetupRequired(setupToken);
+                }
+            }
             if (code != 200 && code != 202) {
                 throw ErrorMapper.fromHttpStatus(code, "OPAQUE login/finish failed", response);
             }
             if (code == 202) {
                 JsonNode wire = readJson(response);
+                session.requireWanted(signIn);
                 return new LoginResult(true,
                         Sensitive.of(wire.path("challenge_token").asText()), null);
             }
-            return authenticatedFrom(response);
+            return authenticatedFrom(response, signIn);
         }
     }
 
@@ -2040,7 +2196,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      *     {@link #opaqueEnrollment(char[])} otherwise
      */
     public OpaqueEnrollment opaqueEnrollmentForSelf(char[] password) {
-        UUID principalTenantId = this.principalTenantId;
+        UUID principalTenantId = session.principalTenantId();
         if (principalTenantId == null) {
             throw new NetworkError(
                     "OPAQUE: no principal tenant is known yet — sign in before building a "
@@ -2143,10 +2299,22 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         return body;
     }
 
+    /**
+     * The tenant the client was constructed with, by the member that fits it (CONTRACT.md
+     * &sect;5.1): a UUID is a {@code tenant_id}, anything else a {@code tenant_slug}.
+     */
+    private void putConfiguredTenant(ObjectNode body) {
+        if (UUID_PATTERN.matcher(tenantId).matches()) {
+            body.put("tenant_id", tenantId);
+        } else {
+            body.put("tenant_slug", tenantId);
+        }
+    }
+
     /** The tenant/org fields every OPAQUE request carries. */
     private ObjectNode opaqueWorkspaceBody() {
         ObjectNode body = MAPPER.createObjectNode();
-        body.put("tenant_slug", tenantId);
+        putConfiguredTenant(body);
         UUID orgId = session.configuredOrgId();
         String orgSlug = session.configuredOrgSlug();
         if (orgId != null) {
@@ -2157,8 +2325,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         return body;
     }
 
-    private AxiamUser buildUser() {
-        String access = session.cachedAccessToken();
+    private static AxiamUser buildUser(@Nullable String access) {
         if (access == null) {
             throw new AuthError("login succeeded but no access token was set");
         }
@@ -2268,6 +2435,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // the original four alone would answer tenant B's check with tenant
         // A's cached decision within the TTL.
         String key = DecisionMemo.key(subjectId, resourceId, action, scope, actingTenant);
+        long askedUnder = session.sessionGeneration();
         AccessResult memoized = decisionMemo.get(key);
         if (memoized != null) {
             return memoized;
@@ -2283,17 +2451,21 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             body.put("scope", scope);
         }
 
-        AccessResult result = Retry.withRetry(
+        AccessResult result = OperationPin.run(() -> Retry.withRetry(
                 retryEnabled ? Retry.DEFAULT_MAX_ATTEMPTS : 1,
-                attempt -> sendCheckAccess(body, "checkAccess", attempt),
+                attempt -> {
+                    requireStillOpen();
+                    return sendCheckAccess(body, "checkAccess", attempt);
+                },
                 AxiamClient::isRetryableNetworkError,
                 telemetry,
-                "checkAccess");
+                "checkAccess"));
 
         // Only a decision the server actually returned is memoized: reaching
         // here means success, so §17.1 rule 7's ban on caching a failure is
         // structural rather than a check that could be forgotten.
-        decisionMemo.put(key, result);
+        // never one asked under an earlier session (rule 9)
+        session.ifCurrent(askedUnder, () -> decisionMemo.put(key, result));
         return result;
     }
 
@@ -2397,12 +2569,15 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.set("checks", checksArray);
 
         ensureOpen();
-        return Retry.withRetry(
+        return OperationPin.run(() -> Retry.withRetry(
                 retryEnabled ? Retry.DEFAULT_MAX_ATTEMPTS : 1,
-                attempt -> sendBatchCheck(body, "batchCheck", attempt),
+                attempt -> {
+                    requireStillOpen();
+                    return sendBatchCheck(body, "batchCheck", attempt);
+                },
                 AxiamClient::isRetryableNetworkError,
                 telemetry,
-                "batchCheck");
+                "batchCheck"));
     }
 
     /** {@code CompletableFuture} async twin of {@link #batchCheck}.
@@ -2598,6 +2773,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         appendOidcClientSecret(form);
 
         JsonNode wire = postToken(configuration, form.build(), tenantId);
+        requireIdToken(wire, nonce);
         return buildTokenSet(wire, configuration, nonce);
     }
 
@@ -2928,7 +3104,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 preferredEndpoint(config, MtlsEndpointAliases::introspection_endpoint,
                         config.introspection_endpoint()),
                 tenantId);
-        try (Response response = executeFormPost(url, form.build())) {
+        // A read: the transport may still recover it.
+        try (Response response = executeFormPost(oauth2HttpClient, url, form.build())) {
             if (!response.isSuccessful()) {
                 throw ErrorMapper.fromOAuth2Response(response.code(), response, "introspect request failed");
             }
@@ -2977,8 +3154,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
         FormBody.Builder form = new FormBody.Builder()
                 .add("token", token.expose())
-                .add("client_id", requireOidcClientId())
-                .add("client_secret", requireOidcClientSecret("revoke"));
+                .add("client_id", requireOidcClientId());
+        appendOidcClientSecret(form); // a public client sends client_id alone
         if (tokenTypeHint != null) {
             form.add("token_type_hint", tokenTypeHint);
         }
@@ -3114,29 +3291,24 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.put("state", state);
         body.put("code", code);
 
-        // §4 cookie jar (JavaNetCookieJar, shared with the rest of this client)
-        // absorbs the session Set-Cookie automatically, and AuthInterceptor
-        // captures the response's X-CSRF-Token exactly as it does for every
-        // other response through httpClient — the same post-login cookie-jar/
-        // CSRF sync login()/verifyMfa() rely on, with no extra hook needed
-        // here (port-brief-addendum item 16).
-        try (Response response = executeJsonPost(SSO_CALLBACK_PATH, body)) {
+        // §4: the response's cookies and CSRF token become the session once the body has been
+        // read, exactly as for login() (SessionState.adopt).
+        SignIn signIn = session.beginSignIn();
+        try (Response response = executeSignIn(SSO_CALLBACK_PATH, body, false, signIn)) {
             if (!response.isSuccessful()) {
-                throw ErrorMapper.fromHttpStatus(response.code(), "ssoComplete request failed", response);
+                throw ErrorMapper.fromFederationSignIn(response.code(), "ssoComplete request failed", response);
             }
             JsonNode wire = readJson(response);
             // CONTRACT.md §5.2 rule 1: this response reports no
-            // organization_level/reachable_tenant_ids (§5.2's premise for SSO), so a
-            // scope recorded by an earlier login on this same session must not go on
-            // gating a principal SSO just replaced — reset to "unknown, let the
-            // server's 403 answer" rather than keep answering for whoever logged in
-            // before.
-            session.resetPrincipalScope();
-            return new SsoCompleteResult(
+            // organization_level/reachable_tenant_ids (§5.2's premise for SSO), so adoption
+            // leaves the principal scope unknown and the server's 403 answers.
+            SsoCompleteResult completed = new SsoCompleteResult(
                     wire.path("user_id").asText(),
                     wire.path("session_id").asText(),
                     wire.path("expires_in").asLong(),
                     wire.path("redirect_uri").asText());
+            session.adopt(signIn, null, () -> { });
+            return completed;
         }
     }
 
@@ -3311,18 +3483,19 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * receives (§4, §3).
      */
     private SsoCompleteResult completeFederationSession(String path, ObjectNode body, String operation) {
-        try (Response response = executeJsonPost(path, body)) {
+        SignIn signIn = session.beginSignIn();
+        try (Response response = executeSignIn(path, body, false, signIn)) {
             if (!response.isSuccessful()) {
-                throw ErrorMapper.fromHttpStatus(response.code(), operation + " request failed", response);
+                throw ErrorMapper.fromFederationSignIn(response.code(), operation + " request failed", response);
             }
             JsonNode wire = readJson(response);
-            // CONTRACT.md §5.2 rule 1 — see ssoComplete's twin comment.
-            session.resetPrincipalScope();
-            return new SsoCompleteResult(
+            SsoCompleteResult completed = new SsoCompleteResult(
                     wire.path("user_id").asText(),
                     wire.path("session_id").asText(),
                     wire.path("expires_in").asLong(),
                     wire.path("redirect_uri").asText());
+            session.adopt(signIn, null, () -> { });
+            return completed;
         }
     }
 
@@ -3740,16 +3913,18 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                             + "calling it (CONTRACT.md §6.1 rule 7); refusing client-side rather "
                             + "than making a request the server would only 401 for the same reason");
         }
+        SignIn signIn = session.beginSignIn();
         Request request = new Request.Builder()
                 .url(baseUrl + io.axiam.sdk.internal.SessionState.DEVICE_AUTH_PATH)
+                .tag(SignIn.class, signIn)
                 .post(RequestBody.create(new byte[0], JSON))
                 .build();
-        try (Response response = httpClient.newCall(request).execute()) {
+        try (Response response = session.withDeadline(transportFor(request), request).execute()) {
             if (!response.isSuccessful()) {
                 // CONTRACT 1.52 N4.2 (C-12): a refused device login changes NO
                 // client state — the previous credential (of any kind), the
                 // §17 decision memo and the §5.2 acting-tenant gate are all
-                // left exactly as they were. onCredentialChange() therefore
+                // left exactly as they were. Adoption therefore
                 // runs only below, after this response is known successful,
                 // never before the request like this used to.
                 // Rule 8: every refusal is a 401, mapped to AuthError like any
@@ -3763,8 +3938,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             // §6.1 rules 6/9: this call changes the subject (from whatever this
             // session held, if anything, to the device) exactly as login() does
             // — but only now that the server has actually confirmed it (N4.2).
-            onCredentialChange();
-            session.adoptAccessToken(accessToken);
+            session.adopt(signIn, accessToken, () -> { });
             return new DeviceToken(
                     Sensitive.of(accessToken),
                     wire.path("token_type").asText("Bearer"),
@@ -3842,6 +4016,17 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     }
 
     /**
+     * A device or CIBA poll belongs to the session in effect when it started, or to "no
+     * session": a sign-in, logout or close since then abandons it, and nothing more is sent.
+     */
+    private void requirePollSession(long askedUnder) {
+        if (session.sessionGeneration() != askedUnder) {
+            throw new AuthError("the session changed (login, logout or close) while polling; the poll "
+                    + "is abandoned");
+        }
+    }
+
+    /**
      * {@link #devicePoll(Sensitive, UUID, OidcConfiguration)} as {@code deviceLogin} calls it: the
      * &sect;16 retry inside the poll never waits past {@code deadline} (&sect;14.2 rule 4) and
      * sleeps on {@code clock}. A bare poll ({@code null}, {@code null}) keeps the unbounded
@@ -3850,6 +4035,13 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     OidcTokenSet devicePoll(Sensitive deviceCode, @Nullable UUID tenantId,
             @Nullable OidcConfiguration configuration, io.axiam.sdk.oidc.@Nullable CibaClock clock,
             java.time.@Nullable Instant deadline) {
+        return devicePoll(deviceCode, tenantId, configuration, clock, deadline, session.sessionGeneration());
+    }
+
+    /** A poll of the grant that belongs to the session {@code askedUnder} (§9 rule 8). */
+    private OidcTokenSet devicePoll(Sensitive deviceCode, @Nullable UUID tenantId,
+            @Nullable OidcConfiguration configuration, io.axiam.sdk.oidc.@Nullable CibaClock clock,
+            java.time.@Nullable Instant deadline, long askedUnder) {
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
         // §14.1 rule 3: the poll names its client on EVERY poll (the server reads the client
         // before it looks at the device code), and rule 2: it sends the client's credential by
@@ -3875,6 +4067,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // wait, which belongs to the loop (C164-25).
         io.axiam.sdk.internal.Retry.Pacer pacer = pollPacer(clock, deadline);
         JsonNode wire = io.axiam.sdk.internal.StatusRetry.run(retryEnabled, telemetry, "device_poll", pacer, n -> {
+            ensureOpen();
+            requirePollSession(askedUnder);
             Response response;
             try {
                 response = executeFormPost(pollHttpClient, url, form);
@@ -3894,6 +4088,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 return readJson(response);
             }
         });
+        requirePollSession(askedUnder);
         // No nonce: the device grant has no authorization request to carry one.
         return buildTokenSet(wire, config, null);
     }
@@ -3913,6 +4108,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             @Nullable OidcConfiguration configuration, Consumer<DeviceAuthorization> onUserCode,
             io.axiam.sdk.oidc.CibaClock clock) {
         Objects.requireNonNull(onUserCode, "onUserCode");
+        long askedUnder = session.sessionGeneration();
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
         DeviceAuthorization authorization = deviceAuthorize(scope, tenantId, config);
         java.time.Instant deadline = clock.now().plusSeconds(authorization.expiresIn());
@@ -3948,9 +4144,12 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 Thread.currentThread().interrupt();
                 throw new NetworkError("device polling was interrupted", e);
             }
+            // outside the catches below, which wait out a NetworkError: a closed client stops here
+            ensureOpen();
+            requirePollSession(askedUnder);
 
             try {
-                return devicePoll(authorization.deviceCode(), tenantId, config, clock, deadline);
+                return devicePoll(authorization.deviceCode(), tenantId, config, clock, deadline, askedUnder);
             } catch (OAuthProtocolError e) {
                 switch (e.error()) {
                     case "authorization_pending" -> {
@@ -3992,6 +4191,16 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             String subjectTokenType, @Nullable Sensitive actorToken,
             @Nullable List<String> scopes, @Nullable String audience, @Nullable String resource,
             @Nullable UUID tenantId, @Nullable OidcConfiguration configuration) {
+        return tokenExchange(subjectToken, subjectTokenType, actorToken, scopes, audience, resource,
+                tenantId, configuration, null);
+    }
+
+    @Override
+    public ExchangedToken tokenExchange(Sensitive subjectToken,
+            String subjectTokenType, @Nullable Sensitive actorToken,
+            @Nullable List<String> scopes, @Nullable String audience, @Nullable String resource,
+            @Nullable UUID tenantId, @Nullable OidcConfiguration configuration,
+            @Nullable String clientIp) {
         // §15.1: subjectTokenType is required and has no default. Java cannot
         // demand a non-null argument at compile time, so the demand lands here —
         // client-side, with no wire call, rather than sending …:access_token on
@@ -4026,6 +4235,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
         if (resource != null) {
             form.add("resource", resource);
+        }
+        if (clientIp != null) {
+            form.add("axiam_client_ip", clientIp);
         }
         form.add("client_id", requireOidcClientId());
         form.add("client_secret", requireOidcClientSecret("tokenExchange"));
@@ -4248,7 +4460,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 .header("Authorization", "Bearer " + pat.expose())
                 .method(method, payload)
                 .build();
-        try (Response response = httpClient.newCall(request).execute()) {
+        try (Response response = transportFor(request).newCall(request).execute()) {
             if (!response.isSuccessful()) {
                 throw ErrorMapper.fromOAuth2Response(response.code(), response, fallbackMessage);
             }
@@ -4344,7 +4556,12 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                     + "forbids: this is an ID token being replayed as a logout token");
         }
 
-        String sid = claims.getClaim("sid") instanceof String s ? s : null;
+        // §12.7.3 rule 5 (contract 1.75): a sid, where present, is a non-empty string too (the
+        // verifier has checked sub). One good claim does not excuse the other.
+        String sid = claims.getClaim("sid") instanceof String s && !s.isEmpty() ? s : null;
+        if (sid == null && claims.getClaims().containsKey("sid")) {
+            throw new AuthError("logout token sid is not a non-empty string");
+        }
         String sub = claims.getSubject();
         if (sid == null && sub == null) {
             throw new AuthError("logout token names neither sid nor sub, so it identifies no session");
@@ -4354,6 +4571,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         long skew = oidcClockSkewSec != null ? oidcClockSkewSec : 0L;
         Date exp = claims.getExpirationTime();
         Date iat = claims.getIssueTime();
+        Date nbf = claims.getNotBeforeTime();
+        if (nbf != null && (nbf.getTime() / 1000L) - Math.min(skew, 60L) > nowSec) {
+            throw new AuthError("logout token is not yet valid (nbf)");
+        }
         if (exp == null || (exp.getTime() / 1000L) + skew < nowSec) {
             throw new AuthError("logout token has expired");
         }
@@ -4455,7 +4676,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     }
 
     private Response executeFormPost(String url, RequestBody form) {
-        return executeFormPost(oauth2HttpClient, url, form);
+        // A grant, a code or a revocation is sent once: pollHttpClient is oauth2HttpClient so set.
+        return executeFormPost(pollHttpClient, url, form);
     }
 
     private Response executeFormPost(OkHttpClient client, String url, RequestBody form) {
@@ -4474,6 +4696,20 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * the access or refresh token from a response whose ID token was rejected
      * (§12.4 rule 7).
      */
+    /**
+     * OIDC Core 3.1.3.3: a code exchange that asked for {@code openid} (the answer's
+     * {@code scope} says so, or a nonce is expected) is answered with an ID token. Without one
+     * nothing would be checked, so the other tokens are dropped.
+     */
+    private static void requireIdToken(JsonNode wire, @Nullable String nonce) {
+        boolean openid = (nonce != null && !nonce.isEmpty())
+                || java.util.Arrays.asList(wire.path("scope").asText("").split(" ")).contains("openid");
+        if (openid && !wire.hasNonNull("id_token")) {
+            throw new AuthError("the authorization server answered the code exchange without an "
+                    + "id_token; its tokens are discarded", "id_token_missing");
+        }
+    }
+
     private OidcTokenSet buildTokenSet(JsonNode wire, OidcConfiguration configuration, @Nullable String nonce) {
         String idTokenRaw = wire.hasNonNull("id_token") ? wire.get("id_token").asText() : null;
         IdTokenClaims idClaims = null;
@@ -4529,6 +4765,15 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * {@code Finish}).
      */
     private Response executeJsonPost(String path, ObjectNode body, boolean actingTenantEligible) {
+        return executeRequest(jsonPost(path, body, actingTenantEligible).build());
+    }
+
+    /** As {@link #executeJsonPost(String, ObjectNode, boolean)}, for a call that signs in. */
+    private Response executeSignIn(String path, ObjectNode body, boolean actingTenantEligible, SignIn signIn) {
+        return executeRequest(jsonPost(path, body, actingTenantEligible).tag(SignIn.class, signIn).build());
+    }
+
+    private Request.Builder jsonPost(String path, ObjectNode body, boolean actingTenantEligible) {
         byte[] payload;
         try {
             payload = MAPPER.writeValueAsBytes(body);
@@ -4545,21 +4790,27 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         if (body.has("current_password")) {
             builder.tag(io.axiam.sdk.internal.NoReplayTag.class, new io.axiam.sdk.internal.NoReplayTag());
         }
-        Request request = builder.build();
-        try {
-            return httpClient.newCall(request).execute();
-        } catch (IOException e) {
-            throw new NetworkError("request failed: " + e.getMessage(), e);
-        }
+        return builder;
     }
 
     /** Execute a prepared request, mapping a transport failure to {@link io.axiam.sdk.errors.NetworkError}. */
     private Response executeRequest(Request request) {
         try {
-            return httpClient.newCall(request).execute();
+            return session.withDeadline(transportFor(request), request).execute();
         } catch (IOException e) {
             throw new NetworkError("request failed: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * A read keeps OkHttp's recovery from a dropped pooled connection: {@code GET}, and the two
+     * authorization checks, which change nothing. Everything else is sent once (§34.2 P11).
+     */
+    private OkHttpClient transportFor(Request request) {
+        String path = request.url().encodedPath();
+        boolean read = "GET".equals(request.method()) || path.endsWith(CHECK_PATH)
+                || path.endsWith(BATCH_CHECK_PATH);
+        return read ? httpClient : writeHttpClient;
     }
 
     private static JsonNode readJson(Response response) {
@@ -4596,14 +4847,13 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * {@link #opaqueEnrollmentForSelf(char[])} seals against the account's own
      * tenant without a second round trip.
      */
-    private LoginResult authenticatedFrom(Response response) {
+    private LoginResult authenticatedFrom(Response response, SignIn signIn) {
         JsonNode json = readJson(response);
         boolean organizationLevel =
                 json.path("user").path("organization_level").asBoolean(false);
         PrincipalScope scope = principalScopeOf(json);
-        if (scope != null && scope.principalTenantId() != null) {
-            this.principalTenantId = scope.principalTenantId();
-        }
+        // read before adopting: an answer this cannot be read from leaves the old session whole
+        AxiamUser user = buildUser(signIn.accessToken());
         // CONTRACT.md §5.2 rule 1 (contract 1.51): every path that reaches this
         // helper reports organization_level/reachable_tenant_ids in the same
         // response shape a password login does (login, verifyMfa, loginOpaque,
@@ -4611,9 +4861,14 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // through here), so each records REAL scope rather than falling back to
         // "unknown, let the server's 403 answer" — a stronger answer than the
         // reset the two paths below settle for, because it is an actual one.
-        session.recordPrincipalScope(
-                organizationLevel, scope == null ? null : scope.reachableTenantIds());
-        return LoginResult.authenticated(buildUser(), organizationLevel, scope);
+        session.adopt(signIn, null, () -> {
+            if (scope != null && scope.principalTenantId() != null) {
+                session.recordPrincipalTenant(scope.principalTenantId());
+            }
+            session.recordPrincipalScope(
+                    organizationLevel, scope == null ? null : scope.reachableTenantIds());
+        });
+        return LoginResult.authenticated(user, organizationLevel, scope);
     }
 
     /**
@@ -5075,12 +5330,13 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     public OidcTokenSet cibaPoll(Sensitive authReqId, @Nullable UUID tenantId,
                                  @Nullable OidcConfiguration configuration) {
         ensureOpen();
+        long askedUnder = session.sessionGeneration();
         // The credential is checked before discovery, as before: no request without one.
         appendCibaClientAuth(new FormBody.Builder(), "cibaPoll");
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
         JsonNode wire;
         try {
-            wire = cibaRedeem(authReqId, tenantId, config, pollPacer(null, null));
+            wire = cibaRedeem(authReqId, tenantId, config, pollPacer(null, null), askedUnder);
         } catch (CibaTransientFailure t) {
             throw t.error;
         }
@@ -5117,7 +5373,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * {@code 200} whose body does not parse, leaves as itself.
      */
     private JsonNode cibaRedeem(Sensitive authReqId, @Nullable UUID tenantId, OidcConfiguration config,
-                                io.axiam.sdk.internal.Retry.Pacer pacer) {
+                                io.axiam.sdk.internal.Retry.Pacer pacer, long askedUnder) {
         FormBody.Builder form = new FormBody.Builder()
                 .add("grant_type", CIBA_GRANT_TYPE)
                 .add("auth_req_id", authReqId.expose());
@@ -5125,7 +5381,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         FormBody body = form.build();
         String url = oauth2Url(preferredEndpoint(config, MtlsEndpointAliases::token_endpoint,
                 config.token_endpoint()), tenantId);
-        return io.axiam.sdk.internal.StatusRetry.run(retryEnabled, telemetry, "ciba_poll", pacer, n -> {
+        JsonNode answer = io.axiam.sdk.internal.StatusRetry.run(retryEnabled, telemetry, "ciba_poll", pacer, n -> {
+            ensureOpen();
+            requirePollSession(askedUnder);
             Request request = new Request.Builder().url(url).post(body).build();
             Response response;
             try {
@@ -5154,6 +5412,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 return readJson(response);
             }
         });
+        requirePollSession(askedUnder);
+        return answer;
     }
 
     /** {@link #cibaPoll(Sensitive, UUID, OidcConfiguration)} with the client's tenant and a discovered document.
@@ -5223,6 +5483,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     public OidcTokenSet cibaAwait(io.axiam.sdk.oidc.CibaInitiateResponse initiated, @Nullable UUID tenantId,
                                   @Nullable OidcConfiguration configuration,
                                   io.axiam.sdk.oidc.@Nullable CibaClock clock) {
+        long askedUnder = session.sessionGeneration();
         io.axiam.sdk.oidc.CibaClock waitOn = clock != null ? clock : io.axiam.sdk.oidc.CibaClock.system();
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
         java.time.Instant deadline = initiated.receivedAt().plusSeconds(initiated.expiresIn());
@@ -5241,10 +5502,11 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 throw new NetworkError("CIBA polling was interrupted", e);
             }
             ensureOpen();
+            requirePollSession(askedUnder);
             JsonNode wire;
             try {
                 // §34.2 P10: the in-poll §16 retry never waits past the deadline, and sleeps on the clock.
-                wire = cibaRedeem(initiated.authReqId(), tenantId, config, pollPacer(waitOn, deadline));
+                wire = cibaRedeem(initiated.authReqId(), tenantId, config, pollPacer(waitOn, deadline), askedUnder);
             } catch (OAuthProtocolError e) {
                 switch (e.error()) {
                     case "authorization_pending", "rate_limit_exceeded" -> {
@@ -5943,9 +6205,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     public LoginResult webauthnSetupRegisterFinish(
             Sensitive setupToken, Sensitive stateToken, String credentialName, String response) {
         ensureOpen();
-        // §17.1 rule 9 / §24.3 rule 4: memo entries are keyed by subject, and
-        // this call — like mfaSetupConfirm — changes the subject.
-        onCredentialChange();
+        // §17.1 rule 9 / §24.3 rule 4: this call — like mfaSetupConfirm — changes the subject.
+        SignIn signIn = session.beginSignIn();
 
         ObjectNode body = MAPPER.createObjectNode();
         body.put("setup_token", setupToken.expose());
@@ -5953,11 +6214,11 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.put("credential_name", credentialName);
         body.set("response", parseAuthenticatorResponse(response, "webauthnSetupRegisterFinish"));
 
-        try (Response http = executeJsonPost(WEBAUTHN_SETUP_REGISTER_FINISH_PATH, body)) {
+        try (Response http = executeSignIn(WEBAUTHN_SETUP_REGISTER_FINISH_PATH, body, false, signIn)) {
             if (http.code() != 200) {
                 throw registerFinishError(http, "webauthnSetupRegisterFinish");
             }
-            return authenticatedFrom(http);
+            return authenticatedFrom(http, signIn);
         }
     }
 
@@ -6036,8 +6297,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      *
      * <p>CONTRACT.md &sect;5.2 rule 1 (contract 1.51, For-C-12 question 5): {@code
      * WebauthnLoginResponse} — what both callers parse — carries no {@code user}
-     * object and so no {@code organization_level}; {@code onCredentialChange()}'s
-     * reset below is therefore the LAST word on this session's principal scope
+     * object and so no {@code organization_level}; adoption's
+     * reset is therefore the LAST word on this session's principal scope
      * after either ceremony, not a stale value from before it. A caller who needs
      * {@code actingTenant(UUID)} to gate meaningfully after a WebAuthn sign-in has
      * nothing more this SDK can read off the wire to gate it on — same as the
@@ -6046,9 +6307,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private WebauthnLoginResult webauthnFinish(
             String path, Sensitive stateToken, String response, String operation) {
         ensureOpen();
-        // §17.1 rule 9 / §24.3 rule 4: memo entries are keyed by subject, and
-        // this call changes the subject.
-        onCredentialChange();
+        // §17.1 rule 9 / §24.3 rule 4: this call changes the subject.
+        SignIn signIn = session.beginSignIn();
 
         ObjectNode body = MAPPER.createObjectNode();
         body.put("state_token", stateToken.expose());
@@ -6057,16 +6317,18 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // §5.2.2 rule 4: sent "as normal" here too — both callers (the 2FA
         // finish and the primary passwordless finish) carry a real session
         // afterward, unlike the setup form.
-        try (Response http = executeJsonPost(path, body, true)) {
+        try (Response http = executeSignIn(path, body, true, signIn)) {
             if (http.code() != 200) {
                 throw ErrorMapper.fromHttpStatus(http.code(), operation + " failed", http);
             }
             JsonNode wire = readJson(http);
-            return new WebauthnLoginResult(
+            WebauthnLoginResult completed = new WebauthnLoginResult(
                     Sensitive.of(wire.path("access_token").asText()),
                     Sensitive.of(wire.path("refresh_token").asText()),
                     UUID.fromString(wire.path("session_id").asText()),
                     wire.path("expires_in").asLong());
+            session.adopt(signIn, null, () -> { });
+            return completed;
         }
     }
 
@@ -6080,7 +6342,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * signed in" is a second thing to get out of step with the jar.
      */
     private void requireWebauthnSession(String operation) {
-        if (session.cachedAccessToken() == null) {
+        if (session.refreshableAccessToken() == null) {
             throw new AuthError(operation
                     + " requires an authenticated session: enrol a passkey while signed in "
                     + "(CONTRACT.md §24.1)");
@@ -6143,8 +6405,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         String tenantSlug = workspace == null ? null : workspace.tenantSlug();
         if (tenantUuid != null) {
             body.put("tenant_id", tenantUuid.toString());
+        } else if (tenantSlug != null) {
+            body.put("tenant_slug", tenantSlug);
         } else {
-            body.put("tenant_slug", tenantSlug != null ? tenantSlug : tenantId);
+            putConfiguredTenant(body);
         }
         return body;
     }
@@ -6245,9 +6509,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private static final String FEDERATION_LINKS_PATH = "/api/v1/users/me/federation-links";
 
     /**
-     * One §38 self-service call. No retry (rule 12): a single attempt, mapped per §38.2, with the
-     * {@code NoReplayTag} on anything carrying {@code current_password} so the §9 guard does not
-     * re-send it. Nothing about the body is ever put in an error message.
+     * One §38 call. No retry (rule 12): a single attempt, mapped per §38.2, with the
+     * {@code NoReplayTag} on every write so the §9 guard does not re-send it. Nothing about the
+     * body is ever put in an error message.
      */
     private @Nullable JsonNode linkCall(String operation, String method, String path,
                                         @Nullable ObjectNode body) {
@@ -6263,10 +6527,11 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 throw new NetworkError(operation + ": failed to encode request", e);
             }
             builder.method(method, RequestBody.create(payload, JSON));
-            if (body.has("current_password")) {
-                builder.tag(io.axiam.sdk.internal.NoReplayTag.class,
-                        new io.axiam.sdk.internal.NoReplayTag());
-            }
+        }
+        // §38.1 rule 12: no write of this section is re-sent after a 401.
+        if (!"GET".equals(method)) {
+            builder.tag(io.axiam.sdk.internal.NoReplayTag.class,
+                    new io.axiam.sdk.internal.NoReplayTag());
         }
         if (actingTenant != null) {
             builder.tag(io.axiam.sdk.internal.ActingTenantTag.class,
@@ -6275,8 +6540,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         try (Response http = executeRequest(builder.build())) {
             if (!http.isSuccessful()) {
                 if (http.code() == 404) {
-                    throw new io.axiam.sdk.errors.NotFoundError(operation,
-                            operation + ": not found (or not visible to this tenant)");
+                    throw ErrorMapper.notFound(operation,
+                            operation + ": not found (or not visible to this tenant)", http);
                 }
                 throw ErrorMapper.fromHttpStatus(http.code(), operation + " failed", http);
             }
@@ -6296,7 +6561,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 n.path("provider_kind").asText(),
                 n.path("external_account").asText(),
                 email == null || email.isNull() ? null : email.asText(),
-                n.path("created_at").asText());
+                n.path("created_at").asText(),
+                n.path("can_step_up").isBoolean() ? n.path("can_step_up").asBoolean() : null);
     }
 
     private static ProviderLinkResult linkResultOf(@Nullable JsonNode wire) {
@@ -6337,7 +6603,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                         n.path("linkable_with_native_token").asBoolean(false)));
             }
         }
-        return new MyProviderLinks(List.copyOf(links), List.copyOf(providers));
+        return new MyProviderLinks(List.copyOf(links), List.copyOf(providers),
+                textOrNull(wire, "step_up"), textOrNull(wire, "first_password"),
+                wire != null && wire.path("managed").asBoolean(false));
     }
 
     /** {@code CompletableFuture} async twin of {@link #listMyProviderLinks}.
@@ -6497,6 +6765,307 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 () -> linkProviderIdToken(provider, idToken, nonce, currentPassword));
     }
 
+    private static final String LINK_OFFER_PATH = "/api/v1/auth/federation/link-offer";
+
+    private static @Nullable String textOrNull(@Nullable JsonNode wire, String member) {
+        JsonNode value = wire == null ? null : wire.get(member);
+        return value != null && value.isTextual() ? value.asText() : null;
+    }
+
+    private static JsonNode answered(String operation, @Nullable JsonNode wire) {
+        if (wire == null) {
+            throw new NetworkError(operation + ": the server's answer was empty");
+        }
+        return wire;
+    }
+
+    private static ProviderLinkStart linkStartOf(String operation, @Nullable JsonNode answer) {
+        JsonNode wire = answered(operation, answer);
+        return new ProviderLinkStart(wire.path("authorize_url").asText(),
+                wire.path("state").asText(), wire.path("expires_in_secs").asLong());
+    }
+
+    private static void prove(ObjectNode body, LinkProof proof) {
+        body.put(proof.member(), proof.value().expose());
+    }
+
+    /**
+     * {@code POST /api/v1/users/me/federation-links/step-up/start} (contract 1.75): a new sign-in
+     * at a provider that is already linked, to confirm a change without a password.
+     *
+     * <p>Send the browser to {@code authorizeUrl} and finish with
+     * {@link #completeProviderLinkStepUp} <strong>on this same client</strong>: the start sets the
+     * browser-binding cookie. Sent once. A {@code 403} with {@code step_up_unavailable} says why in
+     * {@code reasonCode()}.
+     *
+     * @param linkId      the link whose provider to sign in at
+     * @param redirectUri the callback, verbatim
+     * @return the URL to send the browser to, the state, and its lifetime
+     */
+    public ProviderLinkStart startProviderLinkStepUp(UUID linkId, String redirectUri) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("link_id", linkId.toString());
+        body.put("redirect_uri", redirectUri);
+        return linkStartOf("startProviderLinkStepUp", linkCall("startProviderLinkStepUp", "POST",
+                FEDERATION_LINKS_PATH + "/step-up/start", body));
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #startProviderLinkStepUp}.
+     *
+     * @param linkId as for {@link #startProviderLinkStepUp}
+     * @param redirectUri as for {@link #startProviderLinkStepUp}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderLinkStart> startProviderLinkStepUpAsync(UUID linkId, String redirectUri) {
+        return CompletableFuture.supplyAsync(() -> startProviderLinkStepUp(linkId, redirectUri));
+    }
+
+    /**
+     * {@code POST /api/v1/users/me/federation-links/step-up/complete} (contract 1.75). Returns the
+     * token to pass, as {@link LinkProof#stepUpToken}, to one change. Sent once.
+     *
+     * @param state the state from {@link #startProviderLinkStepUp}
+     * @param code  the provider's authorization code
+     * @return the step-up token and its lifetime
+     */
+    public ProviderLinkStepUp completeProviderLinkStepUp(String state, Sensitive code) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("state", state);
+        body.put("code", code.expose());
+        JsonNode wire = answered("completeProviderLinkStepUp", linkCall("completeProviderLinkStepUp",
+                "POST", FEDERATION_LINKS_PATH + "/step-up/complete", body));
+        return new ProviderLinkStepUp(Sensitive.of(wire.path("step_up_token").asText()),
+                wire.path("expires_in_secs").asLong());
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #completeProviderLinkStepUp}.
+     *
+     * @param state as for {@link #completeProviderLinkStepUp}
+     * @param code as for {@link #completeProviderLinkStepUp}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderLinkStepUp> completeProviderLinkStepUpAsync(String state, Sensitive code) {
+        return CompletableFuture.supplyAsync(() -> completeProviderLinkStepUp(state, code));
+    }
+
+    /**
+     * {@link #startProviderLink} with a {@link LinkProof} in place of the password (contract 1.75).
+     * Sent once.
+     *
+     * @param federationConfigId the provider to link
+     * @param redirectUri        the callback, verbatim
+     * @param proof              the password or the step-up token
+     * @param invitationToken    an administrator's invitation token, or {@code null}
+     * @return the URL to send the browser to, the state, and its lifetime
+     */
+    public ProviderLinkStart startProviderLinkWithProof(UUID federationConfigId, String redirectUri,
+                                                        LinkProof proof,
+                                                        @Nullable Sensitive invitationToken) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("federation_config_id", federationConfigId.toString());
+        body.put("redirect_uri", redirectUri);
+        prove(body, proof);
+        if (invitationToken != null) {
+            body.put("invitation_token", invitationToken.expose());
+        }
+        return linkStartOf("startProviderLinkWithProof", linkCall("startProviderLinkWithProof",
+                "POST", FEDERATION_LINKS_PATH + "/start", body));
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #startProviderLinkWithProof}.
+     *
+     * @param federationConfigId as for {@link #startProviderLinkWithProof}
+     * @param redirectUri as for {@link #startProviderLinkWithProof}
+     * @param proof as for {@link #startProviderLinkWithProof}
+     * @param invitationToken as for {@link #startProviderLinkWithProof}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderLinkStart> startProviderLinkWithProofAsync(UUID federationConfigId, String redirectUri, LinkProof proof, @Nullable Sensitive invitationToken) {
+        return CompletableFuture.supplyAsync(() -> startProviderLinkWithProof(federationConfigId, redirectUri, proof, invitationToken));
+    }
+
+    /**
+     * {@link #unlinkProvider} with a {@link LinkProof} in place of the password (contract 1.75).
+     * Sent once.
+     *
+     * @param linkId the link to remove
+     * @param proof  the password or the step-up token
+     */
+    public void unlinkProviderWithProof(UUID linkId, LinkProof proof) {
+        ObjectNode body = MAPPER.createObjectNode();
+        prove(body, proof);
+        linkCall("unlinkProviderWithProof", "DELETE", FEDERATION_LINKS_PATH + "/" + linkId, body);
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #unlinkProviderWithProof}.
+     *
+     * @param linkId as for {@link #unlinkProviderWithProof}
+     * @param proof as for {@link #unlinkProviderWithProof}
+     * @return a future completing when the call succeeds
+     */
+    public CompletableFuture<Void> unlinkProviderWithProofAsync(UUID linkId, LinkProof proof) {
+        return CompletableFuture.runAsync(() -> unlinkProviderWithProof(linkId, proof));
+    }
+
+    /**
+     * {@code POST /api/v1/users/me/federation-links/native/start} (contract 1.75): begin a native
+     * link. Give {@code nonceSha256} to the provider's SDK, then call
+     * {@link #linkProviderIdTokenWithProof} with the {@code nonce} and {@code state}. Sent once.
+     *
+     * @param provider the provider configuration UUID or slug
+     * @return the state, the nonce pair and the lifetime
+     */
+    public ProviderNativeLinkStart startNativeProviderLink(String provider) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("provider", provider);
+        JsonNode wire = answered("startNativeProviderLink", linkCall("startNativeProviderLink",
+                "POST", FEDERATION_LINKS_PATH + "/native/start", body));
+        return new ProviderNativeLinkStart(wire.path("state").asText(),
+                Sensitive.of(wire.path("nonce").asText()), wire.path("nonce_sha256").asText(),
+                wire.path("expires_in_secs").asLong());
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #startNativeProviderLink}.
+     *
+     * @param provider as for {@link #startNativeProviderLink}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderNativeLinkStart> startNativeProviderLinkAsync(String provider) {
+        return CompletableFuture.supplyAsync(() -> startNativeProviderLink(provider));
+    }
+
+    /**
+     * {@link #linkProviderIdToken} with a {@link LinkProof} and, after
+     * {@link #startNativeProviderLink}, its {@code state} (contract 1.75). Sent once.
+     *
+     * @param provider the provider configuration UUID or slug
+     * @param idToken  the provider's ID token
+     * @param nonce    the raw nonce
+     * @param proof    the password or the step-up token
+     * @param state    the state of {@link #startNativeProviderLink}, or {@code null} to send none
+     * @return the link and whether it already existed
+     */
+    public ProviderLinkResult linkProviderIdTokenWithProof(String provider, Sensitive idToken,
+                                                           Sensitive nonce, LinkProof proof,
+                                                           @Nullable String state) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("provider", provider);
+        body.put("id_token", idToken.expose());
+        body.put("nonce", nonce.expose());
+        if (state != null) {
+            body.put("state", state);
+        }
+        prove(body, proof);
+        return linkResultOf(linkCall("linkProviderIdTokenWithProof", "POST",
+                FEDERATION_LINKS_PATH + "/native", body));
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #linkProviderIdTokenWithProof}.
+     *
+     * @param provider as for {@link #linkProviderIdTokenWithProof}
+     * @param idToken as for {@link #linkProviderIdTokenWithProof}
+     * @param nonce as for {@link #linkProviderIdTokenWithProof}
+     * @param proof as for {@link #linkProviderIdTokenWithProof}
+     * @param state as for {@link #linkProviderIdTokenWithProof}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderLinkResult> linkProviderIdTokenWithProofAsync(String provider, Sensitive idToken, Sensitive nonce, LinkProof proof, @Nullable String state) {
+        return CompletableFuture.supplyAsync(() -> linkProviderIdTokenWithProof(provider, idToken, nonce, proof, state));
+    }
+
+    /**
+     * {@code POST /api/v1/auth/federation/link-offer} (contract 1.75, &sect;38.3): who the offer of
+     * a refused sign-in would link. No session is needed, but the offer works only on the client
+     * (cookie jar) of that sign-in.
+     *
+     * @param offer {@code AuthzError.linkOffer()}
+     * @return who would be linked; an offer that is gone is an {@code AuthError} whose
+     *         {@code reasonCode()} is {@code link_offer_invalid}
+     */
+    public ProviderLinkOffer getProviderLinkOffer(Sensitive offer) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("offer", offer.expose());
+        JsonNode wire = answered("getProviderLinkOffer",
+                linkCall("getProviderLinkOffer", "POST", LINK_OFFER_PATH, body));
+        String configId = textOrNull(wire, "federation_config_id");
+        UUID config;
+        try {
+            config = configId == null ? null : UUID.fromString(configId);
+        } catch (IllegalArgumentException e) {
+            throw new NetworkError("getProviderLinkOffer: the server's answer could not be read", e);
+        }
+        return new ProviderLinkOffer(wire.path("provider_name").asText(),
+                wire.path("provider_kind").asText(),
+                config,
+                wire.path("external_account").asText(), textOrNull(wire, "external_name"),
+                wire.path("email").asText(), wire.path("org_slug").asText(),
+                textOrNull(wire, "tenant_slug"), wire.path("expires_in_secs").asLong());
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #getProviderLinkOffer}.
+     *
+     * @param offer as for {@link #getProviderLinkOffer}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderLinkOffer> getProviderLinkOfferAsync(Sensitive offer) {
+        return CompletableFuture.supplyAsync(() -> getProviderLinkOffer(offer));
+    }
+
+    /**
+     * {@code POST /api/v1/auth/federation/link-offer/decline} (contract 1.75): drop the offer.
+     * Succeeds too when it is already gone. No session is needed.
+     *
+     * @param offer the offer
+     */
+    public void declineProviderLinkOffer(Sensitive offer) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("offer", offer.expose());
+        linkCall("declineProviderLinkOffer", "POST", LINK_OFFER_PATH + "/decline", body);
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #declineProviderLinkOffer}.
+     *
+     * @param offer as for {@link #declineProviderLinkOffer}
+     * @return a future completing when the call succeeds
+     */
+    public CompletableFuture<Void> declineProviderLinkOfferAsync(Sensitive offer) {
+        return CompletableFuture.runAsync(() -> declineProviderLinkOffer(offer));
+    }
+
+    /**
+     * {@code POST /api/v1/users/me/federation-links/offer/complete} (contract 1.75): link the
+     * offered identity to the signed-in account.
+     *
+     * <p>Call it after an ordinary sign-in (MFA included) on the client of the refused sign-in.
+     * Pass a proof when a {@code 403} asks for it ({@code reasonCode()} {@code current_password},
+     * or {@code errorCode()} {@code step_up_required}). A {@code 409} with
+     * {@code signed_in_to_another_account} leaves the offer usable. Sent once; show the person
+     * {@code link().externalAccount()}.
+     *
+     * @param offer the offer
+     * @param proof the password or step-up token, or {@code null} to send none
+     * @return the link and whether it already existed
+     */
+    public ProviderLinkResult acceptProviderLinkOffer(Sensitive offer, @Nullable LinkProof proof) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("offer", offer.expose());
+        if (proof != null) {
+            prove(body, proof);
+        }
+        return linkResultOf(linkCall("acceptProviderLinkOffer", "POST",
+                FEDERATION_LINKS_PATH + "/offer/complete", body));
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #acceptProviderLinkOffer}.
+     *
+     * @param offer as for {@link #acceptProviderLinkOffer}
+     * @param proof as for {@link #acceptProviderLinkOffer}
+     * @return a future resolving to the result
+     */
+    public CompletableFuture<ProviderLinkResult> acceptProviderLinkOfferAsync(Sensitive offer, @Nullable LinkProof proof) {
+        return CompletableFuture.supplyAsync(() -> acceptProviderLinkOffer(offer, proof));
+    }
+
     /**
      * {@code POST /api/v1/auth/mfa/setup/enroll} (CONTRACT.md &sect;25.1) —
      * start the enrolment a {@link #login} demanded.
@@ -6542,17 +7111,17 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public LoginResult mfaSetupConfirm(Sensitive setupToken, String totpCode) {
         ensureOpen();
-        onCredentialChange();
+        SignIn signIn = session.beginSignIn();
         ObjectNode body = MAPPER.createObjectNode();
         body.put("setup_token", setupToken.expose());
         body.put("totp_code", totpCode);
 
         // §5.2.2 rule 4: sent "as normal" here too, matching the reference.
-        try (Response http = executeJsonPost(MFA_SETUP_CONFIRM_PATH, body, true)) {
+        try (Response http = executeSignIn(MFA_SETUP_CONFIRM_PATH, body, true, signIn)) {
             if (http.code() != 200) {
                 throw ErrorMapper.fromHttpStatus(http.code(), "mfaSetupConfirm failed", http);
             }
-            return authenticatedFrom(http);
+            return authenticatedFrom(http, signIn);
         }
     }
 
@@ -6697,8 +7266,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
         if (request.tenantId() != null) {
             body.put("tenant_id", request.tenantId().toString());
+        } else if (request.tenantSlug() != null) {
+            body.put("tenant_slug", request.tenantSlug());
         } else {
-            body.put("tenant_slug", request.tenantSlug() != null ? request.tenantSlug() : tenantId);
+            putConfiguredTenant(body);
         }
         postExpectingNoContent(RESET_PATH, body, "requestPasswordReset");
     }
