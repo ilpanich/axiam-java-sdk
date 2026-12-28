@@ -334,4 +334,9 @@ public final class ManagementApi {
     public ManifestApi manifest() {
         return new ManifestApi(this);
     }
+
+    /** How long a manifest rebind waits for its restore. */
+    long restoreLimitMillis() {
+        return transport.restoreLimitMillis();
+    }
 }

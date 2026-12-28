@@ -1,0 +1,145 @@
+package io.axiam.sdk.management;
+
+import okhttp3.mockwebserver.Dispatcher;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.RecordedRequest;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * CONTRACT.md &sect;27.6.1: a thread interrupted in the middle of a role rebind. The fake applies a
+ * write when it receives it, unless the step says it refuses it; {@code held} is the
+ * {@code inherit} of each assignment the user holds.
+ */
+class ManifestRebindInterruptTest extends ManagementTestBase {
+
+    private static final UUID RESOURCE_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+    private static final UUID ROLE_ID = UUID.fromString("66666666-6666-4666-8666-666666666666");
+    private static final String STAMPS =
+            "\"created_at\":\"2026-08-26T00:00:00Z\",\"updated_at\":\"2026-08-26T00:00:00Z\"";
+
+    private final List<Boolean> held = new ArrayList<>(List.of(true));
+    private final Deque<String> posts = new ArrayDeque<>();
+    private boolean interruptOnDelete;
+    private Thread applier;
+
+    @AfterEach
+    void clearInterrupt() {
+        Thread.interrupted();
+    }
+
+    @Test
+    void interruptedWhileTheUnassignIsInFlightRestores() throws Exception {
+        interruptOnDelete = true;
+        assertInterruptedApplyKeepsTheBinding();
+    }
+
+    @Test
+    void interruptedAfterTheRemovalRestores() throws Exception {
+        posts.add("interrupt-refuse");
+        assertInterruptedApplyKeepsTheBinding();
+    }
+
+    /** The first restore is answered 401, so it has a refresh and a replay left to do. */
+    @Test
+    void interruptedWhileTheRestoreRunsStillRestores() throws Exception {
+        posts.add("refuse");
+        posts.add("interrupt-401");
+        assertInterruptedApplyKeepsTheBinding();
+    }
+
+    @Test
+    void aRestoreThatNeverEndsIsGivenUp() {
+        RuntimeException failure = ManifestApi.restoreUninterrupted(() -> {
+            try {
+                Thread.sleep(60_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, 200);
+
+        assertTrue(failure != null && failure.getMessage().contains("did not answer"), String.valueOf(failure));
+    }
+
+    private void assertInterruptedApplyKeepsTheBinding() throws Exception {
+        String user = "{\"id\":\"" + EXAMPLE_ID + "\",\"username\":\"user0\",\"email\":\"user0@example.test\","
+                + "\"email_verified\":true,\"failed_login_attempts\":0,\"is_locked\":false,\"metadata\":{},"
+                + "\"mfa_enabled\":false,\"status\":\"Active\",\"tenant_id\":\"" + TENANT_ID + "\"," + STAMPS + "}";
+        for (String path : List.of("permissions", "groups", "service-accounts")) {
+            mount("GET", "/api/v1/" + path, 200, pageOf(null));
+        }
+        mount("GET", "/api/v1/users", 200, pageOf(user));
+        mount("GET", "/api/v1/resources", 200, pageOf("{\"id\":\"" + RESOURCE_ID + "\",\"name\":\"documents\","
+                + "\"resource_type\":\"collection\",\"parent_id\":null,\"metadata\":{},\"tenant_id\":\""
+                + TENANT_ID + "\"," + STAMPS + "}"));
+        mount("GET", "/api/v1/resources/" + RESOURCE_ID + "/scopes", 200, "[]");
+        mount("GET", "/api/v1/roles", 200, pageOf("{\"id\":\"" + ROLE_ID + "\",\"name\":\"Editor\","
+                + "\"description\":\"Edits\",\"is_global\":false,\"tenant_id\":\"" + TENANT_ID + "\","
+                + STAMPS + "}"));
+        mount("GET", "/api/v1/roles/" + ROLE_ID + "/permissions", 200, "[]");
+        mount("GET", "/api/v1/roles/" + ROLE_ID + "/groups", 200, "[]");
+        mount("GET", "/api/v1/roles/" + ROLE_ID + "/service-accounts", 200, "[]");
+        mount("GET", "/api/v1/roles/" + ROLE_ID + "/users", 200,
+                "[{\"user\":" + user + ",\"resource_id\":\"" + RESOURCE_ID + "\",\"inherit\":true}]");
+        Dispatcher reads = server.getDispatcher();
+        server.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) throws InterruptedException {
+                if (request.getPath().startsWith("/api/v1/auth/refresh")) {
+                    return reads.dispatch(new RecordedRequest("POST /api/v1/auth/login HTTP/1.1",
+                            request.getHeaders(), List.of(), 0, new okio.Buffer(), 0,
+                            new java.net.Socket(), null));
+                }
+                if (request.getMethod().equals("GET") || !request.getPath().startsWith("/api/v1/roles/")) {
+                    return reads.dispatch(request);
+                }
+                return write(request);
+            }
+        });
+        ManagementManifest manifest = ManagementManifest.builder()
+                .resource("docs", "documents", "collection")
+                .role("editor", "Editor", "Edits")
+                .user("alice", "user0", "user0@example.test", null)
+                .assignRole("alice", ManagementManifest.RoleBinding.scoped("editor", "docs", false))
+                .build();
+
+        applier = Thread.currentThread();
+        client.management().manifest().apply(manifest);
+
+        assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept for the caller");
+        synchronized (held) {
+            assertEquals(List.of(true), held, "the previous assignment, and only it, must be held");
+        }
+    }
+
+    private MockResponse write(RecordedRequest request) throws InterruptedException {
+        String step = request.getMethod().equals("POST") ? posts.poll() : null;
+        boolean interrupt = step == null ? request.getMethod().equals("DELETE") && interruptOnDelete
+                : step.startsWith("interrupt");
+        int status = 204;
+        synchronized (held) {
+            if (request.getMethod().equals("DELETE")) {
+                held.clear();
+            } else if (step == null) {
+                held.add(!request.getBody().readUtf8().contains("\"inherit\":false"));
+            } else {
+                status = step.endsWith("401") ? 401 : 500;
+            }
+        }
+        if (interrupt) {
+            applier.interrupt();
+            Thread.sleep(100);
+        }
+        return new MockResponse().setResponseCode(status);
+    }
+}

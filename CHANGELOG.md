@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
   The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+### Fixed
+
+- A thread interrupted during a manifest role rebind no longer leaves the subject without the role
+  (CONTRACT §27.6.1). The restore of the previous assignment runs where the interrupt does not
+  reach it, waits at most as long as the client's timeouts allow one request (30 seconds when they
+  set no limit), and the thread stays interrupted afterwards. That includes an interrupt while the
+  unassign is in flight. An `InterruptedException` that the HTTP client let out of the rebind is
+  now that step's failure in the report.
+
 ### Added: the error of a failed role restore (CONTRACT §27.6.1)
 
 - `ApplyReport.StepOutcome.restoreError()`: when a rebind fails and restoring the previous binding

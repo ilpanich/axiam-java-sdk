@@ -271,6 +271,16 @@ public final class ManagementTransport {
     }
 
     /**
+     * The client's deadline for one request; 30 seconds when its timeouts set none.
+     *
+     * @return the deadline in milliseconds
+     */
+    public long restoreLimitMillis() {
+        long millis = SessionState.totalTimeoutMillis(http);
+        return millis > 0 ? millis : 30_000L;
+    }
+
+    /**
      * Returns the session state this transport reads its context from.
      *
      * @return the owning client's session state

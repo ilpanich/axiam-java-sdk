@@ -41,6 +41,27 @@ public final class OperationPin {
     }
 
     /**
+     * {@code task}, to be run on another thread under this thread's pin. The caller waits for it.
+     *
+     * @param task the work of the operation in progress
+     * @return the task carrying the pin
+     */
+    public static Runnable carry(Runnable task) {
+        OperationPin pin = CURRENT.get();
+        if (pin == null) {
+            return task;
+        }
+        return () -> {
+            CURRENT.set(pin);
+            try {
+                task.run();
+            } finally {
+                CURRENT.remove();
+            }
+        };
+    }
+
+    /**
      * The tag of a request made inside a pinned operation.
      *
      * @param session   the session the request is made with

@@ -61,6 +61,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.ExecutionException;
 
 /**
  * Reconciling a manifest against a live tenant — CONTRACT.md &sect;27.6.
@@ -1071,7 +1075,8 @@ public final class ManifestApi {
                                 c.existing().tenantScope())),
                         () -> api.roles().assignToGroup(roleId, new AssignRoleToGroupRequest(
                                 groupId, c.existing().inherits() ? null : false,
-                                c.existing().resourceId(), c.existing().tenantScope())));
+                                c.existing().resourceId(), c.existing().tenantScope())),
+                        api.restoreLimitMillis());
             }
             case CREATE_USER -> {
                 ManagementManifest.UserSpec spec = (ManagementManifest.UserSpec) s.spec();
@@ -1105,7 +1110,8 @@ public final class ManifestApi {
                                 c.existing().tenantScope(), userId)),
                         () -> api.roles().assignToUser(roleId, new AssignRoleToUserRequest(
                                 c.existing().inherits() ? null : false,
-                                c.existing().resourceId(), c.existing().tenantScope(), userId)));
+                                c.existing().resourceId(), c.existing().tenantScope(), userId)),
+                        api.restoreLimitMillis());
             }
             case ADD_GROUP_MEMBER -> api.groups().addMember(
                     res.groups.get((String) s.spec()),
@@ -1145,7 +1151,8 @@ public final class ManifestApi {
                         () -> api.roles().assignToServiceAccount(roleId,
                                 new AssignRoleToServiceAccountRequest(
                                         c.existing().inherits() ? null : false,
-                                        c.existing().resourceId(), saId, c.existing().tenantScope())));
+                                        c.existing().resourceId(), saId, c.existing().tenantScope())),
+                        api.restoreLimitMillis());
             }
             case REMOVE_ROLE_FROM_GROUP -> {
                 BindingChange c = (BindingChange) s.spec();
@@ -1232,28 +1239,91 @@ public final class ManifestApi {
      * best-effort basis before the failure propagates. An {@code unassign} answered
      * {@code 404} removed nothing, so there is nothing to restore.
      *
+     * <p>Interrupting the thread does not stop the restore (see
+     * {@link #restoreUninterrupted}); the thread stays interrupted afterwards.
+     *
      * @param unassign removes the server's current binding
      * @param assignNew applies the manifest's desired binding
      * @param restore re-applies the previous binding, tried only if {@code assignNew} failed
+     * @param limitMillis how long to wait for {@code restore}
      * @throws BindingRebindFailedException wrapping {@code assignNew}'s failure, naming
      *                                       whether {@code restore} held and, if not, its error
      */
-    private static void rebind(Runnable unassign, Runnable assignNew, Runnable restore) {
-        boolean removed = unassigned(unassign);
+    private static void rebind(Runnable unassign, Runnable assignNew, Runnable restore, long limitMillis) {
+        boolean removed;
+        try {
+            removed = unassigned(unassign);
+        } catch (Exception e) {
+            RuntimeException failure = keepInterrupt(e);
+            // An interrupted caller cannot tell whether the server carried the unassign out.
+            // A refused restore means it had not.
+            if (Thread.currentThread().isInterrupted()) {
+                restoreUninterrupted(restore, limitMillis);
+            }
+            throw failure;
+        }
         try {
             assignNew.run();
-        } catch (RuntimeException assignFailure) {
+        } catch (Exception e) {
+            RuntimeException assignFailure = keepInterrupt(e);
             if (!removed) {
                 assignFailure.addSuppressed(new NothingHeld());
                 throw assignFailure;
             }
-            RuntimeException restoreError = null;
-            try {
-                restore.run();
-            } catch (RuntimeException restoreFailure) {
-                restoreError = restoreFailure;
+            throw new BindingRebindFailedException(assignFailure.getMessage(),
+                    restoreUninterrupted(restore, limitMillis));
+        }
+    }
+
+    /**
+     * The HTTP client can let an {@code InterruptedException}, which no signature here declares,
+     * out of a call. Keeps the thread interrupted and makes it an ordinary failure.
+     */
+    private static RuntimeException keepInterrupt(Exception e) {
+        if (e instanceof RuntimeException runtime) {
+            return runtime;
+        }
+        if (e instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
+        }
+        return new NetworkError("the request was not completed: " + e.getClass().getSimpleName(), e);
+    }
+
+    /**
+     * Runs the restore of a rebind on a thread of its own, which an interrupt of the caller does
+     * not reach, and waits at most {@code limitMillis} for it, so a server that never answers
+     * does not hold the caller. An interrupt that arrives meanwhile is kept for the caller.
+     *
+     * @return why the restore failed, or {@code null} when it held
+     */
+    static @Nullable RuntimeException restoreUninterrupted(Runnable restore, long limitMillis) {
+        FutureTask<Void> task = new FutureTask<>(OperationPin.carry(restore), null);
+        Thread thread = new Thread(task, "axiam-rebind-restore");
+        thread.setDaemon(true);
+        boolean interrupted = Thread.interrupted();
+        thread.start();
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limitMillis);
+        try {
+            while (true) {
+                try {
+                    task.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+                    return null;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                } catch (ExecutionException e) {
+                    if (e.getCause() instanceof Error error) {
+                        throw error;
+                    }
+                    return keepInterrupt((Exception) e.getCause());
+                } catch (TimeoutException e) {
+                    task.cancel(true);
+                    return new NetworkError("the restore did not answer within " + limitMillis + " ms");
+                }
             }
-            throw new BindingRebindFailedException(assignFailure.getMessage(), restoreError);
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
