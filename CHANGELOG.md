@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-28
+
 ### Fixed: a key-exchange group the TLS stack does not name reads `"unknown"` (CONTRACT §6.2 rule 5)
 
 - **Upgrade note:** after a call, `GrpcAuthzClient.negotiatedKeyExchangeGroup()` on Netty's
@@ -22,6 +24,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `opaque.OpaqueEnrollment.toManagementModel()` gives the type `CreateUserRequest.opaque` takes.
+
+- Manifests (contract 1.75, RS-1): one role on several resources for one user, group or service
+  account.
+- Key exchange (contract 1.75, PQ-1): where the JDK supports them (JDK 27), REST and AMQP also
+  offer `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` after `X25519MLKEM768`. gRPC does not
+  (its BoringSSL lacks both). `preferStrongestKex` is not offered.
+- `SsfReceiverConfig.MAX_IAT_AHEAD`, `SsfReceiverConfig.Builder.clock` / `clock()`,
+  `MemoryReplayStore(Clock)`.
+- `NonceStore.release(nonce)`.
+- `LocalVerificationPolicy.expectedAudiences`, `acceptAnyTenantAudience`, `acceptPermissionTokens`,
+  `withExpectedAudiences`, `withAcceptAnyTenantAudience`, `withAcceptPermissionTokens`,
+  `requireAudienceDecision`; the two Spring properties; `JwksVerifier.permissions(claims)`;
+  `AxiamAuthentication.permissions()`. `RptPermission` is `Serializable`.
+
+- Vendor the final contract 1.75; client_ip and registration-token revocation
+
+- step-up, proof choice and link offers (contract 1.75)
+
+- Verify the v2 signature (H-131, CA-08)
+
+- One role on several scopes in a manifest (RS-1)
+
+- Offer SecP256r1MLKEM768 and SecP384r1MLKEM1024 where the JDK supports them (PQ-1)
 
 ### Fixed: an empty tenant scope is refused, not dropped (CONTRACT §5.2.3 rule 1)
 
@@ -224,20 +249,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A requeued AMQP message now reaches the handler again. Make the handler idempotent, and drop a
   message that can never succeed with `ErrDrop`, which is not requeued.
 
-### Added
+### Changed
 
-- Manifests (contract 1.75, RS-1): one role on several resources for one user, group or service
-  account.
-- Key exchange (contract 1.75, PQ-1): where the JDK supports them (JDK 27), REST and AMQP also
-  offer `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` after `X25519MLKEM768`. gRPC does not
-  (its BoringSSL lacks both). `preferStrongestKex` is not offered.
-- `SsfReceiverConfig.MAX_IAT_AHEAD`, `SsfReceiverConfig.Builder.clock` / `clock()`,
-  `MemoryReplayStore(Clock)`.
-- `NonceStore.release(nonce)`.
-- `LocalVerificationPolicy.expectedAudiences`, `acceptAnyTenantAudience`, `acceptPermissionTokens`,
-  `withExpectedAudiences`, `withAcceptAnyTenantAudience`, `withAcceptPermissionTokens`,
-  `requireAudienceDecision`; the two Spring properties; `JwksVerifier.permissions(claims)`;
-  `AxiamAuthentication.permissions()`. `RptPermission` is `Serializable`.
+- Bump the minor-patch group with 2 updates
+
+- Generated conformance cases assert that no error is raised
+
+- re-vendor CONTRACT.md (1.75, §5.2.3 rule 1 clarified)
+
+- Test, docs: contract 1.75 final review points
+
+- Name the server version as AXIAM 1.8.0 or later
+
+- Document OneShotRequestBody's overrides
+
+- Run the session matrix rows a gRPC call can produce
+
+- Sign in as a service account for decisions, check once
+
+- The clock skew ceiling is 60 s, not 300 s
+
+- Make the UMA pair run, note AMQP redelivery
 
 ### Fixed
 
@@ -250,6 +282,114 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Spring: with `axiam.oidc.enabled=true` and an application `AxiamClient` bean under its own name,
   the context no longer fails to start with `NoUniqueBeanDefinitionException`.
   (`axiamAuthorizationWebMvcConfigurer` takes one more argument.)
+
+- Report a group without a name as "unknown"
+
+- Send a tenant UUID as tenant_id, and convert an enrolment for user requests
+
+- Review findings (sign-in 401, carried empty tenant scope)
+
+- A sign-in sends nothing of the previous session; refuse an empty tenant scope
+
+- Read the signature header by the contract's rules; 40 vectors (contract 1.75)
+
+- Only a 204 logout is success; MyProviderLinks.managed; linking errors
+
+- Count only AXIAM's own 404 as removed; review fixes
+
+- Treat a 404 on unassign as removed (S2-R6)
+
+- Let a public client revoke a token with its client id alone
+
+- Follow no redirect for a request other than GET or HEAD
+
+- Logout of a device token discards it and sends nothing
+
+- Fail a sign-in answered without an access cookie
+
+- Send a management call carrying current_password once
+
+- Do not replay a request that presented a one-time proof
+
+- Do not follow up a write on 307, 308, 408 or 503 Retry-After 0
+
+- Order sign-ins by start, bind polls and the principal tenant to their session
+
+- Refuse a code exchange answered without the ID token it asked for
+
+- Do not send a gRPC call that has no access token
+
+- Refuse a manifest naming one resource twice under one parent
+
+- Send a write or a single-use credential to the server at most once
+
+- Do not join a refresh that has already settled
+
+- Never re-send a refresh or a logout on a fresh connection
+
+- Refuse a manifest resource the server holds twice under one parent
+
+- Keep the released signatures of the MVC and OIDC bean methods
+
+- Stop retries and multi-request operations at a session change
+
+- Bound sign-in, refresh and logout by a total deadline
+
+- A cancelled caller does not abort the shared refresh
+
+- End the session at the server on logout, and clear before sending
+
+- Commit a sign-in in one step and only for the session that asked
+
+- Hold requests, logout and refresh to the session they belong to
+
+- Narrow settled refresh reuse and keep replay entries for the whole window
+
+- Guard only the identity the AXIAM filter verified
+
+- Refuse require_access for an empty subject
+
+- Refuse a logout token or SET that is not yet valid
+
+- A late refresh does not bring a session back
+
+- Tenant UUID and CSRF protection in the Spring example (L7)
+
+- Send the tenant from the Spring callback handler
+
+- Hold every judged time claim to one numeric range
+
+- Refuse two manifest specs with one natural name
+
+- Require a non-empty string sub in ID and logout tokens
+
+- Start with OIDC login and an application-named AxiamClient (L5)
+
+- Keep the AMQP nonce when only the acknowledgement fails (L4)
+
+- Treat an audience list with a blank member as unset (L2)
+
+- Require CSRF protection on a cookie-only logout
+
+- Keep the token identity out of the HTTP session (M2)
+
+- Read a YAML list for axiam.expected-audience
+
+- Refuse a token whose time claims are out of range
+
+- Refuse an out-of-range DPoP iat with the SDK's own error
+
+- Refuse a SET older than the replay window or dated ahead (H-116)
+
+- Take the signature algorithm from the key, not only from the header (CA-07)
+
+- Guards need an audience decision and refuse permission tokens by default (H-059)
+
+- Spend AMQP nonces on handled messages only, refuse empty keys and subjects (H-058)
+
+- Refuse a NUL in an OPAQUE password before the C call (H-054)
+
+- Keep CSRF protection in the default Spring chain (H-079)
 
 ### Security
 

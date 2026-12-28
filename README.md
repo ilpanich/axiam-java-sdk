@@ -362,7 +362,7 @@ and the two `SupportedVersions` constants ever stop agreeing.
 <dependency>
   <groupId>io.github.ilpanich</groupId>
   <artifactId>axiam-sdk</artifactId>
-  <version>1.7.1</version>
+  <version>1.8.0</version>
 </dependency>
 ```
 
@@ -376,7 +376,7 @@ versions:
     <dependency>
       <groupId>io.github.ilpanich</groupId>
       <artifactId>axiam-bom</artifactId>
-      <version>1.7.1</version>
+      <version>1.8.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -388,7 +388,7 @@ versions:
 
 ```kotlin
 dependencies {
-    implementation("io.github.ilpanich:axiam-sdk:1.7.1")
+    implementation("io.github.ilpanich:axiam-sdk:1.8.0")
 }
 ```
 
@@ -396,7 +396,7 @@ Or via the BOM:
 
 ```kotlin
 dependencies {
-    implementation(platform("io.github.ilpanich:axiam-bom:1.7.1"))
+    implementation(platform("io.github.ilpanich:axiam-bom:1.8.0"))
     implementation("io.github.ilpanich:axiam-sdk")
 }
 ```
