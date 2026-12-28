@@ -131,7 +131,12 @@ public final class ManifestApi {
 
     private ApplyReport applyPinned(ManagementManifest manifest) {
         ManifestValidation.validate(manifest);
-        Snapshot snapshot = read(manifest);
+        Snapshot snapshot;
+        try {
+            snapshot = read(manifest);
+        } catch (Exception e) {
+            throw keepInterrupt(e);
+        }
         Resolved resolved = new Resolved();
         List<Step> steps = compute(manifest, snapshot, resolved);
         requirePasswords(steps);
@@ -906,7 +911,8 @@ public final class ManifestApi {
                                 null, e.restored(), null, e.restoreError())));
                 stopped = true;
                 continue;
-            } catch (RuntimeException e) {
+            } catch (Exception thrown) {
+                RuntimeException e = keepInterrupt(thrown);
                 // §27.6.2 item 5: a 409 is that action's failure, and its reason_code is surfaced
                 // verbatim for the caller to branch on, never parsed out of the message.
                 String reasonCode = e instanceof ConflictError conflict ? conflict.reasonCode() : null;

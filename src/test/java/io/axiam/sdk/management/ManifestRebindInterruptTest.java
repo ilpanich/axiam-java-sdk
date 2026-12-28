@@ -1,5 +1,9 @@
 package io.axiam.sdk.management;
 
+import io.axiam.sdk.AxiamClient;
+import io.axiam.sdk.errors.NetworkError;
+import io.axiam.sdk.telemetry.TelemetryEvent;
+
 import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -14,6 +18,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -69,6 +74,65 @@ class ManifestRebindInterruptTest extends ManagementTestBase {
         }, 200);
 
         assertTrue(failure != null && failure.getMessage().contains("did not answer"), String.valueOf(failure));
+    }
+
+    @Test
+    void interruptedDuringAnotherStepIsReportedAndKeepsTheInterrupt() {
+        for (String path : List.of("resources", "permissions", "groups", "users", "service-accounts", "roles")) {
+            mount("GET", "/api/v1/" + path, 200, pageOf(null));
+        }
+        mount("POST", "/api/v1/roles", 201, "{\"id\":\"" + ROLE_ID + "\",\"name\":\"Editor\","
+                + "\"description\":\"Edits\",\"is_global\":false,\"tenant_id\":\"" + TENANT_ID + "\","
+                + STAMPS + "}");
+        closeAfterEachWrite();
+        applier = Thread.currentThread();
+        // The interrupt lands just before the second create is sent.
+        java.util.concurrent.atomic.AtomicInteger creates = new java.util.concurrent.atomic.AtomicInteger();
+        try (AxiamClient interrupted = AxiamClient
+                .builder(server.url("/").toString().replaceAll("/$", ""), TENANT_SLUG)
+                .telemetryHook(event -> {
+                    if (event instanceof TelemetryEvent.RequestStart start && start.method().equals("POST")
+                            && start.pathTemplate().equals("/api/v1/roles") && creates.incrementAndGet() == 2) {
+                        applier.interrupt();
+                    }
+                })
+                .build()) {
+            interrupted.login("admin@example.test", "hunter2hunter2");
+            ManagementManifest manifest = ManagementManifest.builder()
+                    .role("editor", "Editor", "Edits")
+                    .role("viewer", "Viewer", "Views")
+                    .build();
+
+            ApplyReport report = interrupted.management().manifest().apply(manifest);
+
+            assertTrue(report.failure().isPresent(), "the interrupted step is that step's failure");
+            assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept for the caller");
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void interruptedBeforeTheReadsIsANetworkErrorAndKeepsTheInterrupt() {
+        ManagementManifest manifest = ManagementManifest.builder().role("editor", "Editor", "Edits").build();
+        // With no pooled connection the HTTP client has to connect, which is where it lets an
+        // InterruptedException out.
+        client.okHttpClient().connectionPool().evictAll();
+        Thread.currentThread().interrupt();
+
+        assertThrows(NetworkError.class, () -> client.management().manifest().apply(manifest));
+        assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept for the caller");
+    }
+
+    /** So that the request after a write has to connect again. */
+    private void closeAfterEachWrite() {
+        Dispatcher mounted = server.getDispatcher();
+        server.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) throws InterruptedException {
+                MockResponse response = mounted.dispatch(request);
+                return request.getMethod().equals("GET") ? response : response.addHeader("Connection", "close");
+            }
+        });
     }
 
     private void assertInterruptedApplyKeepsTheBinding() throws Exception {

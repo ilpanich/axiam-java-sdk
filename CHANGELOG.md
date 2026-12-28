@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   set no limit), and the thread stays interrupted afterwards. That includes an interrupt while the
   unassign is in flight. An `InterruptedException` that the HTTP client let out of the rebind is
   now that step's failure in the report.
+- `ManifestApi.apply` no longer lets an undeclared `InterruptedException` out from its planning reads
+  or its other steps: it is a `NetworkError` (in a step, that step's failure in the report), and the
+  thread stays interrupted.
 
 ### Added: the error of a failed role restore (CONTRACT §27.6.1)
 
