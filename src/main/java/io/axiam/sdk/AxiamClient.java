@@ -682,9 +682,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
 
         /**
-         * Permitted ID-token clock skew (CONTRACT.md &sect;12.4 rule 5).
-         * <strong>Clamped</strong> at 60 seconds: a larger value is silently
-         * reduced. Defaults to 60 seconds when never called.
+         * Permitted clock skew for ID tokens (CONTRACT.md &sect;12.4 rule 5) and
+         * back-channel logout tokens (&sect;12.7.3). <strong>Clamped</strong> to
+         * 0&ndash;60 seconds: a larger value is silently reduced and a negative one
+         * means no leeway. Defaults to 60 seconds when never called.
          *
          * @param skew the requested permitted clock skew
          * @return this builder, for chaining
@@ -4568,11 +4569,12 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
 
         long nowSec = System.currentTimeMillis() / 1000L;
-        long skew = oidcClockSkewSec != null ? oidcClockSkewSec : 0L;
+        // Resolved as for ID tokens: unset is the maximum, a negative value is zero.
+        long skew = IdTokenValidator.resolveClockSkew(oidcClockSkewSec);
         Date exp = claims.getExpirationTime();
         Date iat = claims.getIssueTime();
         Date nbf = claims.getNotBeforeTime();
-        if (nbf != null && (nbf.getTime() / 1000L) - Math.min(skew, 60L) > nowSec) {
+        if (nbf != null && (nbf.getTime() / 1000L) - skew > nowSec) {
             throw new AuthError("logout token is not yet valid (nbf)");
         }
         if (exp == null || (exp.getTime() / 1000L) + skew < nowSec) {

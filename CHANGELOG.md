@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
   The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+### Fixed: back-channel logout resolves the clock skew as ID tokens do
+
+- `verifyLogoutToken` now uses 60 seconds when `oidcClockSkew` was never set (it used 0), and 0 for a
+  negative value (it applied the negative value, which refused fresh logout tokens). Larger values
+  stay clamped to 60 seconds.
 
 ## [1.8.0] - 2026-12-28
 
