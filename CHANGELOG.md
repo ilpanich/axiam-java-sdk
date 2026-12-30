@@ -11,9 +11,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
-  The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+  The SDK's API is unchanged by this.
+- **Contract 1.76** (§34.20). Re-vendored `CONTRACT.md`, `openapi.json`,
+  `management-registry.json` and `proto/`; 216 operations in 30 namespaces. The new operations
+  need AXIAM 1.9.0 or later.
+  **Source:** `DirectoryConfig`, `SetDirectoryConfig`, `UpdateDirectoryConfig`,
+  `ServiceAccountResponse`, `AccountLockReport`, `MfaMethodResponse`, `ComplianceReportEntry` and
+  `WebauthnCredential` among the records gain a component: positional construction and record
+  patterns need it (`WebauthnCredential` keeps its earlier constructor).
+
+### Added: contract 1.76
+
+- `emailTemplates()` (8 operations) and `privacy().getOidcConsentClient`.
+- `tokensValidAfter`, `AccountLockReport.addressHistory` (empty when the server sends none),
+  `linkDeletionGraceDays` (carried by `ReplacementBodies.from`) and `algorithm` on MFA methods,
+  enrolled WebAuthn credentials and compliance report entries.
+
 ### Fixed
 
+- A string path parameter stays in its own segment: a space is sent as `%20` (it was `+`), and
+  `""`, `"."` and `".."` are refused before any request, in the management surface and in
+  `SsfReceiver.poll`.
+- `serviceAccounts().rotateSecret` drops the `authenticateDevice()` token of the account it
+  rotates: AXIAM 1.9.0 no longer accepts it.
+- The authentication filter and the OIDC callback no longer put the verifier's or the token
+  endpoint's message into the `401` body; the reason is logged, and a failed fetch of the signing
+  keys is logged as a warning.
+- `AccountLockReport` and `AddressChange` leave e-mail addresses out of `toString()`.
+- A manifest role rebind interrupted while the unassign was refused no longer assigns the previous
+  binding again; a binding that may be lost is logged once at `ERROR`.
+- `ManifestApi.plan` no longer lets an undeclared `InterruptedException` out.
 - `@AxiamRequireAccess` takes a resource id in the 36-character UUID form only. A short form such
   as `1-1-1-1-1`, which `UUID.fromString` pads to another id, is now a `400 invalid_request`.
 - **The AMQP event consumer refuses a body of another tenant** (CONTRACT §8, contract 1.76). A

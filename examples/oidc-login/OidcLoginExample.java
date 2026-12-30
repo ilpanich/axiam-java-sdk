@@ -9,6 +9,8 @@ import io.axiam.sdk.oidc.IntrospectionResult;
 import io.axiam.sdk.oidc.OidcConfiguration;
 import io.axiam.sdk.oidc.OidcTokenSet;
 
+import java.util.Objects;
+
 /**
  * Demonstrates the CONTRACT.md &sect;12 OIDC/SSO relying-party helpers,
  * importing ONLY public SDK entry points ({@code io.axiam.sdk.AxiamClient},
@@ -91,10 +93,26 @@ public final class OidcLoginExample {
         //       configuration, code, request.codeVerifier(), redirectUri, request.nonce());
         //   System.out.println("Authenticated subject: " + tokens.idClaims().sub());
         //
+        // Keep tokens.idToken() with that session: signOut below needs it.
+        //
         // Any CONTRACT.md §12.4 ID-token failure (invalid_alg, unknown_kid,
         // invalid_signature, invalid_issuer, invalid_audience, token_expired,
         // nonce_mismatch) raises AuthError with that reason code and discards
         // the whole token set — the access/refresh token is never returned.
+    }
+
+    /**
+     * RP-initiated logout (&sect;12.7): where to send the browser when the user of an
+     * {@code oidcExchange} signs out. The URL embeds the ID token, so redirect to it and do not
+     * log it.
+     *
+     * <p>Without a valid {@code id_token_hint} for the browser's current session, AXIAM (1.9.0)
+     * asks the person "Do you want to sign out?". They may stay signed in, so your
+     * {@code post_logout_redirect_uri} is not certain to be called.
+     */
+    static String signOut(AxiamClient client, OidcTokenSet tokens, String postLogoutRedirectUri) {
+        Sensitive idToken = Objects.requireNonNull(tokens.idToken(), "the grant issued no ID token");
+        return client.logoutUrl(idToken, postLogoutRedirectUri, null, null);
     }
 
     /** Service-account login, introspection, and revocation — requires a confidential client (&sect;12.1 note 4). */
