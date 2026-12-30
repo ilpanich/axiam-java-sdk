@@ -273,7 +273,8 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             }
         } catch (AuthzError e) {
             // §28.5 rule 5: this 403 is not a §11 no_grant scope denial — no header.
-            writeJsonError(response, HttpServletResponse.SC_FORBIDDEN, e.getMessage());
+            LOG.debug("axiam_sdk.guard: request denied: {}", e.getMessage());
+            writeJsonError(response, HttpServletResponse.SC_FORBIDDEN, "access denied");
         } catch (AuthError e) {
             // §28.4: a credential was presented and rejected. Expired, not yet
             // valid, wrong tenant, wrong audience, bad signature, an

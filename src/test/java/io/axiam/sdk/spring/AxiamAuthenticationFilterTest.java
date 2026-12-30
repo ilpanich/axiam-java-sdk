@@ -148,6 +148,26 @@ class AxiamAuthenticationFilterTest {
         }
     }
 
+    /** A 403 is a fixed text: no server text and no decision reason reach the caller. */
+    @Test
+    void anAuthzErrorBehindTheFilterIsAnsweredWithAFixedText() throws Exception {
+        OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
+        try (MockWebServer server = startJwksServer(keyPair)) {
+            AxiamAuthenticationFilter filter = filterFor(server, CONFIGURED_TENANT);
+            MockHttpServletRequest request = new MockHttpServletRequest();
+            request.addHeader("Authorization", "Bearer " + signEdDsa(keyPair, claims(CONFIGURED_TENANT, 900_000)));
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            filter.doFilter(request, response, (req, res) -> {
+                throw new io.axiam.sdk.errors.AuthzError("denied_by_rule: internal-host-9");
+            });
+
+            assertEquals(403, response.getStatus());
+            assertEquals("{\"error\":\"authorization_denied\",\"message\":\"access denied\"}",
+                    response.getContentAsString());
+        }
+    }
+
     @Test
     void noTokenPassesThroughUnauthenticated() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
