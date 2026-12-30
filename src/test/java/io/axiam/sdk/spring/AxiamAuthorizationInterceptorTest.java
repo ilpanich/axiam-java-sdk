@@ -196,6 +196,20 @@ class AxiamAuthorizationInterceptorTest {
         }
     }
 
+    /** UUID.fromString pads short groups and takes "1-1-1-1-1"; only the 36-character form is an id. */
+    @Test
+    void shortFormUuidPathVariableMapsTo400() throws Exception {
+        try (MockWebServer server = serverReturning("{\"allowed\":true}")) {
+            try (AxiamClient client = AxiamClient.builder(server.url("/").toString(), "acme").build()) {
+                authenticateAs("user-123");
+                for (String id : new String[] {"1-1-1-1-1", "0" + UUID_A}) {
+                    mvc(client).perform(get("/documents/{id}", id)).andExpect(status().isBadRequest());
+                }
+                assertEquals(0, server.getRequestCount());
+            }
+        }
+    }
+
     @Test
     void missingPathVariableMapsTo400() throws Exception {
         try (MockWebServer server = serverReturning("{\"allowed\":true}")) {
