@@ -41,6 +41,50 @@ class DeviceAuthTest {
         return AxiamClient.builder(base, TENANT_ID).clientCertificate(id.certPem(), id.keyPem());
     }
 
+    /**
+     * §12.1 (contract 1.76): a rotation of the signed-in account's secret ends its token, so the
+     * client drops it; another account's rotation does not concern it.
+     */
+    @Test
+    void rotatingTheSignedInAccountsSecretDropsItsToken() throws Exception {
+        java.util.UUID own = java.util.UUID.randomUUID();
+        java.util.UUID other = java.util.UUID.randomUUID();
+        String token = unsigned("{\"sub\":\"" + own + "\",\"exp\":" + (System.currentTimeMillis() / 1000 + 900)
+                + "}");
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(json("{\"access_token\":\"" + token + "\",\"token_type\":\"Bearer\",\"expires_in\":900}"));
+            for (int i = 0; i < 2; i++) {
+                server.enqueue(json("{\"client_id\":\"sa_x\",\"client_secret\":\"" + java.util.UUID.randomUUID()
+                        + "\"}"));
+            }
+            server.start();
+
+            try (AxiamClient client = builderWithCert(server.url("/").toString()).build()) {
+                client.authenticateDevice();
+                server.takeRequest();
+
+                client.serviceAccounts().rotateSecret(other);
+                assertEquals("Bearer " + token, server.takeRequest().getHeader("Authorization"));
+                client.serviceAccounts().rotateSecret(own);
+                assertEquals("Bearer " + token, server.takeRequest().getHeader("Authorization"),
+                        "the rotation itself is made with the token");
+                assertThrows(AuthError.class, () -> client.serviceAccounts().rotateSecret(other),
+                        "the ended token is not used again");
+                assertEquals(3, server.getRequestCount(), "nothing was sent with it");
+            }
+        }
+    }
+
+    private static MockResponse json(String body) {
+        return new MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json").setBody(body);
+    }
+
+    private static String unsigned(String claims) {
+        java.util.Base64.Encoder base64 = java.util.Base64.getUrlEncoder().withoutPadding();
+        return base64.encodeToString("{\"alg\":\"EdDSA\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8)) + "."
+                + base64.encodeToString(claims.getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".c2ln";
+    }
+
     /** Rule 7: reachable only on a client configured with a certificate — ZERO wire calls. */
     @Test
     void unreachableWithoutACertificate() throws Exception {

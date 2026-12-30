@@ -1837,7 +1837,12 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
     assign = "" if ret == "void" else "JsonNode node = "
     lines.append(f'        {assign}transport.send(operation, "{op["method"]}",')
     lines.append(f'                "{op["path"]}", "{route}", query, {body_expr});')
-    if ret != "void":
+    if canonical == "service_accounts.rotate_secret":
+        # §12.1 (contract 1.76): the rotation ends the account's tokens, the client's own too.
+        lines.append(f"        {ret} result = {expr};")
+        lines.append("        transport.session().dropAdoptedTokenOf(saId.toString());")
+        lines.append("        return result;")
+    elif ret != "void":
         lines.append(f"        return {expr};")
     lines.append("    }")
     lines.append("")

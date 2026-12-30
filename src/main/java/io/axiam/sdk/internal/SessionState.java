@@ -630,6 +630,28 @@ public final class SessionState {
     }
 
     /**
+     * Drops the adopted token when its subject is {@code subject}: the server has ended it
+     * (CONTRACT.md &sect;12.1, contract 1.76: a rotation of the account's secret). A change of
+     * session; any other credential, and another subject's token, stay.
+     *
+     * @param subject the account whose tokens ended
+     */
+    public void dropAdoptedTokenOf(String subject) {
+        synchronized (commitLock) {
+            String adopted = adoptedAccessToken.get();
+            Claims claims = adopted == null ? null : decodeUnverifiedClaims(adopted);
+            if (claims == null || !subject.equalsIgnoreCase(claims.sub())) {
+                return;
+            }
+            generation++;
+            adoptedAccessToken.set(null);
+            principalScope.set(null);
+            principalTenant.set(null);
+            credentialsChanged.run();
+        }
+    }
+
+    /**
      * Drops a previously-adopted &sect;6.1 device token, if any, WITHOUT touching
      * the CSRF token or acting-tenant gate {@link #clear()} also resets — the
      * narrower reset {@code onCredentialChange} needs before adopting a
