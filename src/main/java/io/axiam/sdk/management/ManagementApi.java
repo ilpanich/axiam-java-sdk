@@ -346,6 +346,10 @@ public final class ManagementApi {
     }
 
     /** How long a manifest rebind waits for its restore. */
+    java.util.concurrent.locks.ReentrantLock manifestGate() {
+        return transport.session().manifestGate();
+    }
+
     long restoreLimitMillis() {
         return transport.restoreLimitMillis();
     }

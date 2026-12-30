@@ -91,6 +91,9 @@ public final class SessionState {
     // CONTRACT.md §9 rule 8: every write of the jar, the generation and the CSRF token that a
     // response or a sign-in makes happens under this lock.
     private final Object commitLock = new Object();
+    /** Held by the manifest plan or apply that is running (§27.6.1). */
+    private final java.util.concurrent.locks.ReentrantLock manifestGate =
+            new java.util.concurrent.locks.ReentrantLock();
     private long generation;
     // How many times logout or close ran: a sign-in started before one adopts nothing.
     private long endings;
@@ -627,6 +630,15 @@ public final class SessionState {
      */
     public boolean hasAdoptedAccessToken() {
         return adoptedAccessToken.get() != null;
+    }
+
+    /**
+     * One manifest plan or apply of this client runs at a time (CONTRACT.md &sect;27.6.1).
+     *
+     * @return the lock a run holds
+     */
+    public java.util.concurrent.locks.ReentrantLock manifestGate() {
+        return manifestGate;
     }
 
     /**

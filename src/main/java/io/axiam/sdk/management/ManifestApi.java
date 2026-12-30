@@ -54,6 +54,9 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.function.Supplier;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.function.Function;
@@ -108,7 +111,7 @@ public final class ManifestApi {
      */
     public ManagementPlan plan(ManagementManifest manifest) {
         // §9 rule 8: stops before the next request once the session has changed
-        return OperationPin.run(() -> planPinned(manifest));
+        return OperationPin.run(() -> oneRunAtATime(() -> planPinned(manifest)));
     }
 
     private ManagementPlan planPinned(ManagementManifest manifest) {
@@ -137,7 +140,7 @@ public final class ManifestApi {
      */
     public ApplyReport apply(ManagementManifest manifest) {
         // §9 rule 8: stops before the next request once the session has changed
-        return OperationPin.run(() -> applyPinned(manifest));
+        return OperationPin.run(() -> oneRunAtATime(() -> applyPinned(manifest)));
     }
 
     private ApplyReport applyPinned(ManagementManifest manifest) {
@@ -152,6 +155,26 @@ public final class ManifestApi {
     // ------------------------------------------------------------------
     // Read
     // ------------------------------------------------------------------
+
+    /**
+     * One plan or apply of a client at a time (&sect;27.6.1, two runs on one client). A second run
+     * that read while the first was in a rebind would see the gap and plan a {@code Create}
+     * without the binding's {@code tenant_scope}; a caller that only stopped waiting for a run
+     * overlaps it just as well. The wait can be interrupted.
+     */
+    private <T> T oneRunAtATime(Supplier<T> run) {
+        ReentrantLock gate = api.manifestGate();
+        try {
+            gate.lockInterruptibly();
+        } catch (InterruptedException e) {
+            throw keepInterrupt(e);
+        }
+        try {
+            return run.get();
+        } finally {
+            gate.unlock();
+        }
+    }
 
     /** {@link #read}, with an {@code InterruptedException} made an ordinary failure. */
     private Snapshot readKeepingInterrupt(ManagementManifest manifest) {

@@ -72,6 +72,8 @@ class ManifestRoleScopesTest extends ManagementTestBase {
     /** The first write of this method interrupts {@link #applier} while its answer is held back. */
     private @Nullable String interruptOn;
     private @Nullable Thread applier;
+    /** Run after a DELETE removed the row, before it is answered. */
+    private volatile @Nullable Runnable onDelete;
     /** With a refused unassign: a body that is not AXIAM's own. */
     private @Nullable String unassignPage;
 
@@ -126,6 +128,10 @@ class ManifestRoleScopesTest extends ManagementTestBase {
             String at = r.query().get("resource_id");
             if (unassignStatus == 204) {
                 held.removeIf(row -> Objects.equals(at, row.resource() == null ? null : row.resource().toString()));
+                Runnable hook = onDelete;
+                if (hook != null) {
+                    hook.run();
+                }
                 interrupted("DELETE");
                 return "";
             }
@@ -195,6 +201,73 @@ class ManifestRoleScopesTest extends ManagementTestBase {
                 return mounted.dispatch(request);
             }
         });
+    }
+
+    /**
+     * §27.6.1: a cancelled {@code supplyAsync(apply)} returns while the pair runs on; the next
+     * apply waits for it, or it would plan a {@code Create} without the binding's tenant scope.
+     */
+    @Test
+    void theNextApplyWaitsForAPairThatIsStillRunning() throws Exception {
+        String scope = "[\"" + UUID.randomUUID() + "\"]";
+        held.add(new Row(A, true, scope));
+        tenant(Kind.USER);
+        writes(Kind.USER);
+        java.util.concurrent.CountDownLatch removed = new java.util.concurrent.CountDownLatch(1);
+        onDelete = () -> {
+            removed.countDown();
+            onDelete = null;
+            try {
+                Thread.sleep(1_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        ManagementManifest manifest = manifest(Kind.USER, ManagementManifest.RoleBinding.scoped("editor", "a", false));
+
+        java.util.concurrent.CompletableFuture<ApplyReport> first =
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> apply(manifest));
+        assertTrue(removed.await(10, java.util.concurrent.TimeUnit.SECONDS));
+        first.cancel(true);
+        apply(manifest);
+
+        assertEquals(List.of(new Row(A, false, scope)), held);
+    }
+
+    /** §27.6.1, two runs on one client: the second reads nothing while the first is running. */
+    @Test
+    void aSecondRunWaitsForTheWholeFirstOne() throws Exception {
+        held.add(new Row(A, true, null));
+        tenant(Kind.USER);
+        writes(Kind.USER);
+        Dispatcher mounted = server.getDispatcher();
+        java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.CountDownLatch reading = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch answer = new java.util.concurrent.CountDownLatch(1);
+        server.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) throws InterruptedException {
+                if (request.getPath().startsWith("/api/v1/resources?") && reads.incrementAndGet() == 1) {
+                    reading.countDown();
+                    answer.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                }
+                return mounted.dispatch(request);
+            }
+        });
+        ManagementManifest manifest = manifest(Kind.USER, ManagementManifest.RoleBinding.scoped("editor", "a", false));
+
+        java.util.concurrent.CompletableFuture<ApplyReport> first =
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> apply(manifest));
+        assertTrue(reading.await(10, java.util.concurrent.TimeUnit.SECONDS));
+        java.util.concurrent.CompletableFuture<ManagementPlan> second = java.util.concurrent.CompletableFuture
+                .supplyAsync(() -> client.management().manifest().plan(manifest));
+        Thread.sleep(500);
+        assertEquals(1, reads.get(), "the second run has read nothing yet");
+        answer.countDown();
+
+        assertTrue(first.get(10, java.util.concurrent.TimeUnit.SECONDS).isComplete());
+        second.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(2, reads.get());
     }
 
     private static ManagementManifest manifest(Kind kind, ManagementManifest.RoleBinding... bindings) {
