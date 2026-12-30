@@ -74,6 +74,26 @@ class Contract176Test extends ManagementTestBase {
         assertEquals(30, ReplacementBodies.from(read).linkDeletionGraceDays());
     }
 
+    /** An answer that does not decode must not put any of itself into the error. */
+    @Test
+    void anUndecodableAnswerQuotesNothing() {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        String secret = "s3cr3t-" + java.util.UUID.randomUUID();
+        mount("POST", "/api/v1/service-accounts/" + id + "/rotate-secret", 200, "{\"client_secret\":\"x\"," + secret);
+        assertQuotesNothing(() -> client.serviceAccounts().rotateSecret(id), secret);
+        mount("POST", "/api/v1/service-accounts/" + id + "/rotate-secret", 200, "{\"client_secret\":{\"" + secret + "\":1}}");
+        assertQuotesNothing(() -> client.serviceAccounts().rotateSecret(id), secret);
+        mount("GET", "/api/v1/service-accounts/" + id, 200, "{\"created_at\":\"" + secret + "\"}");
+        assertQuotesNothing(() -> client.serviceAccounts().get(id), secret);
+    }
+
+    private static void assertQuotesNothing(Runnable call, String secret) {
+        RuntimeException failure = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, call::run);
+        for (Throwable at = failure; at != null; at = at.getCause()) {
+            assertTrue(!String.valueOf(at.getMessage()).contains(secret), at.toString());
+        }
+    }
+
     @Test
     void theRedirectUriIsLeftOutOfTheQueryWhenNotGiven() {
         Route route = mount("GET", "/api/v1/account/consents/oidc-client", 200,

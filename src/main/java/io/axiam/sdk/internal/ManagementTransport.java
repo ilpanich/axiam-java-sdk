@@ -431,8 +431,9 @@ public final class ManagementTransport {
             byte[] raw = response.body().bytes();
             return raw.length == 0 ? null : READER.readTree(raw);
         } catch (IOException e) {
-            throw new NetworkError(operation + ": could not parse the server's response: "
-                    + e.getMessage(), e);
+            // The parser's own message quotes the body, which may hold a secret or an address.
+            throw new NetworkError(operation + ": could not parse the server's response",
+                    new IOException(e.getClass().getSimpleName()));
         }
     }
 

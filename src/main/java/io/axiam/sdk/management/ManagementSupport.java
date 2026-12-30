@@ -135,8 +135,9 @@ final class ManagementSupport {
             return ManagementTransport.reader().treeToValue(
                     node == null ? ManagementTransport.reader().createObjectNode() : node, type);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            // The decoder's own message quotes the body, which may hold a secret or an address.
             throw new NetworkError(operation + ": the server's response did not match "
-                    + type.getSimpleName() + ": " + e.getOriginalMessage(), e);
+                    + type.getSimpleName(), new java.io.IOException(e.getClass().getSimpleName()));
         }
     }
 
