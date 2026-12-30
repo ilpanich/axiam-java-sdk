@@ -43,6 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A thread interrupted while a rebind's unassign is unanswered no longer aborts that request: the
   server went on with it, could refuse the restore with `409` and then remove the binding. The
   pair now waits for the answer, and a `409` to a restore made without one is logged.
+- `plan` and `apply` of one client now wait for each other: a second run that overlapped a role
+  rebind could create the binding again without its `tenant_scope`.
+- The OIDC callback no longer repeats the link's `error_description`, or an `error` that is not an
+  RFC 6749 code, and the filter's `403` is the fixed text `access denied`.
+- A management answer that does not decode no longer quotes any of itself in the error.
 - `ManifestApi.plan` no longer lets an undeclared `InterruptedException` out.
 - `@AxiamRequireAccess` takes a resource id in the 36-character UUID form only. A short form such
   as `1-1-1-1-1`, which `UUID.fromString` pads to another id, is now a `400 invalid_request`.
