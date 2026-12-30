@@ -119,6 +119,35 @@ class AxiamAuthenticationFilterTest {
         }
     }
 
+    /** Keys that cannot be fetched: the caller learns nothing of why, the log does. */
+    @Test
+    void unreachableKeysAreLoggedAndNotToldToTheCaller() throws Exception {
+        OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> log =
+                new ch.qos.logback.core.read.ListAppender<>();
+        log.start();
+        ((ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(io.axiam.sdk.internal.JwksVerifier.class))
+                .addAppender(log);
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new okhttp3.mockwebserver.MockResponse().setResponseCode(500));
+            server.start();
+            AxiamAuthenticationFilter filter = filterFor(server, CONFIGURED_TENANT);
+            String token = signEdDsa(keyPair, claims(CONFIGURED_TENANT, 900_000));
+
+            MockHttpServletRequest request = new MockHttpServletRequest();
+            request.addHeader("Authorization", "Bearer " + token);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(request, response, new RecordingFilterChain());
+
+            assertEquals(401, response.getStatus());
+            assertEquals("{\"error\":\"authentication_failed\",\"message\":\"invalid or expired token\"}",
+                    response.getContentAsString());
+            assertEquals(1, log.list.size(), String.valueOf(log.list));
+            assertEquals(ch.qos.logback.classic.Level.WARN, log.list.get(0).getLevel());
+            assertFalse(log.list.get(0).getFormattedMessage().contains(token));
+        }
+    }
+
     @Test
     void noTokenPassesThroughUnauthenticated() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
@@ -205,6 +234,9 @@ class AxiamAuthenticationFilterTest {
                 assertFalse(
                         response.getContentAsString().contains(entry.getValue()),
                         entry.getKey() + " must not echo the token");
+                // H-077: one body for every refused token; the reason is the operator's.
+                assertEquals("{\"error\":\"authentication_failed\",\"message\":\"invalid or expired token\"}",
+                        response.getContentAsString(), entry.getKey());
             }
         }
     }

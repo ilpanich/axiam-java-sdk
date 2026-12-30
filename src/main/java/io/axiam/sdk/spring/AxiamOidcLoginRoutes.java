@@ -325,7 +325,8 @@ public final class AxiamOidcLoginRoutes {
             // Includes OAuthProtocolError and every §12.4 reason code: a
             // login that cannot be proven is a failed login.
             LOG.debug("axiam_sdk.oidc: token exchange failed: {}", e.getMessage());
-            return errorResponse(HttpStatus.UNAUTHORIZED, "authentication_failed", e.getMessage(), clear);
+            return errorResponse(HttpStatus.UNAUTHORIZED, "authentication_failed",
+                    "the login could not be verified", clear);
         }
 
         if (options.onSuccess() != null) {

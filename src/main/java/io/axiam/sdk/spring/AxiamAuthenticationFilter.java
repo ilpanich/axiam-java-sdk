@@ -20,6 +20,9 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.jspecify.annotations.Nullable;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import org.springframework.http.HttpMethod;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -126,6 +129,7 @@ import java.util.function.Supplier;
  */
 public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
 
+    private static final Logger LOG = LoggerFactory.getLogger(AxiamAuthenticationFilter.class);
     private static final String ACCESS_COOKIE_NAME = "axiam_access";
     private static final String CSRF_COOKIE_NAME = "axiam_csrf";
     private static final String CSRF_HEADER_NAME = "X-CSRF-Token";
@@ -279,11 +283,14 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             if (mcpChallenges != null) {
                 response.setHeader("WWW-Authenticate", mcpChallenges.invalidToken());
             }
-            writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, e.getMessage());
+            // The reason is the operator's: the caller gets one text for every refused token.
+            LOG.debug("axiam_sdk.guard: token refused: {}", e.getMessage());
+            writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "invalid or expired token");
         } catch (RuntimeException e) {
             // Any other verification failure (malformed claims, etc.) is an
             // authentication failure — never let an unexpected exception
             // fall through to an authenticated SecurityContext.
+            LOG.debug("axiam_sdk.guard: request refused: {}", e.getClass().getName());
             if (mcpChallenges != null) {
                 response.setHeader("WWW-Authenticate", mcpChallenges.invalidToken());
             }

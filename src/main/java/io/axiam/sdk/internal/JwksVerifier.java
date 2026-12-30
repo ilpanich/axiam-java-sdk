@@ -23,6 +23,8 @@ import io.axiam.sdk.oidc.RptPermission;
 import io.axiam.sdk.errors.AuthError;
 
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.UUID;
 import java.io.IOException;
@@ -124,6 +126,8 @@ import javax.net.ssl.SSLContext;
  * rule) for itself.
  */
 public final class JwksVerifier implements AutoCloseable {
+
+    private static final Logger LOG = LoggerFactory.getLogger(JwksVerifier.class);
 
     /**
      * CONTRACT.md &sect;10.1 rule 7 &mdash; the RECOMMENDED clock-skew
@@ -1594,6 +1598,7 @@ public final class JwksVerifier implements AutoCloseable {
             // already-completed future is a no-op, so the exchange would never be abandoned.
             sent.copy().orTimeout(FETCH_DEADLINE.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)
                     .whenComplete((response, failure) -> {
+                        Loaded before = loaded;
                         try {
                             if (failure != null) {
                                 sent.cancel(true); // abandon a drip-fed or stalled exchange at the deadline
@@ -1603,6 +1608,10 @@ public final class JwksVerifier implements AutoCloseable {
                         } catch (RuntimeException ignored) {
                             // a failed refresh: the held keys stay, the anchor does not move
                         } finally {
+                            if (loaded == before) {
+                                logFetchFailure(failure != null ? failure.getClass().getName()
+                                        : "http status " + response.statusCode());
+                            }
                             synchronized (stateLock) {
                                 inFlight = null;
                             }
@@ -1610,12 +1619,18 @@ public final class JwksVerifier implements AutoCloseable {
                         }
                     });
         } catch (RuntimeException | java.net.URISyntaxException e) {
+            logFetchFailure(e.getClass().getName());
             synchronized (stateLock) {
                 inFlight = null;
             }
             started.complete(null);
         }
         return started;
+    }
+
+    /** A trace for the operator: a guard's caller is only told that the token was refused. */
+    private void logFetchFailure(String cause) {
+        LOG.warn("axiam_sdk.jwks: the signing keys could not be fetched from {}: {}", jwksUrl, cause);
     }
 
     /**
