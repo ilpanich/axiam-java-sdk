@@ -107,7 +107,9 @@ public final class ReactorConnections {
             factory.setUri(uri);
         } catch (URISyntaxException | java.security.NoSuchAlgorithmException
                 | java.security.KeyManagementException e) {
-            throw new NetworkError("reactor broker URI is not usable: " + e.getMessage(), e);
+            // The message quotes the URI, which may hold a password: only the failure's kind.
+            throw new NetworkError("reactor broker URI is not usable",
+                    new IllegalArgumentException(e.getClass().getSimpleName()));
         }
         // TlsSupport.sslContext offers X25519MLKEM768 first where the runtime supports it
         // (CONTRACT.md §6.2): on the blocking path through its socket factory, on the NIO path
@@ -175,8 +177,8 @@ public final class ReactorConnections {
             scheme = new URI(uri.trim()).getScheme();
         } catch (URISyntaxException | NullPointerException e) {
             throw new NetworkError(
-                    "reactor broker URI is not a valid URI: " + uri
-                            + " (CONTRACT.md §8b requires an amqps:// URL)");
+                    // never the URI itself: it may hold a password
+                    "reactor broker URI is not a valid URI (CONTRACT.md §8b requires an amqps:// URL)");
         }
         if (scheme == null || !scheme.toLowerCase(Locale.ROOT).equals("amqps")) {
             throw new NetworkError(

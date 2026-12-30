@@ -4,6 +4,7 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
 
+import io.axiam.sdk.reactor.ReactorConnections;
 import io.axiam.sdk.amqp.AmqpConsumer;
 import io.axiam.sdk.amqp.ErrDrop;
 import io.axiam.sdk.amqp.EventType;
@@ -36,8 +37,9 @@ public final class AmqpConsumerExample {
         byte[] signingKey = getenv("AXIAM_AMQP_SIGNING_KEY", "changeme-signing-key")
                 .getBytes(StandardCharsets.UTF_8);
 
-        ConnectionFactory factory = new ConnectionFactory();
-        factory.setUri(amqpUri);
+        // Not setUri by hand: its exception quotes the URL, password included, and this one
+        // also enforces amqps:// and hostname verification.
+        ConnectionFactory factory = ReactorConnections.connectionFactory(amqpUri, null);
         // D-13: leave the RabbitMQ Java client's built-in automatic
         // connection/topology recovery ON — this SDK never hand-rolls a
         // reconnect loop.

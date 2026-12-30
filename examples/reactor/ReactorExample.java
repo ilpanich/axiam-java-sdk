@@ -4,6 +4,7 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
 
+import io.axiam.sdk.reactor.ReactorConnections;
 import io.axiam.sdk.Sensitive;
 import io.axiam.sdk.annotations.OnReactorEvent;
 import io.axiam.sdk.reactor.ReactorDecision;
@@ -99,9 +100,9 @@ public final class ReactorExample {
         // hardcode it, and never log it at any level.
         Sensitive subkeyHex = Sensitive.of(required("AXIAM_AMQP_SUBKEY_HEX"));
 
-        ConnectionFactory factory = new ConnectionFactory();
-        factory.setUri(amqpUri);
-        factory.setAutomaticRecoveryEnabled(true);
+        // Not setUri by hand: its exception quotes the URL, password included, and this one
+        // also enforces amqps:// and hostname verification.
+        ConnectionFactory factory = ReactorConnections.connectionFactory(amqpUri, null);
 
         try (Connection connection = factory.newConnection();
              Channel channel = connection.createChannel()) {
