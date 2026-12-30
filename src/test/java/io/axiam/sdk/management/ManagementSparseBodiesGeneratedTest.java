@@ -385,6 +385,8 @@ class ManagementSparseBodiesGeneratedTest {
         assertKeys(UpdateDirectoryConfig.builder()
                 .kind(DirectoryKind.OPEN_LDAP).build(), "kind");
         assertKeys(UpdateDirectoryConfig.builder()
+                .linkDeletionGraceDays(1).build(), "link_deletion_grace_days");
+        assertKeys(UpdateDirectoryConfig.builder()
                 .startTls(true).build(), "start_tls");
         assertKeys(UpdateDirectoryConfig.builder()
                 .syncIntervalSecs(1L).build(), "sync_interval_secs");
@@ -408,6 +410,7 @@ class ManagementSparseBodiesGeneratedTest {
                 .groupNestingDepth(1)
                 .jitProvisioning(true)
                 .kind(DirectoryKind.OPEN_LDAP)
+                .linkDeletionGraceDays(1)
                 .startTls(true)
                 .syncIntervalSecs(1L)
                 .trustAnchorsPem(java.util.List.of())
@@ -417,8 +420,9 @@ class ManagementSparseBodiesGeneratedTest {
                 .build(),
                 "base_dn", "bind_dn", "bind_secret", "enabled", "group_base_dn",
                 "group_filter", "group_mappings", "group_member_attribute", "group_nesting_depth",
-                "jit_provisioning", "kind", "start_tls", "sync_interval_secs",
-                "trust_anchors_pem", "url", "user_attribute_map", "user_filter");
+                "jit_provisioning", "kind", "link_deletion_grace_days", "start_tls",
+                "sync_interval_secs", "trust_anchors_pem", "url", "user_attribute_map",
+                "user_filter");
         assertKeys(UpdateDirectoryConfig.builder().build());
         assertExplicitNull(UpdateDirectoryConfig.builder().groupBaseDn(null).build(), "group_base_dn");
         assertExplicitNull(UpdateDirectoryConfig.builder().groupFilter(null).build(), "group_filter");

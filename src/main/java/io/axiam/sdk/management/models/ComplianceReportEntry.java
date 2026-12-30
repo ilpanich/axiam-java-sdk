@@ -14,6 +14,7 @@ import java.util.UUID;
  * One credential's compliance outcome (D9).
  *
  * @param aaguid the server's aaguid field
+ * @param algorithm The signature algorithm, by name; an open set, absent while unrecorded.
  * @param authenticatorName the server's authenticator_name field
  * @param compliant {@code false} only for a genuine policy violation ([{@code
  *     ComplianceStatus::NonCompliant}]) — a credential with no recorded AAGUID ([{@code
@@ -30,6 +31,7 @@ import java.util.UUID;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ComplianceReportEntry(
         @JsonProperty("aaguid") @Nullable UUID aaguid,
+        @JsonProperty("algorithm") @Nullable String algorithm,
         @JsonProperty("authenticator_name") @Nullable String authenticatorName,
         @JsonProperty("compliant") Boolean compliant,
         @JsonProperty("credential_id") UUID credentialId,

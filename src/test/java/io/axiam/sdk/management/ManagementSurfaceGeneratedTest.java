@@ -982,6 +982,62 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
         assertDoesNotThrow(() -> client.management().emailConfig().testTenant());
     }
 
+    /** Exercises email_templates.list_org. */
+    @Test
+    void emailTemplatesListOrg() throws Exception {
+        mount("GET", "/api/v1/organizations/" + ORG_ID + "/email-templates", 200, "[{\"html_body\": \"example\", \"kind\": \"activation\", \"placeholders\": [], \"required_placeholders\": [], \"source\": \"tenant\", \"subject\": \"example\", \"text_body\": \"example\"}]");
+        assertDoesNotThrow(() -> client.management().emailTemplates().listOrg());
+    }
+
+    /** Exercises email_templates.get_org. */
+    @Test
+    void emailTemplatesGetOrg() throws Exception {
+        mount("GET", "/api/v1/organizations/" + ORG_ID + "/email-templates/example", 200, "{\"html_body\": \"example\", \"kind\": \"activation\", \"placeholders\": [], \"required_placeholders\": [], \"source\": \"tenant\", \"subject\": \"example\", \"text_body\": \"example\"}");
+        assertDoesNotThrow(() -> client.management().emailTemplates().getOrg("example"));
+    }
+
+    /** Exercises email_templates.set_org. */
+    @Test
+    void emailTemplatesSetOrg() throws Exception {
+        mount("PUT", "/api/v1/organizations/" + ORG_ID + "/email-templates/example", 200, "{\"html_body\": \"example\", \"kind\": \"activation\", \"placeholders\": [], \"required_placeholders\": [], \"source\": \"tenant\", \"subject\": \"example\", \"text_body\": \"example\"}");
+        assertDoesNotThrow(() -> client.management().emailTemplates().setOrg("example", new io.axiam.sdk.management.models.SetEmailTemplateRequest("example", "example", "example")));
+    }
+
+    /** Exercises email_templates.delete_org. */
+    @Test
+    void emailTemplatesDeleteOrg() throws Exception {
+        mount("DELETE", "/api/v1/organizations/" + ORG_ID + "/email-templates/example", 204, "");
+        assertDoesNotThrow(() -> client.management().emailTemplates().deleteOrg("example"));
+    }
+
+    /** Exercises email_templates.list_tenant. */
+    @Test
+    void emailTemplatesListTenant() throws Exception {
+        mount("GET", "/api/v1/tenants/" + EXAMPLE_ID + "/email-templates", 200, "[{\"html_body\": \"example\", \"kind\": \"activation\", \"placeholders\": [], \"required_placeholders\": [], \"source\": \"tenant\", \"subject\": \"example\", \"text_body\": \"example\"}]");
+        assertDoesNotThrow(() -> client.management().emailTemplates().listTenant(EXAMPLE_ID));
+    }
+
+    /** Exercises email_templates.get_tenant. */
+    @Test
+    void emailTemplatesGetTenant() throws Exception {
+        mount("GET", "/api/v1/tenants/" + EXAMPLE_ID + "/email-templates/example", 200, "{\"html_body\": \"example\", \"kind\": \"activation\", \"placeholders\": [], \"required_placeholders\": [], \"source\": \"tenant\", \"subject\": \"example\", \"text_body\": \"example\"}");
+        assertDoesNotThrow(() -> client.management().emailTemplates().getTenant(EXAMPLE_ID, "example"));
+    }
+
+    /** Exercises email_templates.set_tenant. */
+    @Test
+    void emailTemplatesSetTenant() throws Exception {
+        mount("PUT", "/api/v1/tenants/" + EXAMPLE_ID + "/email-templates/example", 200, "{\"html_body\": \"example\", \"kind\": \"activation\", \"placeholders\": [], \"required_placeholders\": [], \"source\": \"tenant\", \"subject\": \"example\", \"text_body\": \"example\"}");
+        assertDoesNotThrow(() -> client.management().emailTemplates().setTenant(EXAMPLE_ID, "example", new io.axiam.sdk.management.models.SetEmailTemplateRequest("example", "example", "example")));
+    }
+
+    /** Exercises email_templates.delete_tenant. */
+    @Test
+    void emailTemplatesDeleteTenant() throws Exception {
+        mount("DELETE", "/api/v1/tenants/" + EXAMPLE_ID + "/email-templates/example", 204, "");
+        assertDoesNotThrow(() -> client.management().emailTemplates().deleteTenant(EXAMPLE_ID, "example"));
+    }
+
     /** Exercises directory.get. */
     @Test
     void directoryGet() throws Exception {
@@ -993,14 +1049,14 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     @Test
     void directorySet() throws Exception {
         mount("PUT", "/api/v1/tenants/" + TENANT_ID + "/directory", 200, "{\"base_dn\": \"example\", \"bind_dn\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"group_mappings\": [], \"group_member_attribute\": \"example\", \"group_nesting_depth\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"jit_provisioning\": true, \"kind\": \"open_ldap\", \"start_tls\": true, \"sync_interval_secs\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"trust_anchors_pem\": [], \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\", \"user_attribute_map\": {\"display_name\": \"example\", \"email\": \"example\", \"external_id\": \"example\", \"username\": \"example\"}, \"user_filter\": \"example\"}");
-        assertDoesNotThrow(() -> client.management().directory().set(new io.axiam.sdk.management.models.SetDirectoryConfig("example", "example", io.axiam.sdk.Sensitive.of("example"), true, null, null, null, null, null, null, io.axiam.sdk.management.models.DirectoryKind.OPEN_LDAP, true, null, null, "example", null, "example")));
+        assertDoesNotThrow(() -> client.management().directory().set(new io.axiam.sdk.management.models.SetDirectoryConfig("example", "example", io.axiam.sdk.Sensitive.of("example"), true, null, null, null, null, null, null, io.axiam.sdk.management.models.DirectoryKind.OPEN_LDAP, null, true, null, null, "example", null, "example")));
     }
 
     /** Exercises directory.update. */
     @Test
     void directoryUpdate() throws Exception {
         mount("PATCH", "/api/v1/tenants/" + TENANT_ID + "/directory", 200, "{\"base_dn\": \"example\", \"bind_dn\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"group_mappings\": [], \"group_member_attribute\": \"example\", \"group_nesting_depth\": 1, \"id\": \"11111111-1111-4111-8111-111111111111\", \"jit_provisioning\": true, \"kind\": \"open_ldap\", \"start_tls\": true, \"sync_interval_secs\": 1, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"trust_anchors_pem\": [], \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\", \"user_attribute_map\": {\"display_name\": \"example\", \"email\": \"example\", \"external_id\": \"example\", \"username\": \"example\"}, \"user_filter\": \"example\"}");
-        assertDoesNotThrow(() -> client.management().directory().update(new io.axiam.sdk.management.models.UpdateDirectoryConfig(null, null, io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, null, null, null, null, null, null, null, null, null)));
+        assertDoesNotThrow(() -> client.management().directory().update(new io.axiam.sdk.management.models.UpdateDirectoryConfig(null, null, io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)));
     }
 
     /** Exercises directory.delete. */
@@ -1452,6 +1508,13 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
         assertDoesNotThrow(() -> client.management().privacy().listConsents());
     }
 
+    /** Exercises privacy.get_oidc_consent_client. */
+    @Test
+    void privacyGetOidcConsentClient() throws Exception {
+        mount("GET", "/api/v1/account/consents/oidc-client", 200, "{\"client_id\": \"example\", \"name\": \"example\", \"redirect_origins\": [], \"verified\": true}");
+        assertDoesNotThrow(() -> client.management().privacy().getOidcConsentClient("example", null));
+    }
+
     /** Exercises privacy.grant_scope_consent. */
     @Test
     void privacyGrantScopeConsent() throws Exception {
@@ -1536,6 +1599,14 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
                 "email_config.set_tenant",
                 "email_config.test_org",
                 "email_config.test_tenant",
+                "email_templates.delete_org",
+                "email_templates.delete_tenant",
+                "email_templates.get_org",
+                "email_templates.get_tenant",
+                "email_templates.list_org",
+                "email_templates.list_tenant",
+                "email_templates.set_org",
+                "email_templates.set_tenant",
                 "federation.create_config",
                 "federation.delete_config",
                 "federation.delete_link",
@@ -1602,6 +1673,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
                 "platform.ready",
                 "privacy.cancel_delete",
                 "privacy.download_export",
+                "privacy.get_oidc_consent_client",
                 "privacy.grant_scope_consent",
                 "privacy.list_consents",
                 "privacy.request_delete",
@@ -1712,7 +1784,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
                 "webhooks.get",
                 "webhooks.list",
                 "webhooks.update");
-        assertEquals(207, exercised.size(),
+        assertEquals(216, exercised.size(),
                 "the generated surface must reach every operation the registry declares");
         assertEquals(expectedSurface(), exercised,
                 "the generated surface and the registry must name the same operations");

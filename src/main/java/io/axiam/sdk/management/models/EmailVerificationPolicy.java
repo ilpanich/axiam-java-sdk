@@ -10,9 +10,12 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 /**
  * Email verification requirements.
  *
- * @param emailVerificationGracePeriodHours the server's email_verification_grace_period_hours
- *     field
- * @param emailVerificationRequired the server's email_verification_required field
+ * @param emailVerificationGracePeriodHours Stored and returned by the settings API, but not read
+ *     by the server: the deployment's {@code AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS}
+ *     applies.
+ * @param emailVerificationRequired Stored and returned by the settings API, but not read by the
+ *     server: password sign-in refuses an unverified account after the deployment's {@code
+ *     AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS}, whatever this says.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)

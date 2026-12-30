@@ -135,6 +135,29 @@ public final class PrivacyApi {
     }
 
     /**
+     * Issues GET /api/v1/account/consents/oidc-client.
+     *
+     * @param clientId the required client_id query parameter
+     * @param redirectUri the optional redirect_uri query filter, or null to omit it
+     * @return the server's response
+     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
+     * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
+     * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
+     * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
+     *     status
+     */
+    public io.axiam.sdk.management.models.ConsentClientInfo getOidcConsentClient(String clientId, @Nullable String redirectUri) {
+        final String operation = "privacy.get_oidc_consent_client";
+        Map<String, @Nullable String> query = new LinkedHashMap<>();
+        query.put("client_id", clientId);
+        query.put("redirect_uri", redirectUri);
+        JsonNode node = transport.send(operation, "GET",
+                "/api/v1/account/consents/oidc-client", "/api/v1/account/consents/oidc-client", query, null);
+        return ManagementSupport.convert(node, io.axiam.sdk.management.models.ConsentClientInfo.class, operation);
+    }
+
+    /**
      * Issues POST /api/v1/account/consents/oidc-scopes.
      *
      * <p>Not retried on failure (§27.4 rule 8): every write on this surface is issued exactly

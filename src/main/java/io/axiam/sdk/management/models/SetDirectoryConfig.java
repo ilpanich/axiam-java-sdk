@@ -39,6 +39,8 @@ import io.axiam.sdk.Sensitive;
  * @param groupNestingDepth {@code 0..=10}, default 5.
  * @param jitProvisioning Default false.
  * @param kind Chooses defaults only.
+ * @param linkDeletionGraceDays Days the sign-in links of an account whose entry vanished are kept;
+ *     {@code 0} deletes them at the next full sync run. Defaults to 7.
  * @param startTls Upgrade an {@code ldap://} connection with StartTLS before any bind.
  * @param syncIntervalSecs {@code 300..=86400}, default 3600.
  * @param trustAnchorsPem At most 16 CA certificates in PEM. Default empty (the public roots).
@@ -60,6 +62,7 @@ public record SetDirectoryConfig(
         @JsonProperty("group_nesting_depth") @Nullable Integer groupNestingDepth,
         @JsonProperty("jit_provisioning") @Nullable Boolean jitProvisioning,
         @JsonProperty("kind") DirectoryKind kind,
+        @JsonProperty("link_deletion_grace_days") @Nullable Integer linkDeletionGraceDays,
         @JsonProperty("start_tls") Boolean startTls,
         @JsonProperty("sync_interval_secs") @Nullable Long syncIntervalSecs,
         @JsonProperty("trust_anchors_pem") @Nullable List<String> trustAnchorsPem,
@@ -84,6 +87,7 @@ public record SetDirectoryConfig(
      * @param groupNestingDepth see the record component
      * @param jitProvisioning see the record component
      * @param kind see the record component
+     * @param linkDeletionGraceDays see the record component
      * @param startTls see the record component
      * @param syncIntervalSecs see the record component
      * @param trustAnchorsPem see the record component

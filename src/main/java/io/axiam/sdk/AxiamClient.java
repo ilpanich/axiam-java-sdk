@@ -1470,6 +1470,19 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     }
 
     /**
+     * The mail templates of an organization or a tenant: the effective text, its placeholders,
+     * and replacing or removing an own version (AXIAM 1.9.0 or later).
+     *
+     * <p>The same handle as {@code management().emailTemplates()} (&sect;27.2 rule 4).
+     * Acquiring it performs no I/O (&sect;27.2 rule 1).
+     *
+     * @return the email_templates namespace handle
+     */
+    public io.axiam.sdk.management.EmailTemplatesApi emailTemplates() {
+        return management().emailTemplates();
+    }
+
+    /**
      * Effective settings, and the organization/tenant layers they resolve from.
      *
      *

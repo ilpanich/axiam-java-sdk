@@ -11,6 +11,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * The MfaMethodResponse schema from the server's OpenAPI document.
  *
+ * @param algorithm The signature algorithm of a passkey or security key ({@code ES256}, {@code
+ *     EdDSA}, {@code RS256}, …; an open set). Absent for TOTP and while unrecorded.
  * @param createdAt the server's created_at field
  * @param lastUsedAt the server's last_used_at field
  * @param methodId the server's method_id field
@@ -20,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record MfaMethodResponse(
+        @JsonProperty("algorithm") @Nullable String algorithm,
         @JsonProperty("created_at") String createdAt,
         @JsonProperty("last_used_at") @Nullable String lastUsedAt,
         @JsonProperty("method_id") String methodId,

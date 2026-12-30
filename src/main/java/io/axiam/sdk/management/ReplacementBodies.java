@@ -193,6 +193,7 @@ public final class ReplacementBodies {
                 config.groupNestingDepth(),
                 config.jitProvisioning(),
                 config.kind(),
+                config.linkDeletionGraceDays(),
                 config.startTls(),
                 config.syncIntervalSecs(),
                 config.trustAnchorsPem(),

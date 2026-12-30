@@ -10,7 +10,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 /**
  * Multi-factor authentication policy.
  *
- * @param mfaChallengeLifetimeSecs the server's mfa_challenge_lifetime_secs field
+ * @param mfaChallengeLifetimeSecs Stored and returned by the settings API, but not read by the
+ *     server: the deployment's {@code AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS} applies.
  * @param mfaEnforced the server's mfa_enforced field
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
