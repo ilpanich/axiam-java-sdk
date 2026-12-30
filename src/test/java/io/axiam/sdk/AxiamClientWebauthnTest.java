@@ -118,6 +118,23 @@ class AxiamClientWebauthnTest {
                 + "\"created_at\":\"2026-08-22T10:00:00Z\"}");
     }
 
+    /** §27.18 (d): the algorithm by name, whatever the name. */
+    @Test
+    void registerFinishReturnsTheRecordedAlgorithm() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.start();
+            try (AxiamClient client = client(server.url("/").toString())) {
+                signIn(server, client);
+                server.enqueue(json(201, "{\"id\":\"" + UUID.randomUUID() + "\",\"credential_id\":\"bmV3\","
+                        + "\"name\":\"k\",\"credential_type\":\"passkey\","
+                        + "\"created_at\":\"2026-12-30T10:00:00Z\",\"algorithm\":\"ES999\"}"));
+
+                assertEquals("ES999", client.webauthnRegisterFinish(
+                        Sensitive.of(STATE_TOKEN), "k", REGISTRATION_RESPONSE).algorithm());
+            }
+        }
+    }
+
     /**
      * The token body a completed passkey sign-in returns, alongside the cookie
      * triple contract 1.28 added. Before that fix the browser had no session at
@@ -363,6 +380,7 @@ class AxiamClientWebauthnTest {
                 assertEquals("passkey", credential.credentialType());
                 assertNull(credential.lastUsedAt(),
                         "a never-used credential should have no lastUsedAt");
+                assertNull(credential.algorithm(), "not recorded by this server");
             }
         }
     }

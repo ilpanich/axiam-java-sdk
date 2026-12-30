@@ -5997,7 +5997,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                     wire.path("name").asText(),
                     wire.path("credential_type").asText(),
                     wire.path("created_at").asText(),
-                    lastUsed.isEmpty() ? null : lastUsed);
+                    lastUsed.isEmpty() ? null : lastUsed,
+                    wire.hasNonNull("algorithm") ? wire.get("algorithm").asText() : null);
         }
     }
 
