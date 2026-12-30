@@ -1111,7 +1111,15 @@ DEFAULT_FALSE_WHEN_ABSENT = {
 }
 
 # The empty-list counterpart: `allowed_client_ids` of the same block.
-DEFAULT_EMPTY_LIST_WHEN_ABSENT = {("TokenExchangeTrustResponse", "allowed_client_ids")}
+DEFAULT_EMPTY_LIST_WHEN_ABSENT = {("TokenExchangeTrustResponse", "allowed_client_ids"),
+                                  ("AccountLockReport", "address_history")}
+
+# Records whose toString leaves members out: the addresses of a lock report are
+# personal data and do not belong in a log line (§27.18 (c)).
+PERSONAL_DATA = {
+    "AccountLockReport": {"address_history", "current_email", "new_email", "old_email"},
+    "AddressChange": {"new_email", "old_email"},
+}
 
 # Timestamps an SDK passes through as the caller's string rather than as a
 # parsed OffsetDateTime. CONTRACT.md §31.8 test 3 (contract 1.60):
@@ -1211,6 +1219,20 @@ def emit_default_empty(name: str, type_name: str, fields: list[dict]) -> list[st
         out.append(f"        {f['name']} = {f['name']} == null ? java.util.List.of() : {f['name']};")
     out.append("    }")
     return out
+
+
+def emit_redacted_to_string(name: str, type_name: str, fields: list[dict]) -> list[str]:
+    """A toString without the PERSONAL_DATA members of ``name``."""
+    hidden = PERSONAL_DATA.get(name)
+    if not hidden:
+        return []
+    parts = [f'{f["name"]}=<redacted>' if f["wire"] in hidden else f'{f["name"]}=" + {f["name"]} + "'
+             for f in fields]
+    return ["    /** The addresses are personal data and are left out (§27.18 (c)). */",
+            "    @Override",
+            "    public String toString() {",
+            f'        return "{type_name}[' + ", ".join(parts) + ']";',
+            "    }"]
 
 
 def emit_default_true_helpers(fields: list[dict]) -> list[str]:
@@ -1324,6 +1346,7 @@ def emit_record(name: str, secrets: set[str], replacement: bool, draft: bool = F
             body.extend(emit_required_checks(type_name, fields))
         body.extend(emit_default_empty(name, type_name, fields))
         body.extend(emit_default_true_helpers(fields))
+        body.extend(emit_redacted_to_string(name, type_name, fields))
         body.extend(emit_raw_timestamp_accessors(fields, name))
         if not draft:
             body.extend(emit_factories(name, type_name))

@@ -66,4 +66,34 @@ public record AccountLockReport(
         @JsonProperty("tenant_id") UUID tenantId,
         @JsonProperty("user_id") UUID userId
 ) {
+    /**
+     * A list the server did not send decodes as empty.
+     *
+     * @param addressHistory see the record component
+     * @param changeId see the record component
+     * @param changedAt see the record component
+     * @param currentEmail see the record component
+     * @param id see the record component
+     * @param lockIncomplete see the record component
+     * @param newEmail see the record component
+     * @param oldEmail see the record component
+     * @param outcome see the record component
+     * @param previousAddressRestored see the record component
+     * @param previousStatus see the record component
+     * @param reportedAt see the record component
+     * @param resolutionNote see the record component
+     * @param resolvedAt see the record component
+     * @param resolvedBy see the record component
+     * @param status see the record component
+     * @param tenantId see the record component
+     * @param userId see the record component
+     */
+    public AccountLockReport {
+        addressHistory = addressHistory == null ? java.util.List.of() : addressHistory;
+    }
+    /** The addresses are personal data and are left out (§27.18 (c)). */
+    @Override
+    public String toString() {
+        return "AccountLockReport[addressHistory=<redacted>, changeId=" + changeId + ", changedAt=" + changedAt + ", currentEmail=<redacted>, id=" + id + ", lockIncomplete=" + lockIncomplete + ", newEmail=<redacted>, oldEmail=<redacted>, outcome=" + outcome + ", previousAddressRestored=" + previousAddressRestored + ", previousStatus=" + previousStatus + ", reportedAt=" + reportedAt + ", resolutionNote=" + resolutionNote + ", resolvedAt=" + resolvedAt + ", resolvedBy=" + resolvedBy + ", status=" + status + ", tenantId=" + tenantId + ", userId=" + userId + "]";
+    }
 }

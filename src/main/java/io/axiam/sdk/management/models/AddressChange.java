@@ -27,4 +27,9 @@ public record AddressChange(
         @JsonProperty("new_email") String newEmail,
         @JsonProperty("old_email") String oldEmail
 ) {
+    /** The addresses are personal data and are left out (§27.18 (c)). */
+    @Override
+    public String toString() {
+        return "AddressChange[changedAt=" + changedAt + ", newEmail=<redacted>, oldEmail=<redacted>]";
+    }
 }
