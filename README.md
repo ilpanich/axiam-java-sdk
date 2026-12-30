@@ -74,6 +74,18 @@ members (§27.11 rule 5), `SsfStreamInput.expected_updated_at` with the three me
 rule 4), and the rest of §34.5 is informative. `CibaPendingList` (§33.3 rule 16) is a console
 surface no registry operation returns, so this SDK has no model for it.
 
+`privacy().downloadExport(token)` and `tenants().exportAudit(tenantId)` return the export as `byte[]`,
+exactly as received, held in memory (request a very large audit trail directly). It holds personal
+data. The request timeout covers the transfer, so a large export can need a longer one. A download link works once and the call is never retried: if the answer is lost, request a new
+export.
+
+```java
+byte[] export = client.privacy().downloadExport(token);        // the link works once: store it
+Files.write(Path.of("my-data.json"), export);
+byte[] trail = client.tenants().exportAudit(tenantId);
+Files.write(Path.of("audit.ndjson"), trail);
+```
+
 Contract 1.62 (released as **1.1.0**, §34.6) is met too: the `network` namespace
 (`client.management().network()`, twelve operations; `POST /api/v1/network/decide` is not
 SDK work) and its place in the manifest (`ManagementManifest.Builder.networkPolicy`,

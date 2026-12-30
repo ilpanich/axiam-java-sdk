@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added: contract 1.76
 
 - `emailTemplates()` (8 operations) and `privacy().getOidcConsentClient`.
+- `privacy().downloadExport` and `tenants().exportAudit` return the export as `byte[]`, exactly as
+  received (they threw it away before). `downloadExport` is never retried: its link works once.
+  **Upgrade note:** recompile; the return type was `void`.
 - `tokensValidAfter`, `AccountLockReport.addressHistory` (empty when the server sends none),
   `linkDeletionGraceDays` (carried by `ReplacementBodies.from`) and `algorithm` on MFA methods,
   enrolled WebAuthn credentials and compliance report entries.
@@ -48,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The OIDC callback no longer repeats the link's `error_description`, or an `error` that is not an
   RFC 6749 code, and the filter's `403` is the fixed text `access denied`.
 - A management answer that does not decode no longer quotes any of itself in the error.
+- `ReactorConnections` no longer puts the broker URL, which can hold a password, into an error or
+  its cause.
 - `ManifestApi.plan` no longer lets an undeclared `InterruptedException` out.
 - `@AxiamRequireAccess` takes a resource id in the 36-character UUID form only. A short form such
   as `1-1-1-1-1`, which `UUID.fromString` pads to another id, is now a `400 invalid_request`.
