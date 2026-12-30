@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other redirect is a `NetworkError` without the `Location`, and a discovery request carries no
   bearer, also after a `401`. **Upgrade note:** a deployment that redirects reads to another host or port must be
   addressed directly.
+- `platform().health`, `platform().ready` and `privacy().cancelDelete` need no session; they were
+  refused without one, so an account marked for deletion could not be kept through the SDK.
 - `privacy().cancelDelete` is sent once: it spends a single-use token and was retried as a `GET`.
 - `ReactorConnections` refuses a URL whose host or port cannot be read: the RabbitMQ client would
   have dialled `localhost` as `guest`.

@@ -105,6 +105,8 @@ public final class PrivacyApi {
     /**
      * Issues GET /api/v1/auth/account/delete/cancel.
      *
+     * <p>Needs no session.
+     *
      * @param token the required token query parameter
      * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
      * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
@@ -117,7 +119,7 @@ public final class PrivacyApi {
         final String operation = "privacy.cancel_delete";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         query.put("token", token);
-        transport.sendOnce(operation, "GET",
+        transport.sendPublicOnce(operation, "GET",
                 "/api/v1/auth/account/delete/cancel", "/api/v1/auth/account/delete/cancel", query, null);
     }
 

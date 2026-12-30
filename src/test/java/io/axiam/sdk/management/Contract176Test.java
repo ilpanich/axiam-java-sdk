@@ -310,6 +310,60 @@ class Contract176Test extends ManagementTestBase {
         }
     }
 
+    /** §27.4 rule 1: three operations need no session, before a sign-in and after a logout. */
+    @Test
+    void healthReadyAndCancelDeleteNeedNoSession() throws Exception {
+        List<okhttp3.mockwebserver.RecordedRequest> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicInteger status = new java.util.concurrent.atomic.AtomicInteger(200);
+        String base = server.url("/").toString().replaceAll("/$", "");
+        try (io.axiam.sdk.AxiamClient never = io.axiam.sdk.AxiamClient.builder(base, TENANT_SLUG).build();
+                io.axiam.sdk.AxiamClient out = io.axiam.sdk.AxiamClient.builder(base, TENANT_SLUG).build()) {
+            mount("POST", "/api/v1/auth/logout", 204, "");
+            out.login("a@example.test", java.util.UUID.randomUUID().toString());
+            out.logout();
+            server.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+                @Override
+                public okhttp3.mockwebserver.MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request) {
+                    seen.add(request);
+                    String body = request.getPath().startsWith("/health") ? "{\"profile\":\"p\",\"status\":\"ok\"}"
+                            : request.getPath().startsWith("/ready") ? "{\"database\":\"ok\",\"status\":\"ok\"}" : "";
+                    return new okhttp3.mockwebserver.MockResponse().setResponseCode(status.get()).setBody(body);
+                }
+            });
+            for (io.axiam.sdk.AxiamClient c : List.of(never, out)) {
+                List<Runnable> calls = List.of(() -> c.platform().health(), () -> c.platform().ready(),
+                        () -> c.privacy().cancelDelete("t1"));
+                List<String> paths = List.of("/health", "/ready", "/api/v1/auth/account/delete/cancel");
+                for (int i = 0; i < calls.size(); i++) {
+                    status.set(200);
+                    seen.clear();
+                    calls.get(i).run();
+                    assertEquals(1, seen.size());
+                    assertEquals(paths.get(i), seen.get(0).getRequestUrl().encodedPath());
+                    assertNull(seen.get(0).getHeader("Authorization"));
+                    assertNull(seen.get(0).getHeader("Cookie"));
+                    // A 401 starts no refresh.
+                    status.set(401);
+                    seen.clear();
+                    org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.AuthError.class,
+                            calls.get(i)::run);
+                    assertEquals(1, seen.size());
+                }
+                seen.clear();
+                org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.AuthError.class,
+                        () -> c.serviceAccounts().get(EXAMPLE_ID));
+                assertEquals(0, seen.size());
+            }
+        }
+        io.axiam.sdk.AxiamClient closed = io.axiam.sdk.AxiamClient.builder(base, TENANT_SLUG).build();
+        closed.close();
+        seen.clear();
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> closed.platform().health());
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                () -> closed.privacy().cancelDelete("t1"));
+        assertEquals(0, seen.size());
+    }
+
     /** §16.2: cancel_delete spends a single-use token, so it is sent once. */
     @Test
     void cancelDeleteIsSentOnce() {

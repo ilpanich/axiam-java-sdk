@@ -315,7 +315,26 @@ public final class ManagementTransport {
     public @Nullable JsonNode send(String operation, String method, String pathTemplate,
                                    String path, Map<String, @Nullable String> query,
                                    @Nullable Object body) {
-        return exchange(operation, method, pathTemplate, path, query, body,
+        return exchange(operation, method, pathTemplate, path, query, body, true,
+                response -> readBody(operation, response));
+    }
+
+    /**
+     * As {@link #send}, for an operation the registry marks {@code authenticated: false}
+     * (&sect;27.4 rule 1): without a session it goes out with no session credential.
+     *
+     * @param operation the registry operation
+     * @param method the HTTP verb
+     * @param pathTemplate the telemetry label
+     * @param path the path to send
+     * @param query the query parameters
+     * @param body the request body, or {@code null}
+     * @return the parsed body, or {@code null}
+     */
+    public @Nullable JsonNode sendPublic(String operation, String method, String pathTemplate,
+                                         String path, Map<String, @Nullable String> query,
+                                         @Nullable Object body) {
+        return exchange(operation, method, pathTemplate, path, query, body, false,
                 response -> readBody(operation, response));
     }
 
@@ -337,7 +356,7 @@ public final class ManagementTransport {
                             Map<String, @Nullable String> query, @Nullable Object body) {
         ensureOpen.run();
         requireSession(operation);
-        return attempt(operation, method, pathTemplate, path, query, body, 1, onceClient(), response -> {
+        return attempt(operation, method, pathTemplate, path, query, body, 1, onceClient(), false, response -> {
             try {
                 return response.body().bytes();
             } catch (IOException e) {
@@ -362,8 +381,30 @@ public final class ManagementTransport {
                          Map<String, @Nullable String> query, @Nullable Object body) {
         ensureOpen.run();
         requireSession(operation);
-        attempt(operation, method, pathTemplate, path, query, body, 1, onceClient(),
+        attempt(operation, method, pathTemplate, path, query, body, 1, onceClient(), false,
                 response -> readBody(operation, response));
+    }
+
+    /**
+     * As {@link #sendOnce}, for an operation the registry marks {@code authenticated: false}
+     * (&sect;27.4 rule 1): without a session it goes out with no session credential.
+     *
+     * @param operation the registry operation
+     * @param method the HTTP verb
+     * @param pathTemplate the telemetry label
+     * @param path the path to send
+     * @param query the query parameters
+     * @param body the request body, or {@code null}
+     */
+    public void sendPublicOnce(String operation, String method, String pathTemplate, String path,
+                               Map<String, @Nullable String> query, @Nullable Object body) {
+        ensureOpen.run();
+        attempt(operation, method, pathTemplate, path, query, body, 1, onceClient(), withoutSession(),
+                response -> readBody(operation, response));
+    }
+
+    private boolean withoutSession() {
+        return session.refreshableAccessToken() == null && !session.hasAdoptedAccessToken();
     }
 
     /**
@@ -379,12 +420,15 @@ public final class ManagementTransport {
 
     private <T> T exchange(String operation, String method, String pathTemplate, String path,
                            Map<String, @Nullable String> query, @Nullable Object body,
-                           Function<Response, T> read) {
+                           boolean authenticated, Function<Response, T> read) {
         ensureOpen.run();
-        requireSession(operation);
+        boolean anonymous = !authenticated && withoutSession();
+        if (!anonymous) {
+            requireSession(operation);
+        }
 
         if (!"GET".equals(method)) {
-            return attempt(operation, method, pathTemplate, path, query, body, 1, writeHttp, read);
+            return attempt(operation, method, pathTemplate, path, query, body, 1, writeHttp, anonymous, read);
         }
         // §9 rule 8: a retry waiting out its backoff does not go out under another session
         return OperationPin.run(() -> Retry.withRetry(
@@ -396,7 +440,7 @@ public final class ManagementTransport {
                         // close() during a backoff abandons the retry like any change of session
                         throw new AuthError("the client was closed; the retry is abandoned");
                     }
-                    return attempt(operation, method, pathTemplate, path, query, body, n, http, read);
+                    return attempt(operation, method, pathTemplate, path, query, body, n, http, anonymous, read);
                 },
                 e -> e instanceof NetworkError && !(e instanceof ValidationError),
                 telemetry,
@@ -424,7 +468,8 @@ public final class ManagementTransport {
     private <T> T attempt(String operation, String method, String pathTemplate,
                                        String path, Map<String, @Nullable String> query,
                                        @Nullable Object body, int attemptNumber,
-                                       OkHttpClient client, Function<Response, T> read) {
+                                       OkHttpClient client, boolean anonymous,
+                                       Function<Response, T> read) {
         HttpUrl.Builder url = HttpUrl.get(baseUrl + path).newBuilder();
         // TreeMap so the encoded query is stable run to run, which makes a
         // failing request reproducible from its telemetry.
@@ -435,6 +480,10 @@ public final class ManagementTransport {
         }
 
         Request.Builder request = new Request.Builder().url(url.build());
+        if (anonymous) {
+            // Neither bearer nor cookie, and so no refresh on a 401.
+            request.tag(Detached.class, new Detached()).header("X-Tenant-Id", session.tenantId());
+        }
         if (body == null) {
             request.method(method, "GET".equals(method) || "DELETE".equals(method)
                     ? null : RequestBody.create(new byte[0], (okhttp3.MediaType) null));

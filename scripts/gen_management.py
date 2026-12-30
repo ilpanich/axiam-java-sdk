@@ -1721,6 +1721,8 @@ def operation_doc(op: dict[str, Any], canonical: str = "") -> str:
         # into <strong>/</strong> once the comment is laid out.
         note = re.sub(r"\*\*(.+?)\*\*", "\x01\\1\x02", CALL_SITE_NOTES[canonical])
         text += "\n\n" + note
+    if op.get("authenticated") is False:
+        text += "\n\nNeeds no session."
     if op["response"]["kind"] == "bytes":
         text += ("\n\nReturns the body exactly as received, which holds personal data; it is held in "
                  "memory, so request a very large one directly. The request timeout covers the transfer: "
@@ -1875,7 +1877,9 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
     if raw:
         assign, call = "return ", "sendBytes"
     elif canonical in SENT_ONCE:
-        assign, call = "", "sendOnce"
+        assign, call = "", "sendPublicOnce" if op.get("authenticated") is False else "sendOnce"
+    elif op.get("authenticated") is False:
+        assign, call = "JsonNode node = ", "sendPublic"
     else:
         assign, call = "" if ret == "void" else "JsonNode node = ", "send"
     lines.append(f'        {assign}transport.{call}(operation, "{op["method"]}",')
