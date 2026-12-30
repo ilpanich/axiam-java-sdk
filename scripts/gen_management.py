@@ -1819,8 +1819,7 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
         else:
             route = route.replace(
                 f"{{{name}}}",
-                f'" + java.net.URLEncoder.encode({member(name)}, '
-                f'java.nio.charset.StandardCharsets.UTF_8) + "')
+                f'" + ManagementSupport.pathSegment(operation, "{name}", {member(name)}) + "')
 
     required_q, optional_q = split_query(op)
     lines.append("        Map<String, @Nullable String> query = new LinkedHashMap<>();")

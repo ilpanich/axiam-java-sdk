@@ -86,7 +86,7 @@ public final class EmailTemplatesApi {
         UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         JsonNode node = transport.send(operation, "GET",
-                "/api/v1/organizations/{org_id}/email-templates/{kind}", "/api/v1/organizations/" + orgId + "/email-templates/" + java.net.URLEncoder.encode(kind, java.nio.charset.StandardCharsets.UTF_8) + "", query, null);
+                "/api/v1/organizations/{org_id}/email-templates/{kind}", "/api/v1/organizations/" + orgId + "/email-templates/" + ManagementSupport.pathSegment(operation, "kind", kind) + "", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.EmailTemplateView.class, operation);
     }
 
@@ -115,7 +115,7 @@ public final class EmailTemplatesApi {
         UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         JsonNode node = transport.send(operation, "PUT",
-                "/api/v1/organizations/{org_id}/email-templates/{kind}", "/api/v1/organizations/" + orgId + "/email-templates/" + java.net.URLEncoder.encode(kind, java.nio.charset.StandardCharsets.UTF_8) + "", query, body);
+                "/api/v1/organizations/{org_id}/email-templates/{kind}", "/api/v1/organizations/" + orgId + "/email-templates/" + ManagementSupport.pathSegment(operation, "kind", kind) + "", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.EmailTemplateView.class, operation);
     }
 
@@ -138,7 +138,7 @@ public final class EmailTemplatesApi {
         UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         transport.send(operation, "DELETE",
-                "/api/v1/organizations/{org_id}/email-templates/{kind}", "/api/v1/organizations/" + orgId + "/email-templates/" + java.net.URLEncoder.encode(kind, java.nio.charset.StandardCharsets.UTF_8) + "", query, null);
+                "/api/v1/organizations/{org_id}/email-templates/{kind}", "/api/v1/organizations/" + orgId + "/email-templates/" + ManagementSupport.pathSegment(operation, "kind", kind) + "", query, null);
     }
 
     /**
@@ -178,7 +178,7 @@ public final class EmailTemplatesApi {
         final String operation = "email_templates.get_tenant";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         JsonNode node = transport.send(operation, "GET",
-                "/api/v1/tenants/{tenant_id}/email-templates/{kind}", "/api/v1/tenants/" + tenantId + "/email-templates/" + java.net.URLEncoder.encode(kind, java.nio.charset.StandardCharsets.UTF_8) + "", query, null);
+                "/api/v1/tenants/{tenant_id}/email-templates/{kind}", "/api/v1/tenants/" + tenantId + "/email-templates/" + ManagementSupport.pathSegment(operation, "kind", kind) + "", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.EmailTemplateView.class, operation);
     }
 
@@ -207,7 +207,7 @@ public final class EmailTemplatesApi {
         final String operation = "email_templates.set_tenant";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         JsonNode node = transport.send(operation, "PUT",
-                "/api/v1/tenants/{tenant_id}/email-templates/{kind}", "/api/v1/tenants/" + tenantId + "/email-templates/" + java.net.URLEncoder.encode(kind, java.nio.charset.StandardCharsets.UTF_8) + "", query, body);
+                "/api/v1/tenants/{tenant_id}/email-templates/{kind}", "/api/v1/tenants/" + tenantId + "/email-templates/" + ManagementSupport.pathSegment(operation, "kind", kind) + "", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.EmailTemplateView.class, operation);
     }
 
@@ -230,7 +230,7 @@ public final class EmailTemplatesApi {
         final String operation = "email_templates.delete_tenant";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         transport.send(operation, "DELETE",
-                "/api/v1/tenants/{tenant_id}/email-templates/{kind}", "/api/v1/tenants/" + tenantId + "/email-templates/" + java.net.URLEncoder.encode(kind, java.nio.charset.StandardCharsets.UTF_8) + "", query, null);
+                "/api/v1/tenants/{tenant_id}/email-templates/{kind}", "/api/v1/tenants/" + tenantId + "/email-templates/" + ManagementSupport.pathSegment(operation, "kind", kind) + "", query, null);
     }
 
 }

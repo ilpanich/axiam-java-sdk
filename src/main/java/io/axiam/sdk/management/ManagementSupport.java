@@ -38,6 +38,20 @@ final class ManagementSupport {
     }
 
     /**
+     * A string path parameter as one percent-encoded segment, so it can never name another
+     * route. An empty value, {@code "."} and {@code ".."} are refused before any request:
+     * URL normalisation would drop or climb them.
+     */
+    static String pathSegment(String operation, String name, String value) {
+        if (value.isEmpty() || ".".equals(value) || "..".equals(value)) {
+            throw io.axiam.sdk.internal.LocalRefusal.of(operation, name,
+                    "a path parameter must not be empty, \".\" or \"..\"");
+        }
+        return java.net.URLEncoder.encode(value, java.nio.charset.StandardCharsets.UTF_8)
+                .replace("+", "%20");
+    }
+
+    /**
      * Resolves {@code {org_id}}: the handle's override, else the client's.
      *
      * <p>A client that was built with an organization <em>slug</em> and has not

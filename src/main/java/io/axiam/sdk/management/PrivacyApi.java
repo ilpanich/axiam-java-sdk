@@ -72,7 +72,7 @@ public final class PrivacyApi {
         final String operation = "privacy.download_export";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         transport.send(operation, "GET",
-                "/api/v1/account/export/{token}", "/api/v1/account/export/" + java.net.URLEncoder.encode(token, java.nio.charset.StandardCharsets.UTF_8) + "", query, null);
+                "/api/v1/account/export/{token}", "/api/v1/account/export/" + ManagementSupport.pathSegment(operation, "token", token) + "", query, null);
     }
 
     /**
@@ -196,7 +196,7 @@ public final class PrivacyApi {
         final String operation = "privacy.withdraw_scope_consent";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         transport.send(operation, "DELETE",
-                "/api/v1/account/consents/oidc-scopes/{client_id}", "/api/v1/account/consents/oidc-scopes/" + java.net.URLEncoder.encode(clientId, java.nio.charset.StandardCharsets.UTF_8) + "", query, null);
+                "/api/v1/account/consents/oidc-scopes/{client_id}", "/api/v1/account/consents/oidc-scopes/" + ManagementSupport.pathSegment(operation, "client_id", clientId) + "", query, null);
     }
 
 }
