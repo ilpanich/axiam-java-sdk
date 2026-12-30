@@ -42,8 +42,10 @@ class AmqpDiscardEventTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-07-10T12:00:00Z"), ZoneOffset.UTC);
-    /** The consumer's own tenant: deliberately NOT the tenant the fixture's bodies carry. */
-    private static final String OWN_TENANT = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    /** The consumer's own tenant: the one the fixture's bodies name, which a consumer requires (contract 1.76). */
+    private static final String OWN_TENANT = "11111111-1111-1111-1111-111111111111";
+    /** A consumer of another tenant, for the refusals that come before the body's tenant is read. */
+    private static final String OTHER_TENANT = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
     private static final byte[] BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
 
     private static JsonNode fixture() throws Exception {
@@ -93,9 +95,13 @@ class AmqpDiscardEventTest {
         final DeliverCallback callback;
 
         Harness(EventType type) throws Exception {
+            this(type, OWN_TENANT);
+        }
+
+        Harness(EventType type, String tenant) throws Exception {
             Channel channel = AmqpTestDoubles.recordingChannel(calls);
             Logger logger = AmqpTestDoubles.recordingLogger(warnings);
-            callback = AmqpConsumer.deliverCallback(channel, type, OWN_TENANT, subkey(), seen::add, logger,
+            callback = AmqpConsumer.deliverCallback(channel, type, tenant, subkey(), seen::add, logger,
                     Duration.ofSeconds(300), CLOCK, new NonceStore(Duration.ofSeconds(600)));
         }
 
@@ -166,13 +172,13 @@ class AmqpDiscardEventTest {
                 new Case(bytes(wire.substring(0, wire.indexOf(",\"hmac_signature\"")) + "}"), "unsigned"),
                 new Case(bytes(withChangedSignatureDigit(wire)), "signature"))) {
             byte[] body = c.body();
-            Harness h = new Harness(EventType.AUTHZ_REQUEST);
+            Harness h = new Harness(EventType.AUTHZ_REQUEST, OTHER_TENANT);
             h.deliver(body);
             assertEquals(1, h.warnings.size());
             String line = h.warnings.get(0);
             assertTrue(line.contains("exchange=axiam.events"), line);
             assertTrue(line.contains("routing_key=events.rk"), line);
-            assertTrue(line.contains("tenant_id=" + OWN_TENANT), line);
+            assertTrue(line.contains("tenant_id=" + OTHER_TENANT), line);
             assertTrue(line.contains("timestamp=2026-07-10T12:00:00Z"), line);
             assertTrue(line.endsWith("reason=" + c.reason() + ")"), c.reason() + ": " + line);
             assertFalse(line.contains(bodyTenant), "tenant_id is never read from the body: " + line);

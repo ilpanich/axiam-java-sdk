@@ -37,7 +37,7 @@ class AmqpRequeueTest {
     private final AtomicInteger handled = new AtomicInteger();
 
     private DeliverCallback consumer(java.util.function.IntConsumer onCall) {
-        return AmqpConsumer.deliverCallback(recordingChannel(calls), EventType.AUDIT_EVENT, "t", KEY,
+        return AmqpConsumer.deliverCallback(recordingChannel(calls), EventType.AUDIT_EVENT, "11111111-1111-1111-1111-111111111111", KEY,
                 body -> onCall.accept(handled.incrementAndGet()), recordingLogger(warnings),
                 Duration.ofSeconds(300), Clock.fixed(NOW, ZoneOffset.UTC), new NonceStore(Duration.ofSeconds(600)));
     }
@@ -112,7 +112,7 @@ class AmqpRequeueTest {
         };
         com.rabbitmq.client.Channel channel = (com.rabbitmq.client.Channel) java.lang.reflect.Proxy.newProxyInstance(
                 getClass().getClassLoader(), new Class<?>[] {com.rabbitmq.client.Channel.class}, broken);
-        DeliverCallback consumer = AmqpConsumer.deliverCallback(channel, EventType.AUDIT_EVENT, "t", KEY,
+        DeliverCallback consumer = AmqpConsumer.deliverCallback(channel, EventType.AUDIT_EVENT, "11111111-1111-1111-1111-111111111111", KEY,
                 body -> handled.incrementAndGet(), recordingLogger(warnings), Duration.ofSeconds(300),
                 Clock.fixed(NOW, ZoneOffset.UTC), new NonceStore(Duration.ofSeconds(600)));
         byte[] body = message(NOW);

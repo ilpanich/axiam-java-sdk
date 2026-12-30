@@ -1511,6 +1511,11 @@ chosen in the order of §8 rule 4; it never carries a signature, a nonce, a key 
 that starts with anything but `{`, a UTF-8 byte-order mark included, is `malformed` (never stripped), and no
 body can make either consumer throw or stop.
 
+A correctly signed message whose `tenant_id` is not the consumer's `tenantId`, compared as UUIDs, is discarded
+as `malformed` (contract 1.76): the handler never runs and its nonce is not spent. Every holder of the tenant's
+subkey can sign, so the signature alone does not show which tenant a message is for. `consume` refuses a
+`tenantId` that is not a UUID with `ValidationError`.
+
 ### Asking for an authorization decision over AMQP (`io.axiam.sdk.amqp.AuthzRequester`, 1.4.0)
 
 `AuthzRequester` publishes a signed `AuthzRequest` on `axiam.authz.request` and

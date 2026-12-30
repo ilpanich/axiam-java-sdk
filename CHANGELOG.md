@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The SDK's API and `CONTRACT.md` (1.75) are unchanged.
 ### Fixed
 
+- **The AMQP event consumer refuses a body of another tenant** (CONTRACT §8, contract 1.76). A
+  correctly signed message whose `tenant_id` is not the consumer's `tenantId`, compared as UUIDs,
+  is nacked without requeue as `malformed`; the handler does not run and the nonce is not recorded.
+  **Upgrade note:** `AmqpConsumer.consume` now throws `ValidationError` for a `tenantId` that is not
+  a UUID (a tenant slug, for example), before it subscribes.
 - A thread interrupted during a manifest role rebind no longer leaves the subject without the role
   (CONTRACT §27.6.1). The restore of the previous assignment runs where the interrupt does not
   reach it, waits at most as long as the client's timeouts allow one request (30 seconds when they
