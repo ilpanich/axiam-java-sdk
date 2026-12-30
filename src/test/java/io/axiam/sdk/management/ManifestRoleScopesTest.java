@@ -9,6 +9,7 @@ import io.axiam.sdk.errors.ValidationError;
 import org.jspecify.annotations.Nullable;
 
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.Test;
 
@@ -63,6 +64,9 @@ class ManifestRoleScopesTest extends ManagementTestBase {
     private final List<JsonNode> assigned = new ArrayList<>();
     private int assignStatus = 204;
     private int unassignStatus = 204;
+    /** The first write of this method interrupts {@link #applier} while its answer is held back. */
+    private @Nullable String interruptOn;
+    private @Nullable Thread applier;
     /** With a refused unassign: a body that is not AXIAM's own. */
     private @Nullable String unassignPage;
 
@@ -97,6 +101,9 @@ class ManifestRoleScopesTest extends ManagementTestBase {
     private void writes(Kind kind) {
         String rows = "/api/v1/roles/" + ROLE + "/" + kind.path;
         dynamic("POST", rows, assignStatus, r -> {
+            if (interrupted("POST")) {
+                return ""; // not carried out: the caller cannot tell
+            }
             JsonNode body;
             try {
                 body = r.json();
@@ -117,6 +124,7 @@ class ManifestRoleScopesTest extends ManagementTestBase {
             String at = r.query().get("resource_id");
             if (unassignStatus == 204) {
                 held.removeIf(row -> Objects.equals(at, row.resource() == null ? null : row.resource().toString()));
+                interrupted("DELETE");
                 return "";
             }
             if (unassignPage != null) {
@@ -126,6 +134,40 @@ class ManifestRoleScopesTest extends ManagementTestBase {
                     ? "{\"error\":\"not_found\",\"message\":\"refused\"}"
                     : "{\"message\":\"refused\"}";
         });
+    }
+
+    private boolean interrupted(String method) {
+        if (!method.equals(interruptOn)) {
+            return false;
+        }
+        interruptOn = null;
+        applier.interrupt();
+        try {
+            Thread.sleep(100);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return true;
+    }
+
+    /** §27.6.1: an interrupt while either half of a rebind is unanswered, for every subject kind. */
+    @ParameterizedTest
+    @CsvSource({"GROUP,DELETE", "GROUP,POST", "USER,DELETE", "USER,POST",
+        "SERVICE_ACCOUNT,DELETE", "SERVICE_ACCOUNT,POST"})
+    void anInterruptedRebindKeepsTheBinding(Kind kind, String heldMethod) {
+        held.add(new Row(A, true, null));
+        tenant(kind);
+        writes(kind);
+        applier = Thread.currentThread();
+        interruptOn = heldMethod;
+        try {
+            apply(manifest(kind, ManagementManifest.RoleBinding.scoped("editor", "a", false)));
+            assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept for the caller");
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertEquals(List.of(new Row(A, true, null)), held);
     }
 
     private static ManagementManifest manifest(Kind kind, ManagementManifest.RoleBinding... bindings) {

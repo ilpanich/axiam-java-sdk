@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.axiam.sdk.internal.LocalRefusal;
+import io.axiam.sdk.errors.ValidationError;
 import io.axiam.sdk.errors.ConflictError;
 import io.axiam.sdk.errors.NetworkError;
 import io.axiam.sdk.errors.NotFoundError;
@@ -50,6 +51,8 @@ import io.axiam.sdk.management.models.UpdateServiceAccount;
 import io.axiam.sdk.management.models.UpdateUserRequest;
 import io.axiam.sdk.management.models.UserResponse;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -77,6 +80,8 @@ import java.util.concurrent.TimeoutException;
  * running a step touch the network.
  */
 public final class ManifestApi {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ManifestApi.class);
 
     /** How many items a planning read asks for per page. */
     private static final PageRequest PLAN_PAGE = PageRequest.of(200);
@@ -118,6 +123,11 @@ public final class ManifestApi {
      *
      * <p>Re-running after fixing the cause is the recovery path, and is safe:
      * applying twice converges (&sect;27.6 rule 6).
+     *
+     * <p>A change of only {@code inherit} unassigns and then assigns (&sect;27.6.1). An
+     * interrupt does not stop that pair. {@code close()}, {@code logout()} or a new sign-in do:
+     * what is left of it is refused locally. So wait for {@code apply} to return before you
+     * close the client or change who is signed in.
      *
      * @param manifest the shape the tenant should have
      * @return every planned step paired with what became of it
@@ -1072,7 +1082,7 @@ public final class ManifestApi {
                 BindingChange c = (BindingChange) s.spec();
                 UUID roleId = res.roles.get(c.roleKey());
                 UUID groupId = res.groups.get(s.related());
-                rebind(
+                rebind(bindingName(roleId, "group", groupId, c, res),
                         () -> api.roles().unassignFromGroup(roleId, groupId,
                                 strOrNull(c.existing().resourceId())),
                         () -> api.roles().assignToGroup(roleId, new AssignRoleToGroupRequest(
@@ -1107,7 +1117,7 @@ public final class ManifestApi {
                 BindingChange c = (BindingChange) s.spec();
                 UUID roleId = res.roles.get(c.roleKey());
                 UUID userId = res.users.get(s.related());
-                rebind(
+                rebind(bindingName(roleId, "user", userId, c, res),
                         () -> api.roles().unassignFromUser(roleId, userId,
                                 strOrNull(c.existing().resourceId())),
                         () -> api.roles().assignToUser(roleId, new AssignRoleToUserRequest(
@@ -1147,7 +1157,7 @@ public final class ManifestApi {
                 BindingChange c = (BindingChange) s.spec();
                 UUID roleId = res.roles.get(c.roleKey());
                 UUID saId = res.serviceAccounts.get(s.related());
-                rebind(
+                rebind(bindingName(roleId, "service account", saId, c, res),
                         () -> api.roles().unassignFromServiceAccount(roleId, saId,
                                 strOrNull(c.existing().resourceId())),
                         () -> api.roles().assignToServiceAccount(roleId,
@@ -1246,25 +1256,32 @@ public final class ManifestApi {
      * {@code 404} removed nothing, so there is nothing to restore.
      *
      * <p>Interrupting the thread does not stop the restore (see
-     * {@link #restoreUninterrupted}); the thread stays interrupted afterwards.
+     * {@link #restoreUninterrupted}); the thread stays interrupted afterwards. An interrupted
+     * caller whose {@code unassign} ended with an unknown outcome gets the restore too; one
+     * whose {@code unassign} was refused does not, since nothing was removed.
      *
+     * <p>A pair that ends without a binding in place, or without knowing, is logged once as an
+     * error: the caller may not be there to read the report.
+     *
+     * @param binding names the role, subject and resource, for that log line
      * @param unassign removes the server's current binding
      * @param assignNew applies the manifest's desired binding
-     * @param restore re-applies the previous binding, tried only if {@code assignNew} failed
+     * @param restore re-applies the previous binding
      * @param limitMillis how long to wait for {@code restore}
      * @throws BindingRebindFailedException wrapping {@code assignNew}'s failure, naming
      *                                       whether {@code restore} held and, if not, its error
      */
-    private static void rebind(Runnable unassign, Runnable assignNew, Runnable restore, long limitMillis) {
+    private static void rebind(String binding, Runnable unassign, Runnable assignNew, Runnable restore,
+            long limitMillis) {
         boolean removed;
         try {
             removed = unassigned(unassign);
         } catch (Exception e) {
             RuntimeException failure = keepInterrupt(e);
             // An interrupted caller cannot tell whether the server carried the unassign out.
-            // A refused restore means it had not.
-            if (Thread.currentThread().isInterrupted()) {
-                restoreUninterrupted(restore, limitMillis);
+            // A refused restore (409) means it had not.
+            if (Thread.currentThread().isInterrupted() && outcomeUnknown(failure)) {
+                logIfUnbound(binding, restoreUninterrupted(restore, limitMillis));
             }
             throw failure;
         }
@@ -1273,12 +1290,46 @@ public final class ManifestApi {
         } catch (Exception e) {
             RuntimeException assignFailure = keepInterrupt(e);
             if (!removed) {
+                logIfUnbound(binding, assignFailure);
                 assignFailure.addSuppressed(new NothingHeld());
                 throw assignFailure;
             }
-            throw new BindingRebindFailedException(assignFailure.getMessage(),
-                    restoreUninterrupted(restore, limitMillis));
+            RuntimeException restoreError = restoreUninterrupted(restore, limitMillis);
+            logIfUnbound(binding, restoreError);
+            throw new BindingRebindFailedException(assignFailure.getMessage(), restoreError);
         }
+    }
+
+    /**
+     * Whether a failed write may have been carried out: no answer, an answer that could not be
+     * read, {@code 408} or a {@code 5xx}. A refusal of the server or of this SDK is definite.
+     */
+    private static boolean outcomeUnknown(RuntimeException e) {
+        Throwable cause = e.getCause();
+        if (!(e instanceof NetworkError) || e instanceof ValidationError || cause == null) {
+            return false;
+        }
+        // ErrorMapper's redacted summary of an answer: "http status NNN, headers: ..."
+        String summary = String.valueOf(cause.getMessage());
+        if (!summary.startsWith("http status ")) {
+            return true;
+        }
+        return summary.startsWith("408", 12) || summary.startsWith("5", 12);
+    }
+
+    /** One error, with identifiers only; a {@code 409} means something is bound at that scope. */
+    private static void logIfUnbound(String binding, @Nullable RuntimeException error) {
+        if (error != null && !(error instanceof ConflictError)) {
+            LOG.error("axiam_sdk.manifest: a role rebind ended and the subject may hold no such "
+                    + "binding: {}", binding);
+        }
+    }
+
+    private static String bindingName(UUID roleId, String subjectKind, UUID subjectId, BindingChange change,
+            Resolved res) {
+        UUID resource = change.resourceKey() == null ? null : res.resources.get(change.resourceKey());
+        return "role " + roleId + ", " + subjectKind + " " + subjectId + ", resource "
+                + (resource == null ? "none (tenant-wide)" : resource);
     }
 
     /**

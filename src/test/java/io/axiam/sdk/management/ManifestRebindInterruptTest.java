@@ -1,5 +1,10 @@
 package io.axiam.sdk.management;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+
 import io.axiam.sdk.AxiamClient;
 import io.axiam.sdk.errors.NetworkError;
 import io.axiam.sdk.telemetry.TelemetryEvent;
@@ -10,6 +15,10 @@ import okhttp3.mockwebserver.RecordedRequest;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -36,6 +45,12 @@ class ManifestRebindInterruptTest extends ManagementTestBase {
     private final List<Boolean> held = new ArrayList<>(List.of(true));
     private final Deque<String> posts = new ArrayDeque<>();
     private boolean interruptOnDelete;
+    /** A DELETE is answered with this status and removes nothing, unless 0. */
+    private int refusedDelete;
+    /** A DELETE is answered with this status after removing, unless 0. */
+    private int lostDelete;
+    private boolean closeOnDelete;
+    private final java.util.concurrent.atomic.AtomicInteger sentPosts = new java.util.concurrent.atomic.AtomicInteger();
     private Thread applier;
 
     @AfterEach
@@ -61,6 +76,77 @@ class ManifestRebindInterruptTest extends ManagementTestBase {
         posts.add("refuse");
         posts.add("interrupt-401");
         assertInterruptedApplyKeepsTheBinding();
+    }
+
+    /** A definite refusal removed nothing: a restore could grant again what somebody else took. */
+    @ParameterizedTest
+    @ValueSource(ints = {400, 403, 409, 429})
+    void interruptedAfterARefusedUnassignDoesNotRestore(int status) throws Exception {
+        refusedDelete = status;
+        assertInterruptedApplyKeepsTheBinding(interruptingAfterTheDelete());
+        assertEquals(0, sentPosts.get(), "no assign follows a refused unassign");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {408, 500, 503})
+    void interruptedAfterAnUnassignOfUnknownOutcomeRestores(int status) throws Exception {
+        lostDelete = status;
+        assertInterruptedApplyKeepsTheBinding(interruptingAfterTheDelete());
+        assertEquals(1, sentPosts.get());
+    }
+
+    @Test
+    void closeDuringTheUnassignSendsNothingMoreAndLogsOneError() throws Exception {
+        closeOnDelete = true;
+        List<ILoggingEvent> log = recordLog();
+
+        ApplyReport report = applyTheRebind(client);
+
+        assertEquals(0, sentPosts.get(), "close() wins: nothing more is sent");
+        assertTrue(report.failure().isPresent());
+        assertOneError(log);
+    }
+
+    @Test
+    void aPairThatLeavesNothingBoundIsLoggedOnce() throws Exception {
+        posts.add("interrupt-refuse");
+        posts.add("refuse");
+        List<ILoggingEvent> log = recordLog();
+
+        applyTheRebind(client);
+
+        assertOneError(log);
+    }
+
+    private static List<ILoggingEvent> recordLog() {
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        ((Logger) LoggerFactory.getLogger(ManifestApi.class)).addAppender(appender);
+        return appender.list;
+    }
+
+    private static void assertOneError(List<ILoggingEvent> log) {
+        assertEquals(1, log.size(), String.valueOf(log));
+        String line = log.get(0).getFormattedMessage();
+        assertEquals(Level.ERROR, log.get(0).getLevel());
+        for (UUID id : List.of(ROLE_ID, EXAMPLE_ID, RESOURCE_ID)) {
+            assertTrue(line.contains(id.toString()), line);
+        }
+        assertTrue(!line.contains("Bearer") && !line.contains("eyJ"), "no token in the log");
+    }
+
+    /** A second client over the same fake, whose caller is interrupted once the DELETE is answered. */
+    private AxiamClient interruptingAfterTheDelete() {
+        AxiamClient interrupted = AxiamClient
+                .builder(server.url("/").toString().replaceAll("/$", ""), TENANT_SLUG)
+                .telemetryHook(event -> {
+                    if (event instanceof TelemetryEvent.RequestEnd end && end.method().equals("DELETE")) {
+                        applier.interrupt();
+                    }
+                })
+                .build();
+        interrupted.login("admin@example.test", "hunter2hunter2");
+        return interrupted;
     }
 
     @Test
@@ -136,6 +222,19 @@ class ManifestRebindInterruptTest extends ManagementTestBase {
     }
 
     private void assertInterruptedApplyKeepsTheBinding() throws Exception {
+        assertInterruptedApplyKeepsTheBinding(client);
+    }
+
+    private void assertInterruptedApplyKeepsTheBinding(AxiamClient applying) throws Exception {
+        applyTheRebind(applying);
+
+        assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept for the caller");
+        synchronized (held) {
+            assertEquals(List.of(true), held, "the previous assignment, and only it, must be held");
+        }
+    }
+
+    private ApplyReport applyTheRebind(AxiamClient applying) {
         String user = "{\"id\":\"" + EXAMPLE_ID + "\",\"username\":\"user0\",\"email\":\"user0@example.test\","
                 + "\"email_verified\":true,\"failed_login_attempts\":0,\"is_locked\":false,\"metadata\":{},"
                 + "\"mfa_enabled\":false,\"status\":\"Active\",\"tenant_id\":\"" + TENANT_ID + "\"," + STAMPS + "}";
@@ -178,12 +277,7 @@ class ManifestRebindInterruptTest extends ManagementTestBase {
                 .build();
 
         applier = Thread.currentThread();
-        client.management().manifest().apply(manifest);
-
-        assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept for the caller");
-        synchronized (held) {
-            assertEquals(List.of(true), held, "the previous assignment, and only it, must be held");
-        }
+        return applying.management().manifest().apply(manifest);
     }
 
     private MockResponse write(RecordedRequest request) throws InterruptedException {
@@ -191,9 +285,20 @@ class ManifestRebindInterruptTest extends ManagementTestBase {
         boolean interrupt = step == null ? request.getMethod().equals("DELETE") && interruptOnDelete
                 : step.startsWith("interrupt");
         int status = 204;
+        if (request.getMethod().equals("POST")) {
+            sentPosts.incrementAndGet();
+        }
         synchronized (held) {
             if (request.getMethod().equals("DELETE")) {
-                held.clear();
+                if (closeOnDelete) {
+                    client.close();
+                }
+                if (refusedDelete != 0) {
+                    status = refusedDelete;
+                } else {
+                    held.clear();
+                    status = lostDelete != 0 ? lostDelete : 204;
+                }
             } else if (step == null) {
                 held.add(!request.getBody().readUtf8().contains("\"inherit\":false"));
             } else {
