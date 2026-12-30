@@ -209,6 +209,16 @@ class ManifestRebindInterruptTest extends ManagementTestBase {
         assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept for the caller");
     }
 
+    @Test
+    void interruptedPlanIsANetworkErrorAndKeepsTheInterrupt() {
+        ManagementManifest manifest = ManagementManifest.builder().role("editor", "Editor", "Edits").build();
+        client.okHttpClient().connectionPool().evictAll();
+        Thread.currentThread().interrupt();
+
+        assertThrows(NetworkError.class, () -> client.management().manifest().plan(manifest));
+        assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept for the caller");
+    }
+
     /** So that the request after a write has to connect again. */
     private void closeAfterEachWrite() {
         Dispatcher mounted = server.getDispatcher();

@@ -112,7 +112,7 @@ public final class ManifestApi {
 
     private ManagementPlan planPinned(ManagementManifest manifest) {
         ManifestValidation.validate(manifest);
-        Snapshot snapshot = read(manifest);
+        Snapshot snapshot = readKeepingInterrupt(manifest);
         List<Step> steps = compute(manifest, snapshot, new Resolved());
         requirePasswords(steps);
         return new ManagementPlan(steps.stream().map(Step::action).toList());
@@ -141,12 +141,7 @@ public final class ManifestApi {
 
     private ApplyReport applyPinned(ManagementManifest manifest) {
         ManifestValidation.validate(manifest);
-        Snapshot snapshot;
-        try {
-            snapshot = read(manifest);
-        } catch (Exception e) {
-            throw keepInterrupt(e);
-        }
+        Snapshot snapshot = readKeepingInterrupt(manifest);
         Resolved resolved = new Resolved();
         List<Step> steps = compute(manifest, snapshot, resolved);
         requirePasswords(steps);
@@ -156,6 +151,15 @@ public final class ManifestApi {
     // ------------------------------------------------------------------
     // Read
     // ------------------------------------------------------------------
+
+    /** {@link #read}, with an {@code InterruptedException} made an ordinary failure. */
+    private Snapshot readKeepingInterrupt(ManagementManifest manifest) {
+        try {
+            return read(manifest);
+        } catch (Exception e) {
+            throw keepInterrupt(e);
+        }
+    }
 
     /** The current tenant state a plan is computed against. */
     private static final class Snapshot {
