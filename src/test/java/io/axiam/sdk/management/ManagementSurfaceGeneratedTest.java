@@ -79,7 +79,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     /** Exercises tenants.export_audit. */
     @Test
     void tenantsExportAudit() throws Exception {
-        mount("POST", "/api/v1/organizations/" + ORG_ID + "/tenants/" + EXAMPLE_ID + "/audit-export", 200, "");
+        mount("POST", "/api/v1/organizations/" + ORG_ID + "/tenants/" + EXAMPLE_ID + "/audit-export", 200, "example");
         assertDoesNotThrow(() -> client.management().tenants().exportAudit(EXAMPLE_ID));
     }
 
@@ -1483,7 +1483,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     /** Exercises privacy.download_export. */
     @Test
     void privacyDownloadExport() throws Exception {
-        mount("GET", "/api/v1/account/export/example", 200, "");
+        mount("GET", "/api/v1/account/export/example", 200, "example");
         assertDoesNotThrow(() -> client.management().privacy().downloadExport("example"));
     }
 

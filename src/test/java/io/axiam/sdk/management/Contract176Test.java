@@ -94,6 +94,99 @@ class Contract176Test extends ManagementTestBase {
         }
     }
 
+    /** §27.8 "Raw bodies": the export arrives byte for byte. */
+    @Test
+    void theExportsAreReturnedExactlyAsReceived() {
+        java.util.UUID tenant = EXAMPLE_ID;
+        String export = "{\"name\":\"Zo\u00eb\"}\n";
+        mount("GET", "/api/v1/account/export/t1", 200, export);
+        mount("POST", "/api/v1/organizations/" + ORG_ID + "/tenants/" + tenant + "/audit-export", 200, export);
+        byte[] expected = export.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(expected, client.privacy().downloadExport("t1"));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(expected, client.tenants().exportAudit(tenant));
+    }
+
+    /** §27.8: a 404 maps as usual; the link is spent, so neither a 503 nor a break is retried. */
+    @Test
+    void aRefusedExportIsNotRetried() {
+        mount("GET", "/api/v1/account/export/gone", 404, "{\"error\":\"not_found\"}");
+        org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.NotFoundError.class,
+                () -> client.privacy().downloadExport("gone"));
+        Route busy = mount("GET", "/api/v1/account/export/busy", 503, "{}");
+        org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.NetworkError.class,
+                () -> client.privacy().downloadExport("busy"));
+        assertEquals(1, busy.requests().size());
+        java.util.concurrent.atomic.AtomicInteger sent = new java.util.concurrent.atomic.AtomicInteger();
+        server.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+            @Override
+            public okhttp3.mockwebserver.MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request) {
+                sent.incrementAndGet();
+                return new okhttp3.mockwebserver.MockResponse().setResponseCode(503).addHeader("Retry-After", "0");
+            }
+        });
+        org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.NetworkError.class,
+                () -> client.privacy().downloadExport("again"));
+        assertEquals(1, sent.get(), "OkHttp's own re-send of a 503 is off too");
+    }
+
+    /** A transfer that breaks off is an error, never a short value. */
+    @Test
+    void aTruncatedExportIsAnError() {
+        java.util.concurrent.atomic.AtomicInteger sent = new java.util.concurrent.atomic.AtomicInteger();
+        okhttp3.mockwebserver.Dispatcher mounted = server.getDispatcher();
+        server.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+            @Override
+            public okhttp3.mockwebserver.MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request)
+                    throws InterruptedException {
+                if (request.getPath().startsWith("/api/v1/account/export/")) {
+                    sent.incrementAndGet();
+                    return new okhttp3.mockwebserver.MockResponse().setBody("{\"half\":\"of a long export\"}")
+                            .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY);
+                }
+                return mounted.dispatch(request);
+            }
+        });
+        org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.NetworkError.class,
+                () -> client.privacy().downloadExport("t1"));
+        assertEquals(1, sent.get());
+    }
+
+    /** A broker URL holds a password: no error and no cause repeats it. */
+    @Test
+    void noBrokerUrlReachesAnError() {
+        String password = "pw-" + java.util.UUID.randomUUID();
+        for (String uri : List.of("amqps://user:" + password + "@host:5671/a b",
+                "amqp://user:" + password + "@host")) {
+            assertQuotesNothing(() -> io.axiam.sdk.reactor.ReactorConnections.connectionFactory(uri, null), password);
+        }
+    }
+
+    /** §27.8: the token is a secret while the link is unspent; no error holds it or the URL. */
+    @Test
+    void noErrorOfADownloadHoldsTheTokenOrTheUrl() throws Exception {
+        String token = "tok-" + java.util.UUID.randomUUID();
+        String url = server.url("/api/v1/account/export/").toString();
+        server.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+            @Override
+            public okhttp3.mockwebserver.MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request) {
+                return new okhttp3.mockwebserver.MockResponse().setBody("{\"half\":\"of a long export\"}")
+                        .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY);
+            }
+        });
+        assertHolds(() -> client.privacy().downloadExport(token), token, url);
+        server.shutdown();
+        assertHolds(() -> client.privacy().downloadExport(token), token, url);
+    }
+
+    private static void assertHolds(Runnable call, String... secrets) {
+        RuntimeException failure = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, call::run);
+        java.io.StringWriter printed = new java.io.StringWriter();
+        failure.printStackTrace(new java.io.PrintWriter(printed));
+        for (String secret : secrets) {
+            assertTrue(!printed.toString().contains(secret), printed.toString());
+        }
+    }
+
     @Test
     void theRedirectUriIsLeftOutOfTheQueryWhenNotGiven() {
         Route route = mount("GET", "/api/v1/account/consents/oidc-client", 200,

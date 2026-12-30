@@ -178,10 +178,15 @@ public final class TenantsApi {
     /**
      * Issues POST /api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export.
      *
+     * <p>Returns the body exactly as received, which holds personal data; it is held in memory, so
+     * request a very large one directly. The request timeout covers the transfer: a large export
+     * can need a longer one.
+     *
      * <p>Not retried on failure (§27.4 rule 8): every write on this surface is issued exactly
      * once, including the ones that look idempotent.
      *
      * @param tenantId the tenant_id path parameter
+     * @return the server's response
      * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
      * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
      * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
@@ -189,11 +194,11 @@ public final class TenantsApi {
      * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
      *     status
      */
-    public void exportAudit(java.util.UUID tenantId) {
+    public byte[] exportAudit(java.util.UUID tenantId) {
         final String operation = "tenants.export_audit";
         UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        transport.send(operation, "POST",
+        return transport.sendBytes(operation, "POST",
                 "/api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export", "/api/v1/organizations/" + orgId + "/tenants/" + tenantId + "/audit-export", query, null);
     }
 

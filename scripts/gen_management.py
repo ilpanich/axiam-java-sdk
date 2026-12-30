@@ -1696,6 +1696,10 @@ def response_java(op: dict[str, Any]) -> tuple[str, str]:
     kind, schema = op["response"]["kind"], op["response"]["schema"]
     if kind == "none":
         return "void", ""
+    if kind == "bytes":
+        return "byte[]", ""
+    if kind not in ("array", "object", "page"):
+        raise SystemExit(f"unknown response kind: {kind!r}")
     model = f"{MODELS_PACKAGE}.{pascal(schema)}"
     if kind == "array":
         return (f"java.util.List<{model}>",
@@ -1714,6 +1718,13 @@ def operation_doc(op: dict[str, Any], canonical: str = "") -> str:
         # into <strong>/</strong> once the comment is laid out.
         note = re.sub(r"\*\*(.+?)\*\*", "\x01\\1\x02", CALL_SITE_NOTES[canonical])
         text += "\n\n" + note
+    if op["response"]["kind"] == "bytes":
+        text += ("\n\nReturns the body exactly as received, which holds personal data; it is held in "
+                 "memory, so request a very large one directly. The request timeout covers the transfer: "
+                 "a large export can need a longer one.")
+        if canonical == "privacy.download_export":
+            text += (" The link is spent once the server has answered: if the answer is lost, request "
+                     "a new export.")
     if op["update_style"] == "replace":
         _, required, _ = flatten(op["request_schema"].lstrip("[]"))
         props, _, _ = flatten(op["request_schema"].lstrip("[]"))
@@ -1857,15 +1868,19 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
     body_expr = "body" if op["request_body"] != "none" else "null"
     if canonical in STEP_UP_OPS:
         body_expr = "ManagementSupport.stepUpBody(currentPassword)"
-    assign = "" if ret == "void" else "JsonNode node = "
-    lines.append(f'        {assign}transport.send(operation, "{op["method"]}",')
+    raw = op["response"]["kind"] == "bytes"
+    if raw:
+        assign, call = "return ", "sendBytes"
+    else:
+        assign, call = "" if ret == "void" else "JsonNode node = ", "send"
+    lines.append(f'        {assign}transport.{call}(operation, "{op["method"]}",')
     lines.append(f'                "{op["path"]}", "{route}", query, {body_expr});')
     if canonical == "service_accounts.rotate_secret":
         # §12.1 (contract 1.76): the rotation ends the account's tokens, the client's own too.
         lines.append(f"        {ret} result = {expr};")
         lines.append("        transport.session().dropAdoptedTokenOf(saId.toString());")
         lines.append("        return result;")
-    elif ret != "void":
+    elif ret != "void" and not raw:
         lines.append(f"        return {expr};")
     lines.append("    }")
     lines.append("")
@@ -2060,6 +2075,8 @@ def example_response(op: dict[str, Any]) -> str:
     kind, schema = op["response"]["kind"], op["response"]["schema"]
     if kind == "none":
         return '""'
+    if kind == "bytes":
+        return '"example"'
     one = example_json(SCHEMAS.get(schema, {}))
     payload: Any = one
     if kind == "array":

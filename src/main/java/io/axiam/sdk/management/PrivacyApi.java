@@ -60,7 +60,13 @@ public final class PrivacyApi {
     /**
      * Issues GET /api/v1/account/export/{token}.
      *
+     * <p>Returns the body exactly as received, which holds personal data; it is held in memory, so
+     * request a very large one directly. The request timeout covers the transfer: a large export
+     * can need a longer one. The link is spent once the server has answered: if the answer is
+     * lost, request a new export.
+     *
      * @param token the token path parameter
+     * @return the server's response
      * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
      * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
      * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
@@ -68,10 +74,10 @@ public final class PrivacyApi {
      * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
      *     status
      */
-    public void downloadExport(String token) {
+    public byte[] downloadExport(String token) {
         final String operation = "privacy.download_export";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        transport.send(operation, "GET",
+        return transport.sendBytes(operation, "GET",
                 "/api/v1/account/export/{token}", "/api/v1/account/export/" + ManagementSupport.pathSegment(operation, "token", token) + "", query, null);
     }
 
