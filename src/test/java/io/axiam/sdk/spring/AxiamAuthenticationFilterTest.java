@@ -148,23 +148,71 @@ class AxiamAuthenticationFilterTest {
         }
     }
 
-    /** A 403 is a fixed text: no server text and no decision reason reach the caller. */
     @Test
-    void anAuthzErrorBehindTheFilterIsAnsweredWithAFixedText() throws Exception {
+    void theLoggedReasonOfARefusedTokenHoldsNoControlCharacter() throws Exception {
+        OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(AxiamAuthenticationFilter.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> log =
+                new ch.qos.logback.core.read.ListAppender<>();
+        log.start();
+        ch.qos.logback.classic.Level level = logger.getLevel();
+        logger.setLevel(ch.qos.logback.classic.Level.DEBUG);
+        logger.addAppender(log);
+        try (MockWebServer server = startJwksServer(keyPair)) {
+            AxiamAuthenticationFilter filter = filterFor(server, CONFIGURED_TENANT);
+            MockHttpServletRequest request = new MockHttpServletRequest();
+            String header = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    "{\"alg\":\"HS1\\nFORGED\",\"kid\":\"k\\nFORGED\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            request.addHeader("Authorization", "Bearer " + header + ".e30.c2ln");
+
+            filter.doFilter(request, new MockHttpServletResponse(), new RecordingFilterChain());
+
+            assertTrue(!log.list.isEmpty());
+            for (ch.qos.logback.classic.spi.ILoggingEvent event : log.list) {
+                assertFalse(event.getFormattedMessage().contains("\n"), event.getFormattedMessage());
+            }
+        } finally {
+            logger.detachAppender(log);
+            logger.setLevel(level);
+        }
+    }
+
+    /** An exception of the application further down is not the guard's to answer. */
+    @Test
+    void anExceptionFurtherDownTheChainPassesThrough() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
         try (MockWebServer server = startJwksServer(keyPair)) {
             AxiamAuthenticationFilter filter = filterFor(server, CONFIGURED_TENANT);
             MockHttpServletRequest request = new MockHttpServletRequest();
             request.addHeader("Authorization", "Bearer " + signEdDsa(keyPair, claims(CONFIGURED_TENANT, 900_000)));
-            MockHttpServletResponse response = new MockHttpServletResponse();
+            for (RuntimeException thrown : java.util.List.of(new io.axiam.sdk.errors.AuthzError("x"),
+                    new io.axiam.sdk.errors.AuthError("x"), new IllegalStateException("x"))) {
+                RuntimeException seen = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                        () -> filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> {
+                            throw thrown;
+                        }));
+                org.junit.jupiter.api.Assertions.assertSame(thrown, seen);
+            }
+        }
+    }
 
-            filter.doFilter(request, response, (req, res) -> {
-                throw new io.axiam.sdk.errors.AuthzError("denied_by_rule: internal-host-9");
-            });
-
-            assertEquals(403, response.getStatus());
-            assertEquals("{\"error\":\"authorization_denied\",\"message\":\"access denied\"}",
-                    response.getContentAsString());
+    /** A blank tenant refuses every token: the operator is told once, at start-up. */
+    @Test
+    void aBlankTenantIdIsWarnedAboutAtStartUp() {
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> log =
+                new ch.qos.logback.core.read.ListAppender<>();
+        log.start();
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(AxiamAutoConfiguration.class);
+        logger.addAppender(log);
+        try {
+            new AxiamAutoConfiguration().axiamAuthenticationFilter("https://axiam.example.test", " ", "",
+                    new org.springframework.mock.env.MockEnvironment(), true, false, 60, "");
+            assertEquals(1, log.list.size(), String.valueOf(log.list));
+            assertEquals(ch.qos.logback.classic.Level.WARN, log.list.get(0).getLevel());
+        } finally {
+            logger.detachAppender(log);
         }
     }
 

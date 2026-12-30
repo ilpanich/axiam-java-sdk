@@ -415,6 +415,10 @@ public final class SsfReceiver {
                 throw ErrorMapper.fromHttpResponse(response.code(), what + " fetch failed", response);
             }
             return MAPPER.readTree(response.body().string());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            // The parser's own message quotes the answer.
+            throw new NetworkError(what + " fetch failed: the answer is not JSON",
+                    new IOException(e.getClass().getSimpleName()));
         } catch (IOException e) {
             throw new NetworkError(what + " fetch failed: " + e.getMessage(), e);
         }
