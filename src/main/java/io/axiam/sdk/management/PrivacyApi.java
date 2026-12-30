@@ -108,7 +108,7 @@ public final class PrivacyApi {
      * <p>Needs no session.
      *
      * @param token the required token query parameter
-     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.AuthError if the server answers 401
      * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
      * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
      * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
