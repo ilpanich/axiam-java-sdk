@@ -13,6 +13,11 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.Test;
 
+import okhttp3.mockwebserver.Dispatcher;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.RecordedRequest;
+
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -101,9 +106,6 @@ class ManifestRoleScopesTest extends ManagementTestBase {
     private void writes(Kind kind) {
         String rows = "/api/v1/roles/" + ROLE + "/" + kind.path;
         dynamic("POST", rows, assignStatus, r -> {
-            if (interrupted("POST")) {
-                return ""; // not carried out: the caller cannot tell
-            }
             JsonNode body;
             try {
                 body = r.json();
@@ -159,7 +161,11 @@ class ManifestRoleScopesTest extends ManagementTestBase {
         tenant(kind);
         writes(kind);
         applier = Thread.currentThread();
-        interruptOn = heldMethod;
+        if (heldMethod.equals("POST")) {
+            failTheFirstAssignAfterInterrupting();
+        } else {
+            interruptOn = heldMethod;
+        }
         try {
             apply(manifest(kind, ManagementManifest.RoleBinding.scoped("editor", "a", false)));
             assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept for the caller");
@@ -168,6 +174,27 @@ class ManifestRoleScopesTest extends ManagementTestBase {
         }
 
         assertEquals(List.of(new Row(A, true, null)), held);
+    }
+
+    /**
+     * The first assign is not carried out, and answers {@code 500}: whether or not the interrupt
+     * reaches the caller before that answer does, the caller has no new assignment.
+     */
+    private void failTheFirstAssignAfterInterrupting() {
+        Dispatcher mounted = server.getDispatcher();
+        AtomicBoolean first = new AtomicBoolean(true);
+        server.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) throws InterruptedException {
+                if (request.getMethod().equals("POST") && request.getPath().startsWith("/api/v1/roles/")
+                        && first.getAndSet(false)) {
+                    applier.interrupt();
+                    Thread.sleep(100);
+                    return new MockResponse().setResponseCode(500);
+                }
+                return mounted.dispatch(request);
+            }
+        });
     }
 
     private static ManagementManifest manifest(Kind kind, ManagementManifest.RoleBinding... bindings) {

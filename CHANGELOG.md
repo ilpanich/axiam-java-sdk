@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AccountLockReport` and `AddressChange` leave e-mail addresses out of `toString()`.
 - A manifest role rebind interrupted while the unassign was refused no longer assigns the previous
   binding again; a binding that may be lost is logged once at `ERROR`.
+- A thread interrupted while a rebind's unassign is unanswered no longer aborts that request: the
+  server went on with it, could refuse the restore with `409` and then remove the binding. The
+  pair now waits for the answer, and a `409` to a restore made without one is logged.
 - `ManifestApi.plan` no longer lets an undeclared `InterruptedException` out.
 - `@AxiamRequireAccess` takes a resource id in the 36-character UUID form only. A short form such
   as `1-1-1-1-1`, which `UUID.fromString` pads to another id, is now a `400 invalid_request`.

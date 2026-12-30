@@ -64,6 +64,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -1260,7 +1261,8 @@ public final class ManifestApi {
      * {@code 404} removed nothing, so there is nothing to restore.
      *
      * <p>Interrupting the thread does not stop the restore (see
-     * {@link #restoreUninterrupted}); the thread stays interrupted afterwards. An interrupted
+     * {@link #runUninterrupted}); nor does it abort an {@code unassign} that has been sent, whose
+     * answer decides what follows. The thread stays interrupted afterwards. An interrupted
      * caller whose {@code unassign} ended with an unknown outcome gets the restore too; one
      * whose {@code unassign} was refused does not, since nothing was removed.
      *
@@ -1271,35 +1273,40 @@ public final class ManifestApi {
      * @param unassign removes the server's current binding
      * @param assignNew applies the manifest's desired binding
      * @param restore re-applies the previous binding
-     * @param limitMillis how long to wait for {@code restore}
+     * @param limitMillis how long to wait for {@code unassign} and for {@code restore}
      * @throws BindingRebindFailedException wrapping {@code assignNew}'s failure, naming
      *                                       whether {@code restore} held and, if not, its error
      */
     private static void rebind(String binding, Runnable unassign, Runnable assignNew, Runnable restore,
             long limitMillis) {
-        boolean removed;
-        try {
-            removed = unassigned(unassign);
-        } catch (Exception e) {
-            RuntimeException failure = keepInterrupt(e);
-            // An interrupted caller cannot tell whether the server carried the unassign out.
-            // A refused restore (409) means it had not.
+        if (Thread.currentThread().isInterrupted()) {
+            throw new NetworkError("the request was not sent: the thread is interrupted");
+        }
+        // The unassign is not aborted by an interrupt: the server would go on with it, and a
+        // restore sent meanwhile would overtake it.
+        AtomicBoolean removedByThisCall = new AtomicBoolean();
+        RuntimeException failure = runUninterrupted(
+                () -> removedByThisCall.set(unassigned(unassign)), limitMillis);
+        if (failure != null) {
+            // An interrupted caller reads no report: restore what may have been removed. A
+            // 409 to that restore says the binding was there then, not that it stays.
             if (Thread.currentThread().isInterrupted() && outcomeUnknown(failure)) {
-                logIfUnbound(binding, restoreUninterrupted(restore, limitMillis));
+                logIfUnbound(binding, runUninterrupted(restore, limitMillis), false);
             }
             throw failure;
         }
+        boolean removed = removedByThisCall.get();
         try {
             assignNew.run();
         } catch (Exception e) {
             RuntimeException assignFailure = keepInterrupt(e);
             if (!removed) {
-                logIfUnbound(binding, assignFailure);
+                logIfUnbound(binding, assignFailure, false);
                 assignFailure.addSuppressed(new NothingHeld());
                 throw assignFailure;
             }
-            RuntimeException restoreError = restoreUninterrupted(restore, limitMillis);
-            logIfUnbound(binding, restoreError);
+            RuntimeException restoreError = runUninterrupted(restore, limitMillis);
+            logIfUnbound(binding, restoreError, true);
             throw new BindingRebindFailedException(assignFailure.getMessage(), restoreError);
         }
     }
@@ -1321,9 +1328,13 @@ public final class ManifestApi {
         return summary.startsWith("408", 12) || summary.startsWith("5", 12);
     }
 
-    /** One error, with identifiers only; a {@code 409} means something is bound at that scope. */
-    private static void logIfUnbound(String binding, @Nullable RuntimeException error) {
-        if (error != null && !(error instanceof ConflictError)) {
+    /**
+     * One error, with identifiers only. A {@code 409} to the assign says something is bound at
+     * that scope, which is enough only when the removal is known to have happened.
+     */
+    private static void logIfUnbound(String binding, @Nullable RuntimeException error,
+            boolean removalKnown) {
+        if (error != null && !(removalKnown && error instanceof ConflictError)) {
             LOG.error("axiam_sdk.manifest: a role rebind ended and the subject may hold no such "
                     + "binding: {}", binding);
         }
@@ -1351,15 +1362,15 @@ public final class ManifestApi {
     }
 
     /**
-     * Runs the restore of a rebind on a thread of its own, which an interrupt of the caller does
+     * Runs one request of a rebind on a thread of its own, which an interrupt of the caller does
      * not reach, and waits at most {@code limitMillis} for it, so a server that never answers
      * does not hold the caller. An interrupt that arrives meanwhile is kept for the caller.
      *
-     * @return why the restore failed, or {@code null} when it held
+     * @return why the request failed, or {@code null} when it succeeded
      */
-    static @Nullable RuntimeException restoreUninterrupted(Runnable restore, long limitMillis) {
-        FutureTask<Void> task = new FutureTask<>(OperationPin.carry(restore), null);
-        Thread thread = new Thread(task, "axiam-rebind-restore");
+    static @Nullable RuntimeException runUninterrupted(Runnable request, long limitMillis) {
+        FutureTask<Void> task = new FutureTask<>(OperationPin.carry(request), null);
+        Thread thread = new Thread(task, "axiam-rebind");
         thread.setDaemon(true);
         boolean interrupted = Thread.interrupted();
         thread.start();
@@ -1378,7 +1389,8 @@ public final class ManifestApi {
                     return keepInterrupt((Exception) e.getCause());
                 } catch (TimeoutException e) {
                     task.cancel(true);
-                    return new NetworkError("the restore did not answer within " + limitMillis + " ms");
+                    // With a cause: the server may still carry the request out.
+                    return new NetworkError("the request did not answer within " + limitMillis + " ms", e);
                 }
             }
         } finally {

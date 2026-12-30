@@ -50,6 +50,9 @@ class ManifestRebindInterruptTest extends ManagementTestBase {
     /** A DELETE is answered with this status after removing, unless 0. */
     private int lostDelete;
     private boolean closeOnDelete;
+    private boolean holdDelete;
+    /** How many assigns had arrived while the held DELETE was still unanswered. */
+    private int postsDuringHold = -1;
     private final java.util.concurrent.atomic.AtomicInteger sentPosts = new java.util.concurrent.atomic.AtomicInteger();
     private Thread applier;
 
@@ -62,6 +65,29 @@ class ManifestRebindInterruptTest extends ManagementTestBase {
     void interruptedWhileTheUnassignIsInFlightRestores() throws Exception {
         interruptOnDelete = true;
         assertInterruptedApplyKeepsTheBinding();
+    }
+
+    /** The server goes on with an aborted request: a restore sent meanwhile would overtake it. */
+    @Test
+    void nothingIsSentUntilTheHeldUnassignIsAnswered() throws Exception {
+        holdDelete = true;
+        assertInterruptedApplyKeepsTheBinding();
+        assertEquals(0, postsDuringHold, "no request before the unassign is answered");
+        assertEquals(1, sentPosts.get(), "then the pair goes on");
+    }
+
+    /** A 409 to a restore made without knowing says the binding was there then, not that it stays. */
+    @Test
+    void aConflictToARestoreMadeWithoutKnowingIsLogged() throws Exception {
+        lostDelete = 500;
+        posts.add("conflict");
+        List<ILoggingEvent> log = recordLog();
+        AxiamClient applying = interruptingAfterTheDelete();
+
+        applyTheRebind(applying);
+
+        assertEquals(1, sentPosts.get());
+        assertOneError(log);
     }
 
     @Test
@@ -151,7 +177,7 @@ class ManifestRebindInterruptTest extends ManagementTestBase {
 
     @Test
     void aRestoreThatNeverEndsIsGivenUp() {
-        RuntimeException failure = ManifestApi.restoreUninterrupted(() -> {
+        RuntimeException failure = ManifestApi.runUninterrupted(() -> {
             try {
                 Thread.sleep(60_000);
             } catch (InterruptedException e) {
@@ -298,6 +324,11 @@ class ManifestRebindInterruptTest extends ManagementTestBase {
         if (request.getMethod().equals("POST")) {
             sentPosts.incrementAndGet();
         }
+        if (holdDelete && request.getMethod().equals("DELETE")) {
+            applier.interrupt();
+            Thread.sleep(500);
+            postsDuringHold = sentPosts.get();
+        }
         synchronized (held) {
             if (request.getMethod().equals("DELETE")) {
                 if (closeOnDelete) {
@@ -312,7 +343,7 @@ class ManifestRebindInterruptTest extends ManagementTestBase {
             } else if (step == null) {
                 held.add(!request.getBody().readUtf8().contains("\"inherit\":false"));
             } else {
-                status = step.endsWith("401") ? 401 : 500;
+                status = step.endsWith("401") ? 401 : step.equals("conflict") ? 409 : 500;
             }
         }
         if (interrupt) {
