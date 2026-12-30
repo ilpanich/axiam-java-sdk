@@ -187,7 +187,9 @@ public final class AuthInterceptor implements Interceptor {
             // N4.1: the device POST authenticates by mTLS alone — a bearer token
             // (or CSRF token) left over from an earlier cookie/bearer session must
             // not ride along on the very call that means to replace it.
-            if (access != null && !isSignIn && !isSessionlessSetupCall && !isDeviceAuthCall && !isOauth2Call) {
+            // §12.1: no bearer goes to a discovery request
+            if (access != null && !isSignIn && !isSessionlessSetupCall && !isDeviceAuthCall && !isOauth2Call
+                    && !encodedPath.contains("/.well-known/")) {
                 builder.header("Authorization", "Bearer " + access);
             }
             String csrf = session.csrfToken();

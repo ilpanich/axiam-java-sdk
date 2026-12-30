@@ -337,28 +337,44 @@ public final class ManagementTransport {
                             Map<String, @Nullable String> query, @Nullable Object body) {
         ensureOpen.run();
         requireSession(operation);
-        // OkHttp re-sends a 503 that says Retry-After: 0 by itself, so that one is dropped.
-        OkHttpClient once = writeHttp.newBuilder().addNetworkInterceptor(chain -> {
+        return attempt(operation, method, pathTemplate, path, query, body, 1, onceClient(), response -> {
+            try {
+                return response.body().bytes();
+            } catch (IOException e) {
+                throw new NetworkError(operation + ": the server's answer broke off",
+                        new IOException(e.getClass().getSimpleName()));
+            }
+        });
+    }
+
+    /**
+     * As {@link #send}, for a {@code GET} that spends a single-use token in its URL
+     * (&sect;16.2): sent once, and no transport error quotes the URL.
+     *
+     * @param operation the registry operation
+     * @param method the HTTP verb
+     * @param pathTemplate the telemetry label
+     * @param path the path to send
+     * @param query the query parameters
+     * @param body the request body, or {@code null}
+     */
+    public void sendOnce(String operation, String method, String pathTemplate, String path,
+                         Map<String, @Nullable String> query, @Nullable Object body) {
+        ensureOpen.run();
+        requireSession(operation);
+        attempt(operation, method, pathTemplate, path, query, body, 1, onceClient(),
+                response -> readBody(operation, response));
+    }
+
+    /**
+     * A client that sends a request once. OkHttp re-sends a 503 that says
+     * {@code Retry-After: 0} by itself, so that header is dropped.
+     */
+    private OkHttpClient onceClient() {
+        return writeHttp.newBuilder().addNetworkInterceptor(chain -> {
             Response answer = chain.proceed(chain.request());
             return answer.code() == 503 ? answer.newBuilder().removeHeader("Retry-After").build() : answer;
         }).build();
-        try {
-            return attempt(operation, method, pathTemplate, path, query, body, 1, once, response -> {
-                try {
-                    return response.body().bytes();
-                } catch (IOException e) {
-                    throw new NetworkError(operation + ": the server's answer broke off",
-                            new IOException(e.getClass().getSimpleName()));
-                }
-            });
-        } catch (NetworkError e) {
-            if (e.getCause() == null) {
-                throw e;
-            }
-            // The path holds the download token, and an HTTP library's own text can quote the URL.
-            throw new NetworkError(operation + ": the request failed or its answer broke off",
-                    new IOException(e.getCause().getClass().getSimpleName()));
-        }
     }
 
     private <T> T exchange(String operation, String method, String pathTemplate, String path,
@@ -469,6 +485,12 @@ public final class ManagementTransport {
             // a GET keeps OkHttp's transparent retry under §16's own runner.
             return client.newCall(request).execute();
         } catch (IOException e) {
+            // Only a download has its own client: its path holds the token, and the library's
+            // text can quote the URL.
+            if (client != http && client != writeHttp) {
+                throw new NetworkError(operation + ": the request failed or its answer broke off",
+                        new IOException(e.getClass().getSimpleName()));
+            }
             throw new NetworkError(operation + ": request failed: " + e.getMessage(), e);
         }
     }

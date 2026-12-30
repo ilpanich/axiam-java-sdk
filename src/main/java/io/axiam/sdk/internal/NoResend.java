@@ -1,6 +1,8 @@
 package io.axiam.sdk.internal;
 
+import okhttp3.HttpUrl;
 import okhttp3.Interceptor;
+import org.jspecify.annotations.Nullable;
 import okhttp3.Request;
 import okhttp3.Response;
 
@@ -32,7 +34,9 @@ public final class NoResend implements Interceptor {
         Response response = chain.proceed(request);
         boolean getOrHead = "GET".equals(request.method()) || "HEAD".equals(request.method());
         // no redirect is followed for any other method, whatever the host
-        if (!getOrHead && response.isRedirect()) {
+        // and a read is followed within the origin only (§12.1 rule 3, "Reads"): a redirect
+        // elsewhere would take the tenant header, the session cookie or a token in the path along
+        if (response.isRedirect() && (!getOrHead || !sameOrigin(request, response.header("Location")))) {
             return response.newBuilder().removeHeader("Location").build();
         }
         if (isRead(request)) {
@@ -43,6 +47,17 @@ public final class NoResend implements Interceptor {
             return response.newBuilder().removeHeader("Retry-After").build();
         }
         return response;
+    }
+
+    /** Scheme, host and port of the request, or the upgrade of http:80 to https:443. */
+    private static boolean sameOrigin(Request request, @Nullable String location) {
+        HttpUrl from = request.url();
+        HttpUrl to = location == null ? null : from.resolve(location);
+        if (to == null || !to.host().equals(from.host())) {
+            return false;
+        }
+        boolean upgrade = !from.isHttps() && to.isHttps() && from.port() == 80 && to.port() == 443;
+        return upgrade || (to.scheme().equals(from.scheme()) && to.port() == from.port());
     }
 
     private static boolean isRead(Request request) {

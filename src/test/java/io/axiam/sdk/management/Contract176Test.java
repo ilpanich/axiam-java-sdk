@@ -187,6 +187,178 @@ class Contract176Test extends ManagementTestBase {
         }
     }
 
+    /** A redirect of a download names the token again: no error repeats it. */
+    @Test
+    void aRedirectedDownloadDoesNotQuoteTheLocation() {
+        String token = "tok-" + java.util.UUID.randomUUID();
+        for (String location : List.of("ftp://elsewhere.test/" + token, "/api/v1/account/export/" + token)) {
+            server.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+                @Override
+                public okhttp3.mockwebserver.MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request) {
+                    return new okhttp3.mockwebserver.MockResponse().setResponseCode(302).addHeader("Location", location);
+                }
+            });
+            assertHolds(() -> client.privacy().downloadExport(token), token);
+        }
+    }
+
+    /** What stands before "://" may be a user name: only a scheme the SDK knows is named. */
+    @Test
+    void aMalformedBrokerUrlShowsNothingBeforeTheSlashes() {
+        String user = "user-" + java.util.UUID.randomUUID();
+        String password = "pw-" + java.util.UUID.randomUUID();
+        for (String uri : List.of(user + ":" + password + "://host", password + "://host")) {
+            assertHolds(() -> io.axiam.sdk.reactor.ReactorConnections.connectionFactory(uri, null), user, password);
+        }
+    }
+
+    /** §12.1 rule 3 "Reads": a redirect to another port or host is not followed. */
+    @Test
+    void aReadIsNotRedirectedToAnotherOrigin() throws Exception {
+        try (okhttp3.mockwebserver.MockWebServer elsewhere = new okhttp3.mockwebserver.MockWebServer()) {
+            elsewhere.start();
+            String otherPort = elsewhere.url("/x").toString();
+            String otherHost = otherPort.contains("//localhost:")
+                    ? otherPort.replace("//localhost:", "//127.0.0.1:") : otherPort.replace("//127.0.0.1:", "//localhost:");
+            for (String location : List.of(otherPort, otherHost)) {
+                redirectAll(location);
+                org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.NetworkError.class,
+                        () -> client.privacy().downloadExport("t1"), location);
+                org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.NetworkError.class,
+                        () -> client.serviceAccounts().get(EXAMPLE_ID), location);
+            }
+            assertEquals(0, elsewhere.getRequestCount());
+        }
+    }
+
+    /** Within the origin a redirect is followed. */
+    @Test
+    void aReadIsRedirectedWithinTheOrigin() {
+        okhttp3.mockwebserver.Dispatcher mounted = server.getDispatcher();
+        server.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+            @Override
+            public okhttp3.mockwebserver.MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request)
+                    throws InterruptedException {
+                return request.getPath().equals("/moved")
+                        ? new okhttp3.mockwebserver.MockResponse().setBody("here")
+                        : new okhttp3.mockwebserver.MockResponse().setResponseCode(302).addHeader("Location", "/moved");
+            }
+        });
+        org.junit.jupiter.api.Assertions.assertArrayEquals("here".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                client.privacy().downloadExport("t1"));
+    }
+
+    private void redirectAll(String location) {
+        server.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+            @Override
+            public okhttp3.mockwebserver.MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request) {
+                return new okhttp3.mockwebserver.MockResponse().setResponseCode(302).addHeader("Location", location);
+            }
+        });
+    }
+
+    /** No bearer goes to a discovery request. */
+    @Test
+    void discoveryCarriesNoBearer() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<String> sent = new java.util.concurrent.atomic.AtomicReference<>("unsent");
+        server.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+            @Override
+            public okhttp3.mockwebserver.MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request) {
+                sent.set(request.getHeader("Authorization"));
+                return new okhttp3.mockwebserver.MockResponse().setResponseCode(401);
+            }
+        });
+        client.okHttpClient().newCall(new okhttp3.Request.Builder()
+                .url(server.url("/.well-known/openid-configuration")).build()).execute().close();
+        org.junit.jupiter.api.Assertions.assertNull(sent.get());
+    }
+
+    /** An answer of the server keeps the ordinary mapping: its status and its message. */
+    @Test
+    void aServerErrorOfADownloadKeepsItsMessage() {
+        for (int status : new int[] {408, 429, 500, 503}) {
+            mount("GET", "/api/v1/account/export/t1", status, "{\"error\":\"x\",\"message\":\"disk full\"}");
+            RuntimeException failure = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                    () -> client.privacy().downloadExport("t1"));
+            assertTrue(failure.getMessage().contains("disk full"), status + ": " + failure.getMessage());
+        }
+    }
+
+    /** java.net.URI reads no host out of these, and the library would dial localhost as guest. */
+    @Test
+    void aBrokerHostThatCannotBeReadIsRefused() {
+        for (String uri : List.of("amqps://user:secret-word@my_broker:5671", "amqps://user:secret-word@host:99x",
+                "amqps:///v", "amqps://u:secret-word@/v", "amqps://:5671/v")) {
+            assertHolds(() -> io.axiam.sdk.reactor.ReactorConnections.connectionFactory(uri, null),
+                    "secret-word", "my_broker");
+        }
+    }
+
+    /** A login answer holds tokens: a parse error quotes none of it. */
+    @Test
+    void anUnreadableLoginAnswerIsNotQuoted() {
+        String secret = "s3cr3t" + java.util.UUID.randomUUID().toString().replace("-", "");
+        server.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+            @Override
+            public okhttp3.mockwebserver.MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request) {
+                return new okhttp3.mockwebserver.MockResponse().setBody("{\"access_token\":" + secret + "}");
+            }
+        });
+        try (io.axiam.sdk.AxiamClient fresh = io.axiam.sdk.AxiamClient
+                .builder(server.url("/").toString().replaceAll("/$", ""), TENANT_SLUG).build()) {
+            assertHolds(() -> fresh.login("a@example.test", java.util.UUID.randomUUID().toString()), secret);
+        }
+    }
+
+    /** §16.2: cancel_delete spends a single-use token, so it is sent once. */
+    @Test
+    void cancelDeleteIsSentOnce() {
+        java.util.concurrent.atomic.AtomicInteger sent = new java.util.concurrent.atomic.AtomicInteger();
+        for (String retryAfter : new String[] {null, "0"}) {
+            server.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+                @Override
+                public okhttp3.mockwebserver.MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request) {
+                    sent.incrementAndGet();
+                    okhttp3.mockwebserver.MockResponse answer =
+                            new okhttp3.mockwebserver.MockResponse().setResponseCode(503);
+                    return retryAfter == null ? answer : answer.addHeader("Retry-After", retryAfter);
+                }
+            });
+            sent.set(0);
+            org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.NetworkError.class,
+                    () -> client.privacy().cancelDelete("t1"));
+            assertEquals(1, sent.get(), "Retry-After " + retryAfter);
+        }
+    }
+
+    /** §12.1 rule 3, "A secret in a URL": refused, dropped and timed-out calls name no token. */
+    @Test
+    void noErrorOfACallWithASecretInItsUrlHoldsIt() throws Exception {
+        String token = "tok-" + java.util.UUID.randomUUID();
+        try (io.axiam.sdk.AxiamClient quick = io.axiam.sdk.AxiamClient
+                .builder(server.url("/").toString().replaceAll("/$", ""), TENANT_SLUG)
+                .readTimeout(java.time.Duration.ofMillis(300)).retryDisabled().build()) {
+            quick.login("a@example.test", java.util.UUID.randomUUID().toString());
+            List<Runnable> calls = List.of(
+                    () -> quick.privacy().downloadExport(token),
+                    () -> quick.privacy().cancelDelete(token),
+                    () -> quick.passwordResetContext(io.axiam.sdk.Sensitive.of(token)));
+            for (okhttp3.mockwebserver.SocketPolicy policy : List.of(
+                    okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE,
+                    okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)) {
+                server.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+                    @Override
+                    public okhttp3.mockwebserver.MockResponse dispatch(okhttp3.mockwebserver.RecordedRequest request) {
+                        return new okhttp3.mockwebserver.MockResponse().setSocketPolicy(policy);
+                    }
+                });
+                calls.forEach(call -> assertHolds(call, token));
+            }
+            server.shutdown();
+            calls.forEach(call -> assertHolds(call, token));
+        }
+    }
+
     @Test
     void theRedirectUriIsLeftOutOfTheQueryWhenNotGiven() {
         Route route = mount("GET", "/api/v1/account/consents/oidc-client", 200,

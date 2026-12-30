@@ -3737,6 +3737,22 @@ verifier, at the `jwks_uri` the discovery document advertises.
    ([§34.2](#342-clarifications-normative-from-159) P11). **Required test:** a `307` from a sign-in and
    from a management write to another host gives `NetworkError`, and that host sees no request.
 
+   **Reads (contract 1.76, normative).** A `GET` or `HEAD` redirect is followed only within the origin of
+   the configured base URL (scheme, host and port), plus one upgrade: the same host from `http` on port 80
+   to `https` on port 443. An SDK MAY follow none. Any other `3xx` is a `NetworkError` that does not show
+   the `Location`. Another port of the host is another service: a redirect there carried the session token,
+   the tenant and CSRF headers, or the URL as `Referer`, and its answer was taken for AXIAM's. A browser owns
+   its redirects; the README says so. **Required test:** a `302` from a management read to another port
+   and to another host gives `NetworkError`, and the target sees no request.
+
+   **Discovery (contract 1.76, normative).** A request for a document under `/.well-known/` carries no
+   bearer token: the document is public. A cookie that the client's jar sends to its own origin is allowed.
+
+   **A secret in a URL (contract 1.76, normative).** Three requests carry one: `password_reset_context` and
+   `privacy.cancel_delete` (`?token=`) and `privacy.download_export` (path). No error of these calls (text,
+   cause, debug form) and no log line of the SDK shows the token or the URL. Where the HTTP library's own
+   logger writes request URLs, the README says how to keep it quiet.
+
    **Rationale amended 2026-09 (contract 1.41, W8).** The rule previously rested on the server
    documenting no alternative. It now documents one: `client_secret_basic` (RFC 6749 §2.3.1) is
    accepted server-side and advertised in `token_endpoint_auth_methods_supported`, for the
@@ -5819,6 +5835,11 @@ Retry applies **only to operations that change no server state**, and "idempoten
 exactly that. It does **not** mean "HTTP GET": AXIAM's authorization check is a `POST` with a
 request body and is the single most important operation in this section. An SDK that gates
 retry on the HTTP verb will retry nothing that matters.
+
+*(Contract 1.76:)* two management operations are a `GET` and still change state, because each spends a
+single-use token: `privacy.cancel_delete` and `privacy.download_export`. Neither is retried, by this
+section or by the HTTP library: a retry after a lost answer reports a used token although the first
+request had worked. **Required test:** one request at the server after a `503` and after a broken transfer.
 
 **Eligible:**
 

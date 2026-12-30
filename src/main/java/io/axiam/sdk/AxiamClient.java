@@ -4832,7 +4832,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         try {
             return MAPPER.readTree(response.body().byteStream());
         } catch (IOException e) {
-            throw new NetworkError("failed to parse response body: " + e.getMessage(), e);
+            // The parser's own message quotes the answer, which may hold a token.
+            throw new NetworkError("failed to parse response body",
+                    new IOException(e.getClass().getSimpleName()));
         }
     }
 

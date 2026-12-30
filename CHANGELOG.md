@@ -50,7 +50,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rebind could create the binding again without its `tenant_scope`.
 - The OIDC callback no longer repeats the link's `error_description`, or an `error` that is not an
   RFC 6749 code, and the filter's `403` is the fixed text `access denied`.
-- A management answer that does not decode no longer quotes any of itself in the error.
+- A management answer that does not decode no longer quotes any of itself in the error, and neither
+  does a sign-in or SSF answer.
+- A `GET` is redirected only within its origin (or `http` 80 to `https` 443 of the same host); any
+  other redirect is a `NetworkError` without the `Location`, and a discovery request carries no
+  bearer, also after a `401`. **Upgrade note:** a deployment that redirects reads to another host or port must be
+  addressed directly.
+- `privacy().cancelDelete` is sent once: it spends a single-use token and was retried as a `GET`.
+- `ReactorConnections` refuses a URL whose host or port cannot be read: the RabbitMQ client would
+  have dialled `localhost` as `guest`.
+- The authentication filter answers only its own refusals: an exception thrown further down the chain
+  is no longer turned into a `401` or `403`. Its logged reason holds no control character, and a blank
+  `axiam.tenant-id` is warned about at start-up.
 - `ReactorConnections` no longer puts the broker URL, which can hold a password, into an error or
   its cause.
 - `ManifestApi.plan` no longer lets an undeclared `InterruptedException` out.

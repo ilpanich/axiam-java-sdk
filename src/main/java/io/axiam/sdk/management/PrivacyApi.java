@@ -117,7 +117,7 @@ public final class PrivacyApi {
         final String operation = "privacy.cancel_delete";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         query.put("token", token);
-        transport.send(operation, "GET",
+        transport.sendOnce(operation, "GET",
                 "/api/v1/auth/account/delete/cancel", "/api/v1/auth/account/delete/cancel", query, null);
     }
 

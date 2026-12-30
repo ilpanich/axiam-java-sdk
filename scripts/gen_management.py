@@ -109,6 +109,9 @@ STEP_UP_OPS = {"users.delete_mfa_method", "users.reset_mfa"}
 # §31.3, §32.2). Generated rather than hand-written because the methods are
 # generated; keyed by the registry's namespace-qualified operation name.
 # `**x**` renders as <strong>.
+# GETs that spend a single-use token: never retried, nor re-sent (§16.2).
+SENT_ONCE = {"privacy.cancel_delete"}
+
 CALL_SITE_NOTES: dict[str, str] = {
     "directory.set": (
         "**Moving the connection requires the secret again** (§30.3 rule 2): a "
@@ -1871,6 +1874,8 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
     raw = op["response"]["kind"] == "bytes"
     if raw:
         assign, call = "return ", "sendBytes"
+    elif canonical in SENT_ONCE:
+        assign, call = "", "sendOnce"
     else:
         assign, call = "" if ret == "void" else "JsonNode node = ", "send"
     lines.append(f'        {assign}transport.{call}(operation, "{op["method"]}",')
@@ -2002,11 +2007,12 @@ def emit_api() -> str:
     lines.append("        return new ManifestApi(this);")
     lines.append("    }")
     lines.append("")
-    lines.append("    /** How long a manifest rebind waits for its restore. */")
+    lines.append("    /** Held by the manifest plan or apply of this client that is running. */")
     lines.append("    java.util.concurrent.locks.ReentrantLock manifestGate() {")
     lines.append("        return transport.session().manifestGate();")
     lines.append("    }")
     lines.append("")
+    lines.append("    /** How long a manifest rebind waits for its restore. */")
     lines.append("    long restoreLimitMillis() {")
     lines.append("        return transport.restoreLimitMillis();")
     lines.append("    }")

@@ -345,11 +345,12 @@ public final class ManagementApi {
         return new ManifestApi(this);
     }
 
-    /** How long a manifest rebind waits for its restore. */
+    /** Held by the manifest plan or apply of this client that is running. */
     java.util.concurrent.locks.ReentrantLock manifestGate() {
         return transport.session().manifestGate();
     }
 
+    /** How long a manifest rebind waits for its restore. */
     long restoreLimitMillis() {
         return transport.restoreLimitMillis();
     }
