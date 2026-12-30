@@ -1959,6 +1959,11 @@ def emit_api() -> str:
     lines.append("    public ManifestApi manifest() {")
     lines.append("        return new ManifestApi(this);")
     lines.append("    }")
+    lines.append("")
+    lines.append("    /** How long a manifest rebind waits for its restore. */")
+    lines.append("    long restoreLimitMillis() {")
+    lines.append("        return transport.restoreLimitMillis();")
+    lines.append("    }")
     lines.append("}")
     return "\n".join(lines) + "\n"
 
