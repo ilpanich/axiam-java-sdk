@@ -33,4 +33,20 @@ class PathSegmentTest extends ManagementTestBase {
         assertThrows(RuntimeException.class, () -> client.emailTemplates().getOrg("a/../b?c#d e"));
         assertEquals(1, route.calls(), "the value is one encoded segment");
     }
+
+    /** CONTRACT &sect;27 "Identifiers are UUIDs", "Three are text". */
+    @Test
+    void totpAUrlClientIdAndAnOpaqueTokenReachTheWire() {
+        java.util.UUID user = java.util.UUID.randomUUID();
+        Route factor = mount("DELETE", "/api/v1/users/" + user + "/mfa-methods/totp", 204, "");
+        Route consent = mount("DELETE",
+                "/api/v1/account/consents/oidc-scopes/https%3A%2F%2Fapp.example.test%2Fclient.json", 204, "");
+        Route export = mount("GET", "/api/v1/account/export/ab-c_d.ef", 200, "{}");
+
+        client.users().deleteMfaMethod(user, "totp");
+        client.privacy().withdrawScopeConsent("https://app.example.test/client.json");
+        client.privacy().downloadExport("ab-c_d.ef");
+
+        assertEquals(List.of(1, 1, 1), List.of(factor.calls(), consent.calls(), export.calls()));
+    }
 }
