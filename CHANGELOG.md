@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-31
+
+### Added
+
+- Return the two exports as byte[]
+
+- Report the algorithm of an enrolled credential
+
+- Report the error of a failed role restore
+
 ### Changed
 
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
@@ -19,6 +29,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ServiceAccountResponse`, `AccountLockReport`, `MfaMethodResponse`, `ComplianceReportEntry` and
   `WebauthnCredential` among the records gain a component: positional construction and record
   patterns need it (`WebauthnCredential` keeps its earlier constructor).
+
+- State the AuthError of the three operations that need no session
+
+- re-vendor the contract and describe the exports
+
+- re-vendor the contract and describe the review fixes
+
+- The three text path parameters reach the wire
+
+- State contract 1.76 and that AXIAM asks before ending a live session
+
+- re-vendor contract 1.76 and regenerate the management surface
+
+- Order the new imports
+
+- re-vendor openapi.json and management-registry.json
 
 ### Added: contract 1.76
 
@@ -83,6 +109,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ManifestApi.apply` no longer lets an undeclared `InterruptedException` out from its planning reads
   or its other steps: it is a `NetworkError` (in a step, that step's failure in the report), and the
   thread stays interrupted.
+
+- Send health, ready and cancel_delete without a session
+
+- Send single-use GETs once and follow reads within the origin only
+
+- Guard only the SDK's own checks and quote no sender text in logs or parse errors
+
+- Refuse a broker URL with no readable host and name only the amqp scheme
+
+- Keep the broker URL out of errors
+
+- Run one plan or apply of a client at a time
+
+- Quote nothing of an answer that does not decode
+
+- Repeat nothing of a callback link, and answer 403 with a fixed text
+
+- Do not abort an unassign that has been sent
+
+- Keep InterruptedException from escaping plan
+
+- Read the address history as empty and keep addresses out of toString
+
+- Do not tell an unauthenticated caller why a token was refused
+
+- Restore only a removal of unknown outcome, and log a lost binding
+
+- Drop the adopted token when its account's secret is rotated
+
+- Keep a string path parameter in its own segment
+
+- Emit the rebind's restore deadline from the generator
+
+- Accept only the canonical form of a resource id
+
+- Refuse a signed body that names another tenant
+
+- Keep InterruptedException from escaping apply
+
+- Restore a rebind on an interrupted thread
+
+- Resolve the logout token clock skew as for ID tokens
 
 ### Added: the error of a failed role restore (CONTRACT §27.6.1)
 

@@ -379,7 +379,7 @@ and the two `SupportedVersions` constants ever stop agreeing.
 <dependency>
   <groupId>io.github.ilpanich</groupId>
   <artifactId>axiam-sdk</artifactId>
-  <version>1.8.0</version>
+  <version>1.9.0</version>
 </dependency>
 ```
 
@@ -393,7 +393,7 @@ versions:
     <dependency>
       <groupId>io.github.ilpanich</groupId>
       <artifactId>axiam-bom</artifactId>
-      <version>1.8.0</version>
+      <version>1.9.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -405,7 +405,7 @@ versions:
 
 ```kotlin
 dependencies {
-    implementation("io.github.ilpanich:axiam-sdk:1.8.0")
+    implementation("io.github.ilpanich:axiam-sdk:1.9.0")
 }
 ```
 
@@ -413,7 +413,7 @@ Or via the BOM:
 
 ```kotlin
 dependencies {
-    implementation(platform("io.github.ilpanich:axiam-bom:1.8.0"))
+    implementation(platform("io.github.ilpanich:axiam-bom:1.9.0"))
     implementation("io.github.ilpanich:axiam-sdk")
 }
 ```
@@ -1430,7 +1430,7 @@ try {
             WebhookVerifyOptions.builder()
                     .deliveryId(request.getHeader("X-Axiam-Delivery"))
                     .eventType(request.getHeader("X-Axiam-Event"))
-                    .requireV2(true) // AXIAM 1.8.0 or later
+                    .requireV2(true) // AXIAM 1.9.0 or later
                     .build());
 
     // Deduplicate on (this webhook, deliveryId), from a v2 result only.
