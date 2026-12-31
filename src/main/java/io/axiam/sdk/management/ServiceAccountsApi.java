@@ -185,7 +185,9 @@ public final class ServiceAccountsApi {
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         JsonNode node = transport.send(operation, "POST",
                 "/api/v1/service-accounts/{sa_id}/rotate-secret", "/api/v1/service-accounts/" + saId + "/rotate-secret", query, null);
-        return ManagementSupport.convert(node, io.axiam.sdk.management.models.RotateSecretResponse.class, operation);
+        io.axiam.sdk.management.models.RotateSecretResponse result = ManagementSupport.convert(node, io.axiam.sdk.management.models.RotateSecretResponse.class, operation);
+        transport.session().dropAdoptedTokenOf(saId.toString());
+        return result;
     }
 
     /**

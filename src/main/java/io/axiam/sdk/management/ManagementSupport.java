@@ -38,6 +38,20 @@ final class ManagementSupport {
     }
 
     /**
+     * A string path parameter as one percent-encoded segment, so it can never name another
+     * route. An empty value, {@code "."} and {@code ".."} are refused before any request:
+     * URL normalisation would drop or climb them.
+     */
+    static String pathSegment(String operation, String name, String value) {
+        if (value.isEmpty() || ".".equals(value) || "..".equals(value)) {
+            throw io.axiam.sdk.internal.LocalRefusal.of(operation, name,
+                    "a path parameter must not be empty, \".\" or \"..\"");
+        }
+        return java.net.URLEncoder.encode(value, java.nio.charset.StandardCharsets.UTF_8)
+                .replace("+", "%20");
+    }
+
+    /**
      * Resolves {@code {org_id}}: the handle's override, else the client's.
      *
      * <p>A client that was built with an organization <em>slug</em> and has not
@@ -121,8 +135,9 @@ final class ManagementSupport {
             return ManagementTransport.reader().treeToValue(
                     node == null ? ManagementTransport.reader().createObjectNode() : node, type);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            // The decoder's own message quotes the body, which may hold a secret or an address.
             throw new NetworkError(operation + ": the server's response did not match "
-                    + type.getSimpleName() + ": " + e.getOriginalMessage(), e);
+                    + type.getSimpleName(), new java.io.IOException(e.getClass().getSimpleName()));
         }
     }
 

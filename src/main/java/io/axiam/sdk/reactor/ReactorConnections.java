@@ -107,7 +107,9 @@ public final class ReactorConnections {
             factory.setUri(uri);
         } catch (URISyntaxException | java.security.NoSuchAlgorithmException
                 | java.security.KeyManagementException e) {
-            throw new NetworkError("reactor broker URI is not usable: " + e.getMessage(), e);
+            // The message quotes the URI, which may hold a password: only the failure's kind.
+            throw new NetworkError("reactor broker URI is not usable",
+                    new IllegalArgumentException(e.getClass().getSimpleName()));
         }
         // TlsSupport.sslContext offers X25519MLKEM768 first where the runtime supports it
         // (CONTRACT.md §6.2): on the blocking path through its socket factory, on the NIO path
@@ -175,14 +177,20 @@ public final class ReactorConnections {
             scheme = new URI(uri.trim()).getScheme();
         } catch (URISyntaxException | NullPointerException e) {
             throw new NetworkError(
-                    "reactor broker URI is not a valid URI: " + uri
-                            + " (CONTRACT.md §8b requires an amqps:// URL)");
+                    // never the URI itself: it may hold a password
+                    "reactor broker URI is not a valid URI (CONTRACT.md §8b requires an amqps:// URL)");
+        }
+        if ("amqps".equalsIgnoreCase(scheme) && URI.create(uri.trim()).getHost() == null) {
+            // the RabbitMQ client would dial localhost as guest
+            throw new NetworkError("reactor broker URI has no readable host and port; "
+                    + "nothing is dialled by default");
         }
         if (scheme == null || !scheme.toLowerCase(Locale.ROOT).equals("amqps")) {
             throw new NetworkError(
-                    "a reactor MUST connect over amqps:// (CONTRACT.md §8b rules 1 and 5) — got '"
-                            + (scheme == null ? "no scheme" : scheme)
-                            + "'. A reactor's reply is an instruction to allow, deny or rewrite a "
+                    // what precedes "://" may be a user name: only the plaintext scheme is named
+                    "a reactor MUST connect over amqps:// (CONTRACT.md §8b rules 1 and 5) — got "
+                            + ("amqp".equalsIgnoreCase(scheme) ? "amqp://" : "another scheme or none")
+                            + ". A reactor's reply is an instruction to allow, deny or rewrite a "
                             + "token; HMAC signing gives it authenticity, not confidentiality. "
                             + "There is no plaintext fallback and no verification-skip switch — "
                             + "supply a private broker CA if the certificate is not publicly issued.");

@@ -12,6 +12,7 @@ import okhttp3.mockwebserver.MockWebServer;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.Date;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -393,5 +394,61 @@ class AxiamClientLogoutTest {
                     logoutClaims(issuer, b -> b.notBeforeTime(new Date((now - 5) * 1000L))));
             assertEquals(LOGOUT_JTI, c.verifyLogoutToken(current, null).jti());
         });
+    }
+
+    // -----------------------------------------------------------------------
+    // Clock skew: resolved as on the ID token path (negative is 0, unset is 60 s,
+    // never more than 60 s).
+    // -----------------------------------------------------------------------
+
+    @Test
+    void anUnsetClockSkewAllowsTheSameLeewayAsForIdTokens() throws Exception {
+        assertLogoutSkew(null, 60);
+    }
+
+    @Test
+    void aNegativeClockSkewMeansNoLeeway() throws Exception {
+        assertLogoutSkew(Duration.ofSeconds(-300), 0);
+    }
+
+    @Test
+    void aTooLargeClockSkewIsClamped() throws Exception {
+        assertLogoutSkew(Duration.ofHours(1), 60);
+    }
+
+    /** A fresh token verifies, and expiry is tolerated for {@code leeway} seconds and no longer. */
+    private static void assertLogoutSkew(Duration configured, long leeway) throws Exception {
+        OctetKeyPair key = OidcTestSupport.generateEd25519KeyPair("logout-kid");
+        try (MockWebServer server = new MockWebServer()) {
+            String base = server.url("/").toString();
+            server.enqueue(OidcTestSupport.discoveryResponse(base));
+            server.enqueue(OidcTestSupport.jwksResponse(key.toPublicJWK()));
+            server.start();
+            String issuer = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
+
+            AxiamClient.Builder builder = AxiamClient.builder(base, TENANT_ID).oidcClientId(CLIENT_ID);
+            if (configured != null) {
+                builder.oidcClockSkew(configured);
+            }
+            try (AxiamClient c = builder.build()) {
+                long now = System.currentTimeMillis() / 1000L;
+                String fresh = OidcTestSupport.signEdDsa(key, logoutClaims(issuer, b -> { }));
+                assertEquals(LOGOUT_JTI, c.verifyLogoutToken(fresh, null).jti());
+
+                if (leeway > 0) {
+                    assertEquals(LOGOUT_JTI, c.verifyLogoutToken(
+                            expiredFor(key, issuer, now, leeway - 30), null).jti());
+                }
+                String beyond = expiredFor(key, issuer, now, leeway + 30);
+                assertThrows(AuthError.class, () -> c.verifyLogoutToken(beyond, null));
+            }
+        }
+    }
+
+    private static String expiredFor(OctetKeyPair key, String issuer, long now, long seconds)
+            throws Exception {
+        return OidcTestSupport.signEdDsa(key, logoutClaims(issuer, b -> b
+                .issueTime(new Date((now - seconds - 60) * 1000L))
+                .expirationTime(new Date((now - seconds) * 1000L))));
     }
 }

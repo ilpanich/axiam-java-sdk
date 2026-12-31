@@ -39,8 +39,10 @@ public final class PlatformApi {
     /**
      * Issues GET /health.
      *
+     * <p>Needs no session.
+     *
      * @return the server's response
-     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.AuthError if the server answers 401
      * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
      * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
      * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
@@ -50,7 +52,7 @@ public final class PlatformApi {
     public io.axiam.sdk.management.models.HealthResponse health() {
         final String operation = "platform.health";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.sendPublic(operation, "GET",
                 "/health", "/health", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.HealthResponse.class, operation);
     }
@@ -58,8 +60,10 @@ public final class PlatformApi {
     /**
      * Issues GET /ready.
      *
+     * <p>Needs no session.
+     *
      * @return the server's response
-     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.AuthError if the server answers 401
      * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
      * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
      * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
@@ -69,7 +73,7 @@ public final class PlatformApi {
     public io.axiam.sdk.management.models.ReadyResponse ready() {
         final String operation = "platform.ready";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.sendPublic(operation, "GET",
                 "/ready", "/ready", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.ReadyResponse.class, operation);
     }

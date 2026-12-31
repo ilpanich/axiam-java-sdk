@@ -6,7 +6,7 @@ package io.axiam.sdk.management;
 import io.axiam.sdk.internal.ManagementTransport;
 
 /**
- * The CONTRACT §27 management surface: 207 operations across 29 namespaces.
+ * The CONTRACT §27 management surface: 216 operations across 30 namespaces.
  *
  * <p>§27.2 makes this namespacing normative rather than stylistic: twenty namespaces have a list
  * and fourteen a get, so flattening 147 operations onto the client would need a disambiguating
@@ -196,6 +196,16 @@ public final class ManagementApi {
     }
 
     /**
+     * The texts of AXIAM's mails (contract 1.76, §27.18 (f)): the effective template of each kind,
+     * and its replacement at organization level or per tenant.
+     *
+     * @return the email_templates namespace handle
+     */
+    public EmailTemplatesApi emailTemplates() {
+        return new EmailTemplatesApi(transport, NamespaceScope.inherited());
+    }
+
+    /**
      * A tenant's LDAP / Active Directory identity source (CONTRACT §30): the one configuration,
      * the explicit act that links an existing local account to its directory entry, and a
      * read-only view of the sync job. Signing in needs nothing new -- a directory account calls
@@ -333,5 +343,15 @@ public final class ManagementApi {
      */
     public ManifestApi manifest() {
         return new ManifestApi(this);
+    }
+
+    /** Held by the manifest plan or apply of this client that is running. */
+    java.util.concurrent.locks.ReentrantLock manifestGate() {
+        return transport.session().manifestGate();
+    }
+
+    /** How long a manifest rebind waits for its restore. */
+    long restoreLimitMillis() {
+        return transport.restoreLimitMillis();
     }
 }

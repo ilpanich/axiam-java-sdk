@@ -63,9 +63,9 @@ class ManagementClientAccessorsTest extends ManagementTestBase {
                     "client." + name + "() and management()." + name
                             + "() must return the same kind of handle (§27.2 rule 4)");
         }
-        // 29 namespaces (28 until contract 1.62 added `network`). Pinned so a partial
+        // 30 namespaces (`email_templates` came with contract 1.76). Pinned so a partial
         // regeneration that dropped one fails here rather than quietly shipping 28.
-        assertEquals(29, onAggregate.size());
+        assertEquals(30, onAggregate.size());
     }
 
     /** Both forms reach the same route with the client's own scope. */

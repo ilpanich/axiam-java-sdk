@@ -39,6 +39,7 @@ import java.lang.annotation.Annotation;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Spring MVC {@link HandlerInterceptor} that enforces the CONTRACT.md &sect;11
@@ -85,6 +86,8 @@ import java.util.UUID;
 public final class AxiamAuthorizationInterceptor implements HandlerInterceptor {
 
     private static final Logger LOG = LoggerFactory.getLogger(AxiamAuthorizationInterceptor.class);
+    private static final Pattern UUID_FORM = Pattern.compile(
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String ROLE_PREFIX = "ROLE_";
     private static final String SCOPE_PREFIX = "SCOPE_";
@@ -416,13 +419,9 @@ public final class AxiamAuthorizationInterceptor implements HandlerInterceptor {
         return false;
     }
 
+    /** The 36-character form only: {@link UUID#fromString} also pads short groups, taking "1-1-1-1-1". */
     private static boolean isUuid(String value) {
-        try {
-            UUID.fromString(value);
-            return true;
-        } catch (IllegalArgumentException e) {
-            return false;
-        }
+        return UUID_FORM.matcher(value).matches();
     }
 
     /**

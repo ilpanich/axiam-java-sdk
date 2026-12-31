@@ -140,6 +140,58 @@ class AxiamOidcLoginRoutesTest {
         }
     }
 
+    /** An ID token that does not verify: the browser is told no more than that the login failed. */
+    @Test
+    void callbackWithAnUnverifiableIdTokenSaysNothingOfTheReason() throws Exception {
+        OctetKeyPair keyPair = OidcTestSupport.generateEd25519KeyPair("key-1");
+        try (MockWebServer server = new MockWebServer()) {
+            String base = server.url("/").toString();
+            server.enqueue(OidcTestSupport.discoveryResponse(base));
+            String idToken = OidcTestSupport.signEdDsa(keyPair,
+                    OidcTestSupport.validIdTokenClaims(stripSlash(base), "another-client", "nonce-1"));
+            server.enqueue(OidcTestSupport.tokenResponse("access-1", null, idToken));
+            server.enqueue(OidcTestSupport.jwksResponse(keyPair.toPublicJWK()));
+            server.start();
+
+            try (AxiamClient client = AxiamClient.builder(base, "33333333-3333-3333-3333-333333333333")
+                    .oidcClientId("my-app").build()) {
+                MemoryOidcStateStore store = new MemoryOidcStateStore();
+                store.save(new OidcStateEntry("state-1", "nonce-1", io.axiam.sdk.Sensitive.of("verifier-1"),
+                        "https://app.example.com/oidc/callback", null, OidcLoginBinding.digest(BINDING)));
+                RouterFunction<ServerResponse> routes = AxiamOidcLoginRoutes.routes(client, store,
+                        new AxiamOidcLoginRoutes.Options("/oidc/login", "/oidc/callback", "https://app.example.com/oidc/callback"));
+
+                MockHttpServletResponse response = dispatch(routes, "GET", "/oidc/callback?state=state-1&code=code-1",
+                        new jakarta.servlet.http.Cookie("__Host-axiam_oidc_bind", BINDING));
+
+                assertEquals(401, response.getStatus());
+                assertEquals("{\"error\":\"authentication_failed\",\"message\":\"the login could not be verified\"}",
+                        response.getContentAsString());
+            }
+        }
+    }
+
+    /** §12.8 rule 6: anybody can write this link, so the answer repeats nothing of it but a known code. */
+    @Test
+    void aCallbackErrorRepeatsOnlyAKnownCode() throws Exception {
+        try (AxiamClient client = AxiamClient.builder("https://axiam.example.test",
+                "33333333-3333-3333-3333-333333333333").oidcClientId("my-app").build()) {
+            RouterFunction<ServerResponse> routes = AxiamOidcLoginRoutes.routes(client, new MemoryOidcStateStore(),
+                    new AxiamOidcLoginRoutes.Options("/oidc/login", "/oidc/callback", "https://app.example.com/oidc/callback"));
+
+            MockHttpServletResponse unknown = dispatch(routes, "GET",
+                    "/oidc/callback?error=x&error_description=call+this+number");
+            assertEquals(401, unknown.getStatus());
+            assertEquals("{\"error\":\"authentication_failed\",\"message\":\"the authorization server refused the login\"}",
+                    unknown.getContentAsString());
+
+            MockHttpServletResponse known = dispatch(routes, "GET",
+                    "/oidc/callback?error=access_denied&error_description=call+this+number");
+            assertEquals("{\"error\":\"authentication_failed\",\"message\":\"access_denied\"}",
+                    known.getContentAsString());
+        }
+    }
+
     @Test
     void callbackHappyPathWithNoDestinationReturnsJsonSummary() throws Exception {
         OctetKeyPair keyPair = OidcTestSupport.generateEd25519KeyPair("key-1");

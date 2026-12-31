@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.axiam.sdk.internal.LocalRefusal;
+import io.axiam.sdk.errors.ValidationError;
 import io.axiam.sdk.errors.ConflictError;
 import io.axiam.sdk.errors.NetworkError;
 import io.axiam.sdk.errors.NotFoundError;
@@ -50,7 +51,12 @@ import io.axiam.sdk.management.models.UpdateServiceAccount;
 import io.axiam.sdk.management.models.UpdateUserRequest;
 import io.axiam.sdk.management.models.UserResponse;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.util.function.Supplier;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.function.Function;
@@ -61,6 +67,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Reconciling a manifest against a live tenant — CONTRACT.md &sect;27.6.
@@ -73,6 +84,8 @@ import java.util.UUID;
  * running a step touch the network.
  */
 public final class ManifestApi {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ManifestApi.class);
 
     /** How many items a planning read asks for per page. */
     private static final PageRequest PLAN_PAGE = PageRequest.of(200);
@@ -98,12 +111,12 @@ public final class ManifestApi {
      */
     public ManagementPlan plan(ManagementManifest manifest) {
         // §9 rule 8: stops before the next request once the session has changed
-        return OperationPin.run(() -> planPinned(manifest));
+        return OperationPin.run(() -> oneRunAtATime(() -> planPinned(manifest)));
     }
 
     private ManagementPlan planPinned(ManagementManifest manifest) {
         ManifestValidation.validate(manifest);
-        Snapshot snapshot = read(manifest);
+        Snapshot snapshot = readKeepingInterrupt(manifest);
         List<Step> steps = compute(manifest, snapshot, new Resolved());
         requirePasswords(steps);
         return new ManagementPlan(steps.stream().map(Step::action).toList());
@@ -115,6 +128,11 @@ public final class ManifestApi {
      * <p>Re-running after fixing the cause is the recovery path, and is safe:
      * applying twice converges (&sect;27.6 rule 6).
      *
+     * <p>A change of only {@code inherit} unassigns and then assigns (&sect;27.6.1). An
+     * interrupt does not stop that pair. {@code close()}, {@code logout()} or a new sign-in do:
+     * what is left of it is refused locally. So wait for {@code apply} to return before you
+     * close the client or change who is signed in.
+     *
      * @param manifest the shape the tenant should have
      * @return every planned step paired with what became of it
      * @throws NetworkError if the manifest cannot be reconciled, or a planning
@@ -122,12 +140,12 @@ public final class ManifestApi {
      */
     public ApplyReport apply(ManagementManifest manifest) {
         // §9 rule 8: stops before the next request once the session has changed
-        return OperationPin.run(() -> applyPinned(manifest));
+        return OperationPin.run(() -> oneRunAtATime(() -> applyPinned(manifest)));
     }
 
     private ApplyReport applyPinned(ManagementManifest manifest) {
         ManifestValidation.validate(manifest);
-        Snapshot snapshot = read(manifest);
+        Snapshot snapshot = readKeepingInterrupt(manifest);
         Resolved resolved = new Resolved();
         List<Step> steps = compute(manifest, snapshot, resolved);
         requirePasswords(steps);
@@ -137,6 +155,35 @@ public final class ManifestApi {
     // ------------------------------------------------------------------
     // Read
     // ------------------------------------------------------------------
+
+    /**
+     * One plan or apply of a client at a time (&sect;27.6.1, two runs on one client). A second run
+     * that read while the first was in a rebind would see the gap and plan a {@code Create}
+     * without the binding's {@code tenant_scope}; a caller that only stopped waiting for a run
+     * overlaps it just as well. The wait can be interrupted.
+     */
+    private <T> T oneRunAtATime(Supplier<T> run) {
+        ReentrantLock gate = api.manifestGate();
+        try {
+            gate.lockInterruptibly();
+        } catch (InterruptedException e) {
+            throw keepInterrupt(e);
+        }
+        try {
+            return run.get();
+        } finally {
+            gate.unlock();
+        }
+    }
+
+    /** {@link #read}, with an {@code InterruptedException} made an ordinary failure. */
+    private Snapshot readKeepingInterrupt(ManagementManifest manifest) {
+        try {
+            return read(manifest);
+        } catch (Exception e) {
+            throw keepInterrupt(e);
+        }
+    }
 
     /** The current tenant state a plan is computed against. */
     private static final class Snapshot {
@@ -899,10 +946,11 @@ public final class ManifestApi {
                 // attempted inside run(); e.restored() says whether it held.
                 applied.add(new ApplyReport.AppliedStep(s.action(),
                         new ApplyReport.StepOutcome(ApplyReport.Status.FAILED, e.getMessage(),
-                                null, e.restored())));
+                                null, e.restored(), null, e.restoreError())));
                 stopped = true;
                 continue;
-            } catch (RuntimeException e) {
+            } catch (Exception thrown) {
+                RuntimeException e = keepInterrupt(thrown);
                 // §27.6.2 item 5: a 409 is that action's failure, and its reason_code is surfaced
                 // verbatim for the caller to branch on, never parsed out of the message.
                 String reasonCode = e instanceof ConflictError conflict ? conflict.reasonCode() : null;
@@ -962,15 +1010,20 @@ public final class ManifestApi {
      * the best-effort restore of the previous binding held.
      */
     private static final class BindingRebindFailedException extends RuntimeException {
-        private final boolean restored;
+        /** What refused the restore, or {@code null} when it held. */
+        private final @Nullable RuntimeException restoreError;
 
-        BindingRebindFailedException(String message, boolean restored) {
+        BindingRebindFailedException(String message, @Nullable RuntimeException restoreError) {
             super(message);
-            this.restored = restored;
+            this.restoreError = restoreError;
         }
 
         boolean restored() {
-            return restored;
+            return restoreError == null;
+        }
+
+        @Nullable RuntimeException restoreError() {
+            return restoreError;
         }
     }
 
@@ -1057,7 +1110,7 @@ public final class ManifestApi {
                 BindingChange c = (BindingChange) s.spec();
                 UUID roleId = res.roles.get(c.roleKey());
                 UUID groupId = res.groups.get(s.related());
-                rebind(
+                rebind(bindingName(roleId, "group", groupId, c, res),
                         () -> api.roles().unassignFromGroup(roleId, groupId,
                                 strOrNull(c.existing().resourceId())),
                         () -> api.roles().assignToGroup(roleId, new AssignRoleToGroupRequest(
@@ -1066,7 +1119,8 @@ public final class ManifestApi {
                                 c.existing().tenantScope())),
                         () -> api.roles().assignToGroup(roleId, new AssignRoleToGroupRequest(
                                 groupId, c.existing().inherits() ? null : false,
-                                c.existing().resourceId(), c.existing().tenantScope())));
+                                c.existing().resourceId(), c.existing().tenantScope())),
+                        api.restoreLimitMillis());
             }
             case CREATE_USER -> {
                 ManagementManifest.UserSpec spec = (ManagementManifest.UserSpec) s.spec();
@@ -1091,7 +1145,7 @@ public final class ManifestApi {
                 BindingChange c = (BindingChange) s.spec();
                 UUID roleId = res.roles.get(c.roleKey());
                 UUID userId = res.users.get(s.related());
-                rebind(
+                rebind(bindingName(roleId, "user", userId, c, res),
                         () -> api.roles().unassignFromUser(roleId, userId,
                                 strOrNull(c.existing().resourceId())),
                         () -> api.roles().assignToUser(roleId, new AssignRoleToUserRequest(
@@ -1100,7 +1154,8 @@ public final class ManifestApi {
                                 c.existing().tenantScope(), userId)),
                         () -> api.roles().assignToUser(roleId, new AssignRoleToUserRequest(
                                 c.existing().inherits() ? null : false,
-                                c.existing().resourceId(), c.existing().tenantScope(), userId)));
+                                c.existing().resourceId(), c.existing().tenantScope(), userId)),
+                        api.restoreLimitMillis());
             }
             case ADD_GROUP_MEMBER -> api.groups().addMember(
                     res.groups.get((String) s.spec()),
@@ -1130,7 +1185,7 @@ public final class ManifestApi {
                 BindingChange c = (BindingChange) s.spec();
                 UUID roleId = res.roles.get(c.roleKey());
                 UUID saId = res.serviceAccounts.get(s.related());
-                rebind(
+                rebind(bindingName(roleId, "service account", saId, c, res),
                         () -> api.roles().unassignFromServiceAccount(roleId, saId,
                                 strOrNull(c.existing().resourceId())),
                         () -> api.roles().assignToServiceAccount(roleId,
@@ -1140,7 +1195,8 @@ public final class ManifestApi {
                         () -> api.roles().assignToServiceAccount(roleId,
                                 new AssignRoleToServiceAccountRequest(
                                         c.existing().inherits() ? null : false,
-                                        c.existing().resourceId(), saId, c.existing().tenantScope())));
+                                        c.existing().resourceId(), saId, c.existing().tenantScope())),
+                        api.restoreLimitMillis());
             }
             case REMOVE_ROLE_FROM_GROUP -> {
                 BindingChange c = (BindingChange) s.spec();
@@ -1227,29 +1283,143 @@ public final class ManifestApi {
      * best-effort basis before the failure propagates. An {@code unassign} answered
      * {@code 404} removed nothing, so there is nothing to restore.
      *
+     * <p>Interrupting the thread does not stop the restore (see
+     * {@link #runUninterrupted}); nor does it abort an {@code unassign} that has been sent, whose
+     * answer decides what follows. The thread stays interrupted afterwards. An interrupted
+     * caller whose {@code unassign} ended with an unknown outcome gets the restore too; one
+     * whose {@code unassign} was refused does not, since nothing was removed.
+     *
+     * <p>A pair that ends without a binding in place, or without knowing, is logged once as an
+     * error: the caller may not be there to read the report.
+     *
+     * @param binding names the role, subject and resource, for that log line
      * @param unassign removes the server's current binding
      * @param assignNew applies the manifest's desired binding
-     * @param restore re-applies the previous binding, tried only if {@code assignNew} failed
+     * @param restore re-applies the previous binding
+     * @param limitMillis how long to wait for {@code unassign} and for {@code restore}
      * @throws BindingRebindFailedException wrapping {@code assignNew}'s failure, naming
-     *                                       whether {@code restore} held
+     *                                       whether {@code restore} held and, if not, its error
      */
-    private static void rebind(Runnable unassign, Runnable assignNew, Runnable restore) {
-        boolean removed = unassigned(unassign);
+    private static void rebind(String binding, Runnable unassign, Runnable assignNew, Runnable restore,
+            long limitMillis) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new NetworkError("the request was not sent: the thread is interrupted");
+        }
+        // The unassign is not aborted by an interrupt: the server would go on with it, and a
+        // restore sent meanwhile would overtake it.
+        AtomicBoolean removedByThisCall = new AtomicBoolean();
+        RuntimeException failure = runUninterrupted(
+                () -> removedByThisCall.set(unassigned(unassign)), limitMillis);
+        if (failure != null) {
+            // An interrupted caller reads no report: restore what may have been removed. A
+            // 409 to that restore says the binding was there then, not that it stays.
+            if (Thread.currentThread().isInterrupted() && outcomeUnknown(failure)) {
+                logIfUnbound(binding, runUninterrupted(restore, limitMillis), false);
+            }
+            throw failure;
+        }
+        boolean removed = removedByThisCall.get();
         try {
             assignNew.run();
-        } catch (RuntimeException assignFailure) {
+        } catch (Exception e) {
+            RuntimeException assignFailure = keepInterrupt(e);
             if (!removed) {
+                logIfUnbound(binding, assignFailure, false);
                 assignFailure.addSuppressed(new NothingHeld());
                 throw assignFailure;
             }
-            boolean restored;
-            try {
-                restore.run();
-                restored = true;
-            } catch (RuntimeException restoreFailure) {
-                restored = false;
+            RuntimeException restoreError = runUninterrupted(restore, limitMillis);
+            logIfUnbound(binding, restoreError, true);
+            throw new BindingRebindFailedException(assignFailure.getMessage(), restoreError);
+        }
+    }
+
+    /**
+     * Whether a failed write may have been carried out: no answer, an answer that could not be
+     * read, {@code 408} or a {@code 5xx}. A refusal of the server or of this SDK is definite.
+     */
+    private static boolean outcomeUnknown(RuntimeException e) {
+        Throwable cause = e.getCause();
+        if (!(e instanceof NetworkError) || e instanceof ValidationError || cause == null) {
+            return false;
+        }
+        // ErrorMapper's redacted summary of an answer: "http status NNN, headers: ..."
+        String summary = String.valueOf(cause.getMessage());
+        if (!summary.startsWith("http status ")) {
+            return true;
+        }
+        return summary.startsWith("408", 12) || summary.startsWith("5", 12);
+    }
+
+    /**
+     * One error, with identifiers only. A {@code 409} to the assign says something is bound at
+     * that scope, which is enough only when the removal is known to have happened.
+     */
+    private static void logIfUnbound(String binding, @Nullable RuntimeException error,
+            boolean removalKnown) {
+        if (error != null && !(removalKnown && error instanceof ConflictError)) {
+            LOG.error("axiam_sdk.manifest: a role rebind ended and the subject may hold no such "
+                    + "binding: {}", binding);
+        }
+    }
+
+    private static String bindingName(UUID roleId, String subjectKind, UUID subjectId, BindingChange change,
+            Resolved res) {
+        UUID resource = change.resourceKey() == null ? null : res.resources.get(change.resourceKey());
+        return "role " + roleId + ", " + subjectKind + " " + subjectId + ", resource "
+                + (resource == null ? "none (tenant-wide)" : resource);
+    }
+
+    /**
+     * The HTTP client can let an {@code InterruptedException}, which no signature here declares,
+     * out of a call. Keeps the thread interrupted and makes it an ordinary failure.
+     */
+    private static RuntimeException keepInterrupt(Exception e) {
+        if (e instanceof RuntimeException runtime) {
+            return runtime;
+        }
+        if (e instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
+        }
+        return new NetworkError("the request was not completed: " + e.getClass().getSimpleName(), e);
+    }
+
+    /**
+     * Runs one request of a rebind on a thread of its own, which an interrupt of the caller does
+     * not reach, and waits at most {@code limitMillis} for it, so a server that never answers
+     * does not hold the caller. An interrupt that arrives meanwhile is kept for the caller.
+     *
+     * @return why the request failed, or {@code null} when it succeeded
+     */
+    static @Nullable RuntimeException runUninterrupted(Runnable request, long limitMillis) {
+        FutureTask<Void> task = new FutureTask<>(OperationPin.carry(request), null);
+        Thread thread = new Thread(task, "axiam-rebind");
+        thread.setDaemon(true);
+        boolean interrupted = Thread.interrupted();
+        thread.start();
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limitMillis);
+        try {
+            while (true) {
+                try {
+                    task.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+                    return null;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                } catch (ExecutionException e) {
+                    if (e.getCause() instanceof Error error) {
+                        throw error;
+                    }
+                    return keepInterrupt((Exception) e.getCause());
+                } catch (TimeoutException e) {
+                    task.cancel(true);
+                    // With a cause: the server may still carry the request out.
+                    return new NetworkError("the request did not answer within " + limitMillis + " ms", e);
+                }
             }
-            throw new BindingRebindFailedException(assignFailure.getMessage(), restored);
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

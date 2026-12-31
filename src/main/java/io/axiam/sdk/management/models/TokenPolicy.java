@@ -10,8 +10,10 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 /**
  * Token lifetime configuration.
  *
- * @param accessTokenLifetimeSecs the server's access_token_lifetime_secs field
- * @param refreshTokenLifetimeSecs the server's refresh_token_lifetime_secs field
+ * @param accessTokenLifetimeSecs Stored and returned by the settings API, but not read by the
+ *     server: the deployment's {@code AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS} applies.
+ * @param refreshTokenLifetimeSecs Stored and returned by the settings API, but not read by the
+ *     server: the deployment's {@code AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS} applies.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)

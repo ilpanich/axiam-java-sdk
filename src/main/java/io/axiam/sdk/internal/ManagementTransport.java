@@ -24,6 +24,7 @@ import okhttp3.ResponseBody;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.function.Function;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -271,6 +272,16 @@ public final class ManagementTransport {
     }
 
     /**
+     * The client's deadline for one request; 30 seconds when its timeouts set none.
+     *
+     * @return the deadline in milliseconds
+     */
+    public long restoreLimitMillis() {
+        long millis = SessionState.totalTimeoutMillis(http);
+        return millis > 0 ? millis : 30_000L;
+    }
+
+    /**
      * Returns the session state this transport reads its context from.
      *
      * @return the owning client's session state
@@ -304,11 +315,120 @@ public final class ManagementTransport {
     public @Nullable JsonNode send(String operation, String method, String pathTemplate,
                                    String path, Map<String, @Nullable String> query,
                                    @Nullable Object body) {
+        return exchange(operation, method, pathTemplate, path, query, body, true,
+                response -> readBody(operation, response));
+    }
+
+    /**
+     * As {@link #send}, for an operation the registry marks {@code authenticated: false}
+     * (&sect;27.4 rule 1): without a session it goes out with no session credential.
+     *
+     * @param operation the registry operation
+     * @param method the HTTP verb
+     * @param pathTemplate the telemetry label
+     * @param path the path to send
+     * @param query the query parameters
+     * @param body the request body, or {@code null}
+     * @return the parsed body, or {@code null}
+     */
+    public @Nullable JsonNode sendPublic(String operation, String method, String pathTemplate,
+                                         String path, Map<String, @Nullable String> query,
+                                         @Nullable Object body) {
+        return exchange(operation, method, pathTemplate, path, query, body, false,
+                response -> readBody(operation, response));
+    }
+
+    /**
+     * As {@link #send}, for an operation whose answer is data for the caller (&sect;27.8, "Raw
+     * bodies"): the body is returned exactly as received. It is never retried by &sect;16: the
+     * download link is spent once the server has answered, and a second request would report a
+     * {@code 404} in place of the cause.
+     *
+     * @param operation the registry operation
+     * @param method the HTTP verb
+     * @param pathTemplate the telemetry label
+     * @param path the path to send
+     * @param query the query parameters
+     * @param body the request body, or {@code null}
+     * @return the response body, empty when there is none
+     */
+    public byte[] sendBytes(String operation, String method, String pathTemplate, String path,
+                            Map<String, @Nullable String> query, @Nullable Object body) {
         ensureOpen.run();
         requireSession(operation);
+        return attempt(operation, method, pathTemplate, path, query, body, 1, onceClient(), false, response -> {
+            try {
+                return response.body().bytes();
+            } catch (IOException e) {
+                throw new NetworkError(operation + ": the server's answer broke off",
+                        new IOException(e.getClass().getSimpleName()));
+            }
+        });
+    }
+
+    /**
+     * As {@link #send}, for a {@code GET} that spends a single-use token in its URL
+     * (&sect;16.2): sent once, and no transport error quotes the URL.
+     *
+     * @param operation the registry operation
+     * @param method the HTTP verb
+     * @param pathTemplate the telemetry label
+     * @param path the path to send
+     * @param query the query parameters
+     * @param body the request body, or {@code null}
+     */
+    public void sendOnce(String operation, String method, String pathTemplate, String path,
+                         Map<String, @Nullable String> query, @Nullable Object body) {
+        ensureOpen.run();
+        requireSession(operation);
+        attempt(operation, method, pathTemplate, path, query, body, 1, onceClient(), false,
+                response -> readBody(operation, response));
+    }
+
+    /**
+     * As {@link #sendOnce}, for an operation the registry marks {@code authenticated: false}
+     * (&sect;27.4 rule 1): without a session it goes out with no session credential.
+     *
+     * @param operation the registry operation
+     * @param method the HTTP verb
+     * @param pathTemplate the telemetry label
+     * @param path the path to send
+     * @param query the query parameters
+     * @param body the request body, or {@code null}
+     */
+    public void sendPublicOnce(String operation, String method, String pathTemplate, String path,
+                               Map<String, @Nullable String> query, @Nullable Object body) {
+        ensureOpen.run();
+        attempt(operation, method, pathTemplate, path, query, body, 1, onceClient(), withoutSession(),
+                response -> readBody(operation, response));
+    }
+
+    private boolean withoutSession() {
+        return session.refreshableAccessToken() == null && !session.hasAdoptedAccessToken();
+    }
+
+    /**
+     * A client that sends a request once. OkHttp re-sends a 503 that says
+     * {@code Retry-After: 0} by itself, so that header is dropped.
+     */
+    private OkHttpClient onceClient() {
+        return writeHttp.newBuilder().addNetworkInterceptor(chain -> {
+            Response answer = chain.proceed(chain.request());
+            return answer.code() == 503 ? answer.newBuilder().removeHeader("Retry-After").build() : answer;
+        }).build();
+    }
+
+    private <T> T exchange(String operation, String method, String pathTemplate, String path,
+                           Map<String, @Nullable String> query, @Nullable Object body,
+                           boolean authenticated, Function<Response, T> read) {
+        ensureOpen.run();
+        boolean anonymous = !authenticated && withoutSession();
+        if (!anonymous) {
+            requireSession(operation);
+        }
 
         if (!"GET".equals(method)) {
-            return attempt(operation, method, pathTemplate, path, query, body, 1);
+            return attempt(operation, method, pathTemplate, path, query, body, 1, writeHttp, anonymous, read);
         }
         // §9 rule 8: a retry waiting out its backoff does not go out under another session
         return OperationPin.run(() -> Retry.withRetry(
@@ -320,7 +440,7 @@ public final class ManagementTransport {
                         // close() during a backoff abandons the retry like any change of session
                         throw new AuthError("the client was closed; the retry is abandoned");
                     }
-                    return attempt(operation, method, pathTemplate, path, query, body, n);
+                    return attempt(operation, method, pathTemplate, path, query, body, n, http, anonymous, read);
                 },
                 e -> e instanceof NetworkError && !(e instanceof ValidationError),
                 telemetry,
@@ -345,9 +465,11 @@ public final class ManagementTransport {
     }
 
     /** One &sect;16 attempt, with its &sect;19 request pair. */
-    private @Nullable JsonNode attempt(String operation, String method, String pathTemplate,
+    private <T> T attempt(String operation, String method, String pathTemplate,
                                        String path, Map<String, @Nullable String> query,
-                                       @Nullable Object body, int attemptNumber) {
+                                       @Nullable Object body, int attemptNumber,
+                                       OkHttpClient client, boolean anonymous,
+                                       Function<Response, T> read) {
         HttpUrl.Builder url = HttpUrl.get(baseUrl + path).newBuilder();
         // TreeMap so the encoded query is stable run to run, which makes a
         // failing request reproducible from its telemetry.
@@ -358,6 +480,10 @@ public final class ManagementTransport {
         }
 
         Request.Builder request = new Request.Builder().url(url.build());
+        if (anonymous) {
+            // Neither bearer nor cookie, and so no refresh on a 401.
+            request.tag(Detached.class, new Detached()).header("X-Tenant-Id", session.tenantId());
+        }
         if (body == null) {
             request.method(method, "GET".equals(method) || "DELETE".equals(method)
                     ? null : RequestBody.create(new byte[0], (okhttp3.MediaType) null));
@@ -384,13 +510,13 @@ public final class ManagementTransport {
         TelemetryDispatcher.Span span = telemetry.startRequest(
                 operation, method, pathTemplate, attemptNumber);
 
-        try (Response response = execute(operation, request.build())) {
+        try (Response response = execute(operation, client, request.build())) {
             if (!response.isSuccessful()) {
                 span.end(response.code(), TelemetryEvent.Outcome.FAILURE);
                 throw mapFailure(operation, response);
             }
             span.end(response.code(), TelemetryEvent.Outcome.SUCCESS);
-            return readBody(operation, response);
+            return read.apply(response);
         }
     }
 
@@ -402,13 +528,18 @@ public final class ManagementTransport {
         }
     }
 
-    private Response execute(String operation, Request request) {
+    private Response execute(String operation, OkHttpClient client, Request request) {
         try {
             // A write goes out exactly once, a dropped connection included (§34.2 P11);
             // a GET keeps OkHttp's transparent retry under §16's own runner.
-            OkHttpClient client = "GET".equals(request.method()) ? http : writeHttp;
             return client.newCall(request).execute();
         } catch (IOException e) {
+            // Only a download has its own client: its path holds the token, and the library's
+            // text can quote the URL.
+            if (client != http && client != writeHttp) {
+                throw new NetworkError(operation + ": the request failed or its answer broke off",
+                        new IOException(e.getClass().getSimpleName()));
+            }
             throw new NetworkError(operation + ": request failed: " + e.getMessage(), e);
         }
     }
@@ -421,8 +552,9 @@ public final class ManagementTransport {
             byte[] raw = response.body().bytes();
             return raw.length == 0 ? null : READER.readTree(raw);
         } catch (IOException e) {
-            throw new NetworkError(operation + ": could not parse the server's response: "
-                    + e.getMessage(), e);
+            // The parser's own message quotes the body, which may hold a secret or an address.
+            throw new NetworkError(operation + ": could not parse the server's response",
+                    new IOException(e.getClass().getSimpleName()));
         }
     }
 

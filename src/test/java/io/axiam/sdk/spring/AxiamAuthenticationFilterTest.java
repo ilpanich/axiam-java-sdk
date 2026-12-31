@@ -119,6 +119,103 @@ class AxiamAuthenticationFilterTest {
         }
     }
 
+    /** Keys that cannot be fetched: the caller learns nothing of why, the log does. */
+    @Test
+    void unreachableKeysAreLoggedAndNotToldToTheCaller() throws Exception {
+        OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> log =
+                new ch.qos.logback.core.read.ListAppender<>();
+        log.start();
+        ((ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(io.axiam.sdk.internal.JwksVerifier.class))
+                .addAppender(log);
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new okhttp3.mockwebserver.MockResponse().setResponseCode(500));
+            server.start();
+            AxiamAuthenticationFilter filter = filterFor(server, CONFIGURED_TENANT);
+            String token = signEdDsa(keyPair, claims(CONFIGURED_TENANT, 900_000));
+
+            MockHttpServletRequest request = new MockHttpServletRequest();
+            request.addHeader("Authorization", "Bearer " + token);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(request, response, new RecordingFilterChain());
+
+            assertEquals(401, response.getStatus());
+            assertEquals("{\"error\":\"authentication_failed\",\"message\":\"invalid or expired token\"}",
+                    response.getContentAsString());
+            assertEquals(1, log.list.size(), String.valueOf(log.list));
+            assertEquals(ch.qos.logback.classic.Level.WARN, log.list.get(0).getLevel());
+            assertFalse(log.list.get(0).getFormattedMessage().contains(token));
+        }
+    }
+
+    @Test
+    void theLoggedReasonOfARefusedTokenHoldsNoControlCharacter() throws Exception {
+        OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(AxiamAuthenticationFilter.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> log =
+                new ch.qos.logback.core.read.ListAppender<>();
+        log.start();
+        ch.qos.logback.classic.Level level = logger.getLevel();
+        logger.setLevel(ch.qos.logback.classic.Level.DEBUG);
+        logger.addAppender(log);
+        try (MockWebServer server = startJwksServer(keyPair)) {
+            AxiamAuthenticationFilter filter = filterFor(server, CONFIGURED_TENANT);
+            MockHttpServletRequest request = new MockHttpServletRequest();
+            String header = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    "{\"alg\":\"HS1\\nFORGED\",\"kid\":\"k\\nFORGED\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            request.addHeader("Authorization", "Bearer " + header + ".e30.c2ln");
+
+            filter.doFilter(request, new MockHttpServletResponse(), new RecordingFilterChain());
+
+            assertTrue(!log.list.isEmpty());
+            for (ch.qos.logback.classic.spi.ILoggingEvent event : log.list) {
+                assertFalse(event.getFormattedMessage().contains("\n"), event.getFormattedMessage());
+            }
+        } finally {
+            logger.detachAppender(log);
+            logger.setLevel(level);
+        }
+    }
+
+    /** An exception of the application further down is not the guard's to answer. */
+    @Test
+    void anExceptionFurtherDownTheChainPassesThrough() throws Exception {
+        OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
+        try (MockWebServer server = startJwksServer(keyPair)) {
+            AxiamAuthenticationFilter filter = filterFor(server, CONFIGURED_TENANT);
+            MockHttpServletRequest request = new MockHttpServletRequest();
+            request.addHeader("Authorization", "Bearer " + signEdDsa(keyPair, claims(CONFIGURED_TENANT, 900_000)));
+            for (RuntimeException thrown : java.util.List.of(new io.axiam.sdk.errors.AuthzError("x"),
+                    new io.axiam.sdk.errors.AuthError("x"), new IllegalStateException("x"))) {
+                RuntimeException seen = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                        () -> filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> {
+                            throw thrown;
+                        }));
+                org.junit.jupiter.api.Assertions.assertSame(thrown, seen);
+            }
+        }
+    }
+
+    /** A blank tenant refuses every token: the operator is told once, at start-up. */
+    @Test
+    void aBlankTenantIdIsWarnedAboutAtStartUp() {
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> log =
+                new ch.qos.logback.core.read.ListAppender<>();
+        log.start();
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(AxiamAutoConfiguration.class);
+        logger.addAppender(log);
+        try {
+            new AxiamAutoConfiguration().axiamAuthenticationFilter("https://axiam.example.test", " ", "",
+                    new org.springframework.mock.env.MockEnvironment(), true, false, 60, "");
+            assertEquals(1, log.list.size(), String.valueOf(log.list));
+            assertEquals(ch.qos.logback.classic.Level.WARN, log.list.get(0).getLevel());
+        } finally {
+            logger.detachAppender(log);
+        }
+    }
+
     @Test
     void noTokenPassesThroughUnauthenticated() throws Exception {
         OctetKeyPair keyPair = generateEd25519KeyPair("key-1");
@@ -205,6 +302,9 @@ class AxiamAuthenticationFilterTest {
                 assertFalse(
                         response.getContentAsString().contains(entry.getValue()),
                         entry.getKey() + " must not echo the token");
+                // H-077: one body for every refused token; the reason is the operator's.
+                assertEquals("{\"error\":\"authentication_failed\",\"message\":\"invalid or expired token\"}",
+                        response.getContentAsString(), entry.getKey());
             }
         }
     }

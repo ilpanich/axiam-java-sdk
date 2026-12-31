@@ -113,6 +113,10 @@ public class AxiamAutoConfiguration {
                 acceptAnyTenantAudience,
                 acceptPermissionTokens);
         byte[] customCaPem = readCustomCa(customCaPath);
+        if (tenantId.isBlank()) {
+            org.slf4j.LoggerFactory.getLogger(AxiamAutoConfiguration.class)
+                    .warn("axiam_sdk: axiam.tenant-id is blank; no token will be accepted");
+        }
         return new AxiamAuthenticationFilter(
                 new JwksVerifier(baseUrl, policy, null, customCaPem, null, null), tenantId);
     }

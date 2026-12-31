@@ -24,7 +24,12 @@ Source: [ilpanich/axiam-java-sdk](https://github.com/ilpanich/axiam-java-sdk)
 
 ## Contract conformance
 
-This SDK conforms to **contract 1.75** (see the changelog for what it adds: a logout succeeds only on
+This SDK conforms to **contract 1.76** (§34.20): the management surface is 216 operations in
+30 namespaces, with the new `emailTemplates()` namespace and `privacy().getOidcConsentClient`;
+those new operations need AXIAM **1.9.0 or later**. The optional members (`tokensValidAfter`,
+`addressHistory`, `linkDeletionGraceDays`, the `algorithm` of a credential) are absent from an
+older server's answers and decode as such, `addressHistory` as an empty list. It also conforms to
+**contract 1.75** (see the changelog for what it adds: a logout succeeds only on
 `204`, the webhook header rules, `clientIp` on a token exchange, `revokeRegistrationToken` and managed
 provider links). This SDK conforms to **contract 1.74**: CONTRACT.md §1–§13 and §12.7, §14, §15, §17, §19,
 §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33, §34, §36 and §37, with
@@ -38,7 +43,7 @@ the §21 FAPI 2.0 profile and mTLS client credentials (including §21.7 DPoP pro
 verification), the §22 reactor runtime, the §23 OPAQUE (RFC 9807) login path, the
 §24 WebAuthn relying-party layer with its §24.6a JSON bridge, the §25
 account-lifecycle and MFA-enrolment operations, §26 Pushed Authorization Requests
-(RFC 9126), the §27 Management API — all 207 operations across 29 namespaces (the
+(RFC 9126), the §27 Management API — all 216 operations across 30 namespaces (the
 §36 `network` namespace included), with the §27.6 declarative layer, including the
 §27.6.1 manifest additions (contract 1.51) and the §27.6.2 `network` manifest section — the §28 MCP resource-server helpers, the §28.12 RFC 7592 client
 configuration operations, the §29 SAML service-provider (`saml`), §30 directory
@@ -68,6 +73,18 @@ members (§27.11 rule 5), `SsfStreamInput.expected_updated_at` with the three me
 `events_requested` on an update, which `ReplacementBodies.from(SsfStream)` honours (§32.2, §32.3
 rule 4), and the rest of §34.5 is informative. `CibaPendingList` (§33.3 rule 16) is a console
 surface no registry operation returns, so this SDK has no model for it.
+
+`privacy().downloadExport(token)` and `tenants().exportAudit(tenantId)` return the export as `byte[]`,
+exactly as received, held in memory (request a very large audit trail directly). It holds personal
+data. The request timeout covers the transfer, so a large export can need a longer one. A download link works once and the call is never retried: if the answer is lost, request a new
+export.
+
+```java
+byte[] export = client.privacy().downloadExport(token);        // the link works once: store it
+Files.write(Path.of("my-data.json"), export);
+byte[] trail = client.tenants().exportAudit(tenantId);
+Files.write(Path.of("audit.ndjson"), trail);
+```
 
 Contract 1.62 (released as **1.1.0**, §34.6) is met too: the `network` namespace
 (`client.management().network()`, twelve operations; `POST /api/v1/network/decide` is not
@@ -127,7 +144,7 @@ See [`CONTRACT.md`](CONTRACT.md) for the full cross-language behavioral contract
 | §1.1.1/§10.3 — `validateToken`/`introspectToken` | **Shipped**. `GrpcAuthzClient.validateToken`/`introspectToken` (+ `Async` twins), sharing this client's existing gRPC channel and interceptor; `cnf` modelled as optional and distinct from a present-but-empty confirmation |
 | §10.1 rule 9 fix | **Shipped — a real defect, fixed.** See the callout below |
 | §27.6.1 — manifest `resources[].metadata` | **Shipped.** `ManagementManifest.Builder.metadata(resourceKey, JsonNode)`; drift is JSON value equality of the whole object |
-| §27.6.1 — manifest two-shape role binding | **Shipped.** `ManagementManifest.RoleBinding.role(key)` / `.scoped(role, resource[, inherit])`; one role may be bound to a subject on several resources (contract 1.75), and the same subject, role and resource twice is refused before any request; an assignment of a named role on an unlisted scope is a `Remove`, made after the `Create`s; only a change of `inherit` on the same scope is unassign-then-assign, with the previous binding restored on a failed assign and both outcomes reported. If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role with a `deny` grant widens access. AXIAM's own `404` on an unassign (`error` is `not_found`) means the assignment is already gone (AXIAM 1.8.0 or later answers it for a scope the subject does not hold the role on): `apply` counts it as removed and goes on, restoring nothing it did not remove; the response does not tell an unknown role or subject apart from that. Any other `404`, a gateway's for example, fails the step, and other errors are reported as before, and a direct `unassignFrom*` call still throws `NotFoundError`. Two resources of one name under one parent are refused |
+| §27.6.1 — manifest two-shape role binding | **Shipped.** `ManagementManifest.RoleBinding.role(key)` / `.scoped(role, resource[, inherit])`; one role may be bound to a subject on several resources (contract 1.75), and the same subject, role and resource twice is refused before any request; an assignment of a named role on an unlisted scope is a `Remove`, made after the `Create`s; only a change of `inherit` on the same scope is unassign-then-assign, with the previous binding restored on a failed assign and both outcomes reported (`StepOutcome.restored()`, and the restore's own error in `restoreError()` when it failed too). If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role with a `deny` grant widens access. AXIAM's own `404` on an unassign (`error` is `not_found`) means the assignment is already gone (AXIAM 1.8.0 or later answers it for a scope the subject does not hold the role on): `apply` counts it as removed and goes on, restoring nothing it did not remove; the response does not tell an unknown role or subject apart from that. Any other `404`, a gateway's for example, fails the step, and other errors are reported as before, and a direct `unassignFrom*` call still throws `NotFoundError`. Two resources of one name under one parent are refused An interrupt does not abort an unassign that has been sent: `apply` waits for its answer. It then restores the previous assignment only when the outcome of the unassign is unknown (no answer, `408` or a `5xx`); it does not stop the pair, but `close()`, `logout()` and a new sign-in do, so wait for `apply` to return before them. If `apply` reports that both the assign and the restore of a rebind failed, look at `plan` before applying again. One `plan` or `apply` of a client runs at a time: a second one waits (the wait can be interrupted), also when the first was only abandoned (`Future.get(timeout)`, a cancelled `CompletableFuture`). Another client or process is not held back. A binding that may be lost with nobody to receive the report is logged once, at `ERROR`, with the role, subject and resource ids |
 | §27.6.1 — manifest `service_accounts` | **Shipped.** `ManagementManifest.Builder.serviceAccount(key, name, description)`; reconciled by name, which the server does not uniquely enforce — an ambiguous name fails `plan` before any write; the one-time `client_secret` is on `ApplyReport.createdServiceAccounts()`, survives a later action's failure, and `apply` never rotates it |
 
 `logout()` ends only a session that this client's own sign-in created. After `authenticateDevice()`
@@ -1242,6 +1259,7 @@ The operator guide is `docs/api/federated-token-exchange.md`.
 **pushed** to your back-channel endpoint.
 
 ```java
+// The URL embeds the ID token: redirect to it, and do not log it.
 String url = client.logoutUrl(Sensitive.of(storedIdToken));
 
 // …and at your registered backchannel_logout_uri:
@@ -1250,6 +1268,10 @@ if (verified.sid() != null) {
     endSession(verified.sid());   // that session ONLY
 }
 ```
+
+Without a valid `id_token_hint` for the browser's current session, AXIAM (1.9.0) asks the person
+"Do you want to sign out?". They may stay signed in, so your `post_logout_redirect_uri` is not
+certain to be called.
 
 The verifier is where the security weight sits — the input arrives unsolicited and
 instructs you to terminate a session. It checks the signature (same JWKS path and
@@ -1262,6 +1284,10 @@ It returns `sid`/`sub`/`jti` rather than a bare `boolean`: you have to know *whi
 session to end. **Dedup on `jti` yourself** — delivery is at-least-once, so a valid
 token legitimately arrives twice; the SDK has no durable store and an in-memory
 guard would silently drop a real second logout after a restart.
+
+The time checks allow the leeway set with `Builder.oidcClockSkew`, resolved as for
+ID tokens: 60 seconds when unset, never more than 60 seconds, and 0 for a negative
+value.
 
 ## Decision reason codes (§11 rule 9)
 
@@ -1506,6 +1532,11 @@ from the body) and `reason`, one of `malformed`, `unsigned`, `signature`, `key_v
 chosen in the order of §8 rule 4; it never carries a signature, a nonce, a key or any part of the body. A body
 that starts with anything but `{`, a UTF-8 byte-order mark included, is `malformed` (never stripped), and no
 body can make either consumer throw or stop.
+
+A correctly signed message whose `tenant_id` is not the consumer's `tenantId`, compared as UUIDs, is discarded
+as `malformed` (contract 1.76): the handler never runs and its nonce is not spent. Every holder of the tenant's
+subkey can sign, so the signature alone does not show which tenant a message is for. `consume` refuses a
+`tenantId` that is not a UUID with `ValidationError`.
 
 ### Asking for an authorization decision over AMQP (`io.axiam.sdk.amqp.AuthzRequester`, 1.4.0)
 
@@ -2531,16 +2562,16 @@ have `*Async` companions; `cibaHandlePing` is synchronous.
 
 ## Management API (§27)
 
-The administrative surface: 207 operations across 29 namespaces — users, groups,
+The administrative surface: 216 operations across 30 namespaces — users, groups,
 roles, permissions, resources, scopes, service accounts, certificates, CA
 certificates, PGP keys, webhooks, OAuth2 clients, federation, notification rules,
 e-mail config, settings, SCIM tokens, reactors, WebAuthn policy, audit, privacy,
 organizations, tenants, platform, directory (§30), SAML (§29), SSF (§32), SCIM
-targets (§31) and network segments and RADIUS reply profiles (§36).
+targets (§31), network segments and RADIUS reply profiles (§36) and e-mail templates.
 
 The namespace handles sit **directly on the client** —
 `client.serviceAccounts().rotateSecret(id)`, the form §27.3's Java row shows — and
-the same 28 handles are also reachable behind one accessor,
+the same 30 handles are also reachable behind one accessor,
 `client.management()` (§27.2 rule 4), which reads better where a call site is
 already dense with §1 methods. The two forms are **equivalent**: the direct
 methods forward to `management()`, so rule 4's "where an SDK offers both, the two

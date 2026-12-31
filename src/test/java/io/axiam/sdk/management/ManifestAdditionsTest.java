@@ -3,6 +3,7 @@ package io.axiam.sdk.management;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.axiam.sdk.errors.AuthzError;
 import io.axiam.sdk.errors.NetworkError;
 
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,9 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -277,6 +281,56 @@ class ManifestAdditionsTest extends ManagementTestBase {
         // correctly (false) even when the restore itself does not hold.
         assertEquals(Boolean.FALSE, failed.outcome().restored());
         assertEquals(2, assign.calls(), "the failing assign, then the attempted restore");
+    }
+
+    /** §27.6.1: when the restore fails too, the report carries the restore's own error as data. */
+    @Test
+    void aFailedRestoreIsReportedWithItsOwnError() throws Exception {
+        ApplyReport.StepOutcome outcome = applyRebindWithFailingAssign(403);
+
+        assertEquals(Boolean.FALSE, outcome.restored());
+        assertInstanceOf(AuthzError.class, outcome.restoreError(), "the restore was refused 403");
+        assertNotEquals(outcome.message(), outcome.restoreError().getMessage(),
+                "the message stays the failed assign's own, a 409");
+    }
+
+    @Test
+    void aSuccessfulRestoreReportsNoRestoreError() throws Exception {
+        ApplyReport.StepOutcome outcome = applyRebindWithFailingAssign(204);
+
+        assertEquals(Boolean.TRUE, outcome.restored());
+        assertNull(outcome.restoreError());
+        assertNull(new ApplyReport.StepOutcome(ApplyReport.Status.FAILED, "m", null, Boolean.FALSE, null)
+                .restoreError(), "the earlier five-component constructor still works");
+    }
+
+    /** Flips a binding's inherit; the new assign answers 409, the restore {@code restoreStatus}. */
+    private ApplyReport.StepOutcome applyRebindWithFailingAssign(int restoreStatus) throws Exception {
+        mountEmptyTenant();
+        mount("GET", "/api/v1/resources", 200, pageOf(resourceBody(RESOURCE_ID, "documents", metadata("{}"))));
+        mount("GET", "/api/v1/resources/" + RESOURCE_ID + "/scopes", 200, pageOf(null));
+        mount("GET", "/api/v1/roles", 200, pageOf(roleBody(ROLE_ID, "Editor", "Edits")));
+        mount("GET", "/api/v1/roles/" + ROLE_ID + "/permissions", 200, "[]");
+        mount("GET", "/api/v1/roles/" + ROLE_ID + "/groups", 200, "[]");
+        UUID userId = UUID.fromString("00000000-1111-4111-8111-111111111111");
+        mount("GET", "/api/v1/roles/" + ROLE_ID + "/users", 200,
+                "[" + roleUserAssignment(userId, RESOURCE_ID, null) + "]");
+        mount("GET", "/api/v1/users", 200, pageOf(userBody(0)));
+        mount("DELETE", "/api/v1/roles/" + ROLE_ID + "/users/" + userId, 204, "");
+        String assignPath = "/api/v1/roles/" + ROLE_ID + "/users";
+        mountDynamic("POST", assignPath, 409, r -> {
+            mount("POST", assignPath, restoreStatus, restoreStatus == 204 ? "" : "{\"message\":\"refused\"}");
+            return "{\"message\":\"conflict\"}";
+        });
+
+        ManagementManifest manifest = ManagementManifest.builder()
+                .resource("docs", "documents", "collection")
+                .role("editor", "Editor", "Edits")
+                .user("alice", "user0", "user0@example.test", null)
+                .assignRole("alice", ManagementManifest.RoleBinding.scoped("editor", "docs", false))
+                .build();
+
+        return client.management().manifest().apply(manifest).failure().orElseThrow().outcome();
     }
 
     /**

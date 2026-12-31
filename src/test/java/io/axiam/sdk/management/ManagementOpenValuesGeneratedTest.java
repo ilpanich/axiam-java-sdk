@@ -49,6 +49,8 @@ import io.axiam.sdk.management.models.SsfDeliveryMethod;
 import io.axiam.sdk.management.models.SsfStatusActor;
 import io.axiam.sdk.management.models.SsfStreamStatus;
 import io.axiam.sdk.management.models.SsfSubjectFormat;
+import io.axiam.sdk.management.models.TemplateKind;
+import io.axiam.sdk.management.models.TemplateSource;
 import io.axiam.sdk.management.models.TenantKind;
 import io.axiam.sdk.management.models.TenantStatus;
 import io.axiam.sdk.management.models.UnknownAaguidAction;
@@ -348,6 +350,20 @@ class ManagementOpenValuesGeneratedTest {
     void ssfSubjectFormatIsOpen() throws Exception {
         assertEquals(SsfSubjectFormat.ISS_SUB, JSON.readValue("\"iss_sub\"", SsfSubjectFormat.class));
         assertEquals(SsfSubjectFormat.UNKNOWN, JSON.readValue(UNLISTED, SsfSubjectFormat.class));
+    }
+
+    /** §27.11 rule 1 for TemplateKind. */
+    @Test
+    void templateKindIsOpen() throws Exception {
+        assertEquals(TemplateKind.ACTIVATION, JSON.readValue("\"activation\"", TemplateKind.class));
+        assertEquals(TemplateKind.UNKNOWN, JSON.readValue(UNLISTED, TemplateKind.class));
+    }
+
+    /** §27.11 rule 1 for TemplateSource. */
+    @Test
+    void templateSourceIsOpen() throws Exception {
+        assertEquals(TemplateSource.TENANT, JSON.readValue("\"tenant\"", TemplateSource.class));
+        assertEquals(TemplateSource.UNKNOWN, JSON.readValue(UNLISTED, TemplateSource.class));
     }
 
     /** §27.11 rule 1 for TenantKind. */

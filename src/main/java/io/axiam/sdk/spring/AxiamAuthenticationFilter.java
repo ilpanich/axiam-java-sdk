@@ -20,7 +20,11 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.jspecify.annotations.Nullable;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import org.springframework.http.HttpMethod;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
@@ -126,6 +130,7 @@ import java.util.function.Supplier;
  */
 public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
 
+    private static final Logger LOG = LoggerFactory.getLogger(AxiamAuthenticationFilter.class);
     private static final String ACCESS_COOKIE_NAME = "axiam_access";
     private static final String CSRF_COOKIE_NAME = "axiam_csrf";
     private static final String CSRF_HEADER_NAME = "X-CSRF-Token";
@@ -235,6 +240,7 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String token = credential.value();
+        Authentication authentication;
         try {
             // CONTRACT.md §10.1: applies every rule of the minimum local-verification
             // set — EdDSA-pinned signature before key lookup, REQUIRED exp, nbf when
@@ -255,21 +261,12 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             JWTClaimsSet claims = jwksVerifier.verifySenderConstrained(
                     token, configuredTenantId, peerCertificateThumbprint(request));
 
-            // A context of this request's own. The one in the holder may be the very object the
-            // application's HTTP session holds: setting the authentication on it would put the
-            // token's identity into the session, past the token's expiry and into other requests.
-            Supplier<SecurityContext> previous = SecurityContextHolder.getDeferredContext();
-            SecurityContext context = SecurityContextHolder.createEmptyContext();
-            context.setAuthentication(authenticationFor(claims, jwksVerifier.permissions(claims)));
-            SecurityContextHolder.setContext(context);
-            try {
-                chain.doFilter(request, response);
-            } finally {
-                SecurityContextHolder.setDeferredContext(previous);
-            }
+            authentication = authenticationFor(claims, jwksVerifier.permissions(claims));
         } catch (AuthzError e) {
             // §28.5 rule 5: this 403 is not a §11 no_grant scope denial — no header.
-            writeJsonError(response, HttpServletResponse.SC_FORBIDDEN, e.getMessage());
+            LOG.debug("axiam_sdk.guard: request denied: {}", printable(e.getMessage()));
+            writeJsonError(response, HttpServletResponse.SC_FORBIDDEN, "access denied");
+            return;
         } catch (AuthError e) {
             // §28.4: a credential was presented and rejected. Expired, not yet
             // valid, wrong tenant, wrong audience, bad signature, an
@@ -279,15 +276,34 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             if (mcpChallenges != null) {
                 response.setHeader("WWW-Authenticate", mcpChallenges.invalidToken());
             }
-            writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, e.getMessage());
+            // The reason is the operator's: the caller gets one text for every refused token.
+            LOG.debug("axiam_sdk.guard: token refused: {}", printable(e.getMessage()));
+            writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "invalid or expired token");
+            return;
         } catch (RuntimeException e) {
             // Any other verification failure (malformed claims, etc.) is an
             // authentication failure — never let an unexpected exception
             // fall through to an authenticated SecurityContext.
+            LOG.debug("axiam_sdk.guard: request refused: {}", e.getClass().getName());
             if (mcpChallenges != null) {
                 response.setHeader("WWW-Authenticate", mcpChallenges.invalidToken());
             }
             writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "invalid or expired token");
+            return;
+        }
+
+        // Outside the try: what the application throws further down is not the guard's to answer.
+        // A context of this request's own. The one in the holder may be the very object the
+        // application's HTTP session holds: setting the authentication on it would put the
+        // token's identity into the session, past the token's expiry and into other requests.
+        Supplier<SecurityContext> previous = SecurityContextHolder.getDeferredContext();
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
+        try {
+            chain.doFilter(request, response);
+        } finally {
+            SecurityContextHolder.setDeferredContext(previous);
         }
     }
 
@@ -465,5 +481,10 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
         body.put("error", status == HttpServletResponse.SC_FORBIDDEN ? "authorization_denied" : "authentication_failed");
         body.put("message", message == null ? "invalid or expired token" : message);
         response.getWriter().write(MAPPER.writeValueAsString(body));
+    }
+
+    /** A token's {@code alg} and {@code kid} are the sender's text: no line break gets into the log. */
+    static String printable(@Nullable String text) {
+        return String.valueOf(text).replaceAll("\\p{Cntrl}", "?");
     }
 }

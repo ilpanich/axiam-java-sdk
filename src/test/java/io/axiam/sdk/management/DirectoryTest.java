@@ -76,7 +76,7 @@ class DirectoryTest extends ManagementTestBase {
     private static SetDirectoryConfig setBody(String bindSecret) {
         return new SetDirectoryConfig("dc=corp", "cn=svc,dc=corp",
                 bindSecret == null ? null : Sensitive.of(bindSecret), true, null, null, null, null,
-                null, null, DirectoryKind.ACTIVE_DIRECTORY, false, null, null, "ldaps://dc.corp.example",
+                null, null, DirectoryKind.ACTIVE_DIRECTORY, null, false, null, null, "ldaps://dc.corp.example",
                 null, "(sAMAccountName={username})");
     }
 
@@ -147,7 +147,7 @@ class DirectoryTest extends ManagementTestBase {
     void setSendsEveryRequiredMemberAndDecodes201And200() throws Exception {
         // SetDirectoryConfig's seven required members cannot be null: the
         // constructor refuses each one; what is left to check is the wire.
-        assertEquals(17, SetDirectoryConfig.class.getRecordComponents().length);
+        assertEquals(18, SetDirectoryConfig.class.getRecordComponents().length);
         assertCannotBeBuiltWithout(setBody(null), "enabled", "kind", "url", "start_tls", "bind_dn", "base_dn",
                 "user_filter");
         for (int status : new int[] {201, 200}) {

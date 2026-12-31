@@ -11,7 +11,91 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
-  The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+  The SDK's API is unchanged by this.
+- **Contract 1.76** (§34.20). Re-vendored `CONTRACT.md`, `openapi.json`,
+  `management-registry.json` and `proto/`; 216 operations in 30 namespaces. The new operations
+  need AXIAM 1.9.0 or later.
+  **Source:** `DirectoryConfig`, `SetDirectoryConfig`, `UpdateDirectoryConfig`,
+  `ServiceAccountResponse`, `AccountLockReport`, `MfaMethodResponse`, `ComplianceReportEntry` and
+  `WebauthnCredential` among the records gain a component: positional construction and record
+  patterns need it (`WebauthnCredential` keeps its earlier constructor).
+
+### Added: contract 1.76
+
+- `emailTemplates()` (8 operations) and `privacy().getOidcConsentClient`.
+- `privacy().downloadExport` and `tenants().exportAudit` return the export as `byte[]`, exactly as
+  received (they threw it away before). `downloadExport` is never retried: its link works once.
+  **Upgrade note:** recompile; the return type was `void`.
+- `tokensValidAfter`, `AccountLockReport.addressHistory` (empty when the server sends none),
+  `linkDeletionGraceDays` (carried by `ReplacementBodies.from`) and `algorithm` on MFA methods,
+  enrolled WebAuthn credentials and compliance report entries.
+
+### Fixed
+
+- A string path parameter stays in its own segment: a space is sent as `%20` (it was `+`), and
+  `""`, `"."` and `".."` are refused before any request, in the management surface and in
+  `SsfReceiver.poll`.
+- `serviceAccounts().rotateSecret` drops the `authenticateDevice()` token of the account it
+  rotates: AXIAM 1.9.0 no longer accepts it.
+- The authentication filter and the OIDC callback no longer put the verifier's or the token
+  endpoint's message into the `401` body; the reason is logged, and a failed fetch of the signing
+  keys is logged as a warning.
+- `AccountLockReport` and `AddressChange` leave e-mail addresses out of `toString()`.
+- A manifest role rebind interrupted while the unassign was refused no longer assigns the previous
+  binding again; a binding that may be lost is logged once at `ERROR`.
+- A thread interrupted while a rebind's unassign is unanswered no longer aborts that request: the
+  server went on with it, could refuse the restore with `409` and then remove the binding. The
+  pair now waits for the answer, and a `409` to a restore made without one is logged.
+- `plan` and `apply` of one client now wait for each other: a second run that overlapped a role
+  rebind could create the binding again without its `tenant_scope`.
+- The OIDC callback no longer repeats the link's `error_description`, or an `error` that is not an
+  RFC 6749 code, and the filter's `403` is the fixed text `access denied`.
+- A management answer that does not decode no longer quotes any of itself in the error, and neither
+  does a sign-in or SSF answer.
+- A `GET` is redirected only within its origin (or `http` 80 to `https` 443 of the same host); any
+  other redirect is a `NetworkError` without the `Location`, and a discovery request carries no
+  bearer, also after a `401`. **Upgrade note:** a deployment that redirects reads to another host or port must be
+  addressed directly.
+- `platform().health`, `platform().ready` and `privacy().cancelDelete` need no session; they were
+  refused without one, so an account marked for deletion could not be kept through the SDK.
+- `privacy().cancelDelete` is sent once: it spends a single-use token and was retried as a `GET`.
+- `ReactorConnections` refuses a URL whose host or port cannot be read: the RabbitMQ client would
+  have dialled `localhost` as `guest`.
+- The authentication filter answers only its own refusals: an exception thrown further down the chain
+  is no longer turned into a `401` or `403`. Its logged reason holds no control character, and a blank
+  `axiam.tenant-id` is warned about at start-up.
+- `ReactorConnections` no longer puts the broker URL, which can hold a password, into an error or
+  its cause.
+- `ManifestApi.plan` no longer lets an undeclared `InterruptedException` out.
+- `@AxiamRequireAccess` takes a resource id in the 36-character UUID form only. A short form such
+  as `1-1-1-1-1`, which `UUID.fromString` pads to another id, is now a `400 invalid_request`.
+- **The AMQP event consumer refuses a body of another tenant** (CONTRACT §8, contract 1.76). A
+  correctly signed message whose `tenant_id` is not the consumer's `tenantId`, compared as UUIDs,
+  is nacked without requeue as `malformed`; the handler does not run and the nonce is not recorded.
+  **Upgrade note:** `AmqpConsumer.consume` now throws `ValidationError` for a `tenantId` that is not
+  a UUID (a tenant slug, for example), before it subscribes.
+- A thread interrupted during a manifest role rebind no longer leaves the subject without the role
+  (CONTRACT §27.6.1). The restore of the previous assignment runs where the interrupt does not
+  reach it, waits at most as long as the client's timeouts allow one request (30 seconds when they
+  set no limit), and the thread stays interrupted afterwards. That includes an interrupt while the
+  unassign is in flight. An `InterruptedException` that the HTTP client let out of the rebind is
+  now that step's failure in the report.
+- `ManifestApi.apply` no longer lets an undeclared `InterruptedException` out from its planning reads
+  or its other steps: it is a `NetworkError` (in a step, that step's failure in the report), and the
+  thread stays interrupted.
+
+### Added: the error of a failed role restore (CONTRACT §27.6.1)
+
+- `ApplyReport.StepOutcome.restoreError()`: when a rebind fails and restoring the previous binding
+  fails too, the restore's own error. `null` otherwise; `message` and `restored` are unchanged.
+  The earlier constructors stay. A record pattern that lists every `StepOutcome` component needs
+  the new one.
+
+### Fixed: back-channel logout resolves the clock skew as ID tokens do
+
+- `verifyLogoutToken` now uses 60 seconds when `oidcClockSkew` was never set (it used 0), and 0 for a
+  negative value (it applied the negative value, which refused fresh logout tokens). Larger values
+  stay clamped to 60 seconds.
 
 ## [1.8.0] - 2026-12-28
 

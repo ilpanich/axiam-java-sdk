@@ -37,6 +37,7 @@ import io.axiam.sdk.management.JsonNullable;
  * @param groupNestingDepth See [{@code SetDirectoryConfig::group_nesting_depth}].
  * @param jitProvisioning See [{@code SetDirectoryConfig::jit_provisioning}].
  * @param kind the server's kind field
+ * @param linkDeletionGraceDays See [{@code SetDirectoryConfig::link_deletion_grace_days}].
  * @param startTls See [{@code SetDirectoryConfig::start_tls}].
  * @param syncIntervalSecs See [{@code SetDirectoryConfig::sync_interval_secs}].
  * @param trustAnchorsPem Replaces the whole list when present.
@@ -58,6 +59,7 @@ public record UpdateDirectoryConfig(
         @JsonProperty("group_nesting_depth") @Nullable Integer groupNestingDepth,
         @JsonProperty("jit_provisioning") @Nullable Boolean jitProvisioning,
         @JsonProperty("kind") @Nullable DirectoryKind kind,
+        @JsonProperty("link_deletion_grace_days") @Nullable Integer linkDeletionGraceDays,
         @JsonProperty("start_tls") @Nullable Boolean startTls,
         @JsonProperty("sync_interval_secs") @Nullable Long syncIntervalSecs,
         @JsonProperty("trust_anchors_pem") @Nullable List<String> trustAnchorsPem,
@@ -100,6 +102,7 @@ public record UpdateDirectoryConfig(
         private @Nullable Integer groupNestingDepth;
         private @Nullable Boolean jitProvisioning;
         private @Nullable DirectoryKind kind;
+        private @Nullable Integer linkDeletionGraceDays;
         private @Nullable Boolean startTls;
         private @Nullable Long syncIntervalSecs;
         private @Nullable List<String> trustAnchorsPem;
@@ -233,6 +236,17 @@ public record UpdateDirectoryConfig(
         }
 
         /**
+         * Sets link_deletion_grace_days.
+         *
+         * @param linkDeletionGraceDays the value to send
+         * @return this builder
+         */
+        public Builder linkDeletionGraceDays(Integer linkDeletionGraceDays) {
+            this.linkDeletionGraceDays = linkDeletionGraceDays;
+            return this;
+        }
+
+        /**
          * Sets start_tls.
          *
          * @param startTls the value to send
@@ -304,7 +318,7 @@ public record UpdateDirectoryConfig(
          * @return a UpdateDirectoryConfig carrying exactly the fields that were set
          */
         public UpdateDirectoryConfig build() {
-            return new UpdateDirectoryConfig(baseDn, bindDn, bindSecret, enabled, groupBaseDn, groupFilter, groupMappings, groupMemberAttribute, groupNestingDepth, jitProvisioning, kind, startTls, syncIntervalSecs, trustAnchorsPem, url, userAttributeMap, userFilter);
+            return new UpdateDirectoryConfig(baseDn, bindDn, bindSecret, enabled, groupBaseDn, groupFilter, groupMappings, groupMemberAttribute, groupNestingDepth, jitProvisioning, kind, linkDeletionGraceDays, startTls, syncIntervalSecs, trustAnchorsPem, url, userAttributeMap, userFilter);
         }
     }
 }

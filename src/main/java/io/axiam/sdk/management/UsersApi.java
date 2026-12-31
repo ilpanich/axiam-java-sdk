@@ -198,7 +198,7 @@ public final class UsersApi {
         final String operation = "users.delete_mfa_method";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         transport.send(operation, "DELETE",
-                "/api/v1/users/{user_id}/mfa-methods/{method_id}", "/api/v1/users/" + userId + "/mfa-methods/" + java.net.URLEncoder.encode(methodId, java.nio.charset.StandardCharsets.UTF_8) + "", query, ManagementSupport.stepUpBody(currentPassword));
+                "/api/v1/users/{user_id}/mfa-methods/{method_id}", "/api/v1/users/" + userId + "/mfa-methods/" + ManagementSupport.pathSegment(operation, "method_id", methodId) + "", query, ManagementSupport.stepUpBody(currentPassword));
     }
 
     /**

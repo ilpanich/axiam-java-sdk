@@ -81,7 +81,7 @@ class AmqpConsumerC2Test {
         List<byte[]> seen = new ArrayList<>();
         Channel channel = AmqpTestDoubles.recordingChannel(calls);
         Logger logger = AmqpTestDoubles.recordingLogger(new ArrayList<>());
-        DeliverCallback callback = AmqpConsumer.deliverCallback(channel, type, "11111111-1111-1111-1111-111111111111", KEY, seen::add,
+        DeliverCallback callback = AmqpConsumer.deliverCallback(channel, type, SIGNED_TENANT, KEY, seen::add,
                 logger,
                 Duration.ofSeconds(300), CLOCK, new NonceStore(Duration.ofSeconds(600)));
         callback.handle("tag", AmqpTestDoubles.delivery(1L, body));

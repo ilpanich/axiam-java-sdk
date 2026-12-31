@@ -60,7 +60,13 @@ public final class PrivacyApi {
     /**
      * Issues GET /api/v1/account/export/{token}.
      *
+     * <p>Returns the body exactly as received, which holds personal data; it is held in memory, so
+     * request a very large one directly. The request timeout covers the transfer: a large export
+     * can need a longer one. The link is spent once the server has answered: if the answer is
+     * lost, request a new export.
+     *
      * @param token the token path parameter
+     * @return the server's response
      * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
      * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
      * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
@@ -68,11 +74,11 @@ public final class PrivacyApi {
      * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
      *     status
      */
-    public void downloadExport(String token) {
+    public byte[] downloadExport(String token) {
         final String operation = "privacy.download_export";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        transport.send(operation, "GET",
-                "/api/v1/account/export/{token}", "/api/v1/account/export/" + java.net.URLEncoder.encode(token, java.nio.charset.StandardCharsets.UTF_8) + "", query, null);
+        return transport.sendBytes(operation, "GET",
+                "/api/v1/account/export/{token}", "/api/v1/account/export/" + ManagementSupport.pathSegment(operation, "token", token) + "", query, null);
     }
 
     /**
@@ -99,8 +105,10 @@ public final class PrivacyApi {
     /**
      * Issues GET /api/v1/auth/account/delete/cancel.
      *
+     * <p>Needs no session.
+     *
      * @param token the required token query parameter
-     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.AuthError if the server answers 401
      * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
      * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
      * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
@@ -111,7 +119,7 @@ public final class PrivacyApi {
         final String operation = "privacy.cancel_delete";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         query.put("token", token);
-        transport.send(operation, "GET",
+        transport.sendPublicOnce(operation, "GET",
                 "/api/v1/auth/account/delete/cancel", "/api/v1/auth/account/delete/cancel", query, null);
     }
 
@@ -132,6 +140,29 @@ public final class PrivacyApi {
         JsonNode node = transport.send(operation, "GET",
                 "/api/v1/account/consents", "/api/v1/account/consents", query, null);
         return ManagementSupport.convertList(node, io.axiam.sdk.management.models.ConsentView.class, operation);
+    }
+
+    /**
+     * Issues GET /api/v1/account/consents/oidc-client.
+     *
+     * @param clientId the required client_id query parameter
+     * @param redirectUri the optional redirect_uri query filter, or null to omit it
+     * @return the server's response
+     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
+     * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
+     * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
+     * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
+     *     status
+     */
+    public io.axiam.sdk.management.models.ConsentClientInfo getOidcConsentClient(String clientId, @Nullable String redirectUri) {
+        final String operation = "privacy.get_oidc_consent_client";
+        Map<String, @Nullable String> query = new LinkedHashMap<>();
+        query.put("client_id", clientId);
+        query.put("redirect_uri", redirectUri);
+        JsonNode node = transport.send(operation, "GET",
+                "/api/v1/account/consents/oidc-client", "/api/v1/account/consents/oidc-client", query, null);
+        return ManagementSupport.convert(node, io.axiam.sdk.management.models.ConsentClientInfo.class, operation);
     }
 
     /**
@@ -173,7 +204,7 @@ public final class PrivacyApi {
         final String operation = "privacy.withdraw_scope_consent";
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         transport.send(operation, "DELETE",
-                "/api/v1/account/consents/oidc-scopes/{client_id}", "/api/v1/account/consents/oidc-scopes/" + java.net.URLEncoder.encode(clientId, java.nio.charset.StandardCharsets.UTF_8) + "", query, null);
+                "/api/v1/account/consents/oidc-scopes/{client_id}", "/api/v1/account/consents/oidc-scopes/" + ManagementSupport.pathSegment(operation, "client_id", clientId) + "", query, null);
     }
 
 }

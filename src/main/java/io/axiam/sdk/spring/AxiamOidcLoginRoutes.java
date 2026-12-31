@@ -281,14 +281,24 @@ public final class AxiamOidcLoginRoutes {
         }
     }
 
+    /** The error codes of RFC 6749 §4.1.2.1 and §5.2. */
+    private static final java.util.Set<String> KNOWN_ERROR_CODES = java.util.Set.of(
+            "invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type",
+            "invalid_scope", "server_error", "temporarily_unavailable", "invalid_client", "invalid_grant",
+            "unsupported_grant_type");
+
     private static ServerResponse completeLogin(AxiamClient client, OidcStateStore store, Options options,
             ServerRequest request, String clear) {
 
         String idpError = request.param("error").orElse(null);
         if (idpError != null) {
-            String description = request.param("error_description").orElse(idpError);
-            LOG.debug("axiam_sdk.oidc: idp returned an authorization error: {}", idpError);
-            return errorResponse(HttpStatus.UNAUTHORIZED, "authentication_failed", idpError + ": " + description, clear);
+            // §12.8 rule 6: anybody can write this link, so nothing of it is repeated but a
+            // known code.
+            LOG.debug("axiam_sdk.oidc: idp returned an authorization error: {}",
+                    idpError.replaceAll("\\p{Cntrl}", "?"));
+            return errorResponse(HttpStatus.UNAUTHORIZED, "authentication_failed",
+                    KNOWN_ERROR_CODES.contains(idpError) ? idpError : "the authorization server refused the login",
+                    clear);
         }
 
         String state = request.param("state").orElse(null);
@@ -324,8 +334,10 @@ public final class AxiamOidcLoginRoutes {
         } catch (AuthError e) {
             // Includes OAuthProtocolError and every §12.4 reason code: a
             // login that cannot be proven is a failed login.
-            LOG.debug("axiam_sdk.oidc: token exchange failed: {}", e.getMessage());
-            return errorResponse(HttpStatus.UNAUTHORIZED, "authentication_failed", e.getMessage(), clear);
+            LOG.debug("axiam_sdk.oidc: token exchange failed: {}",
+                    AxiamAuthenticationFilter.printable(e.getMessage()));
+            return errorResponse(HttpStatus.UNAUTHORIZED, "authentication_failed",
+                    "the login could not be verified", clear);
         }
 
         if (options.onSuccess() != null) {

@@ -33,6 +33,9 @@ import java.util.UUID;
  * @param id Row identifier.
  * @param jitProvisioning Provision an AXIAM user on first successful directory sign-in.
  * @param kind The kind of directory, which selects defaults.
+ * @param linkDeletionGraceDays Days the sign-in links of an account are kept after the sync first
+ *     found its entry gone. {@code 0}: the next full run deletes them. The account is deactivated at
+ *     once either way.
  * @param startTls Upgrade an {@code ldap://} connection with StartTLS before any bind.
  * @param syncIntervalSecs Seconds between incremental sync runs.
  * @param tenantId The owning tenant. At most one configuration exists per tenant.
@@ -62,6 +65,7 @@ public record DirectoryConfig(
         @JsonProperty("id") UUID id,
         @JsonProperty("jit_provisioning") Boolean jitProvisioning,
         @JsonProperty("kind") DirectoryKind kind,
+        @JsonProperty("link_deletion_grace_days") @Nullable Integer linkDeletionGraceDays,
         @JsonProperty("start_tls") Boolean startTls,
         @JsonProperty("sync_interval_secs") Long syncIntervalSecs,
         @JsonProperty("tenant_id") UUID tenantId,

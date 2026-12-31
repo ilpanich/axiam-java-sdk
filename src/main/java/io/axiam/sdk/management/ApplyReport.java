@@ -116,10 +116,29 @@ public record ApplyReport(List<AppliedStep> steps) {
      *                   verbatim (CONTRACT.md &sect;36.4, &sect;27.6.2 item 5) &mdash; a caller
      *                   branches on it and never on {@code message}; {@code null} for any other
      *                   outcome, or a {@code 409} that named none
+     * @param restoreError the restore's own error when {@code restored} is {@code false}
+     *                     (CONTRACT.md &sect;27.6.1), apart from {@code message}, which stays the
+     *                     failed assign's; {@code null} otherwise
      */
     public record StepOutcome(Status status, @Nullable String message,
                               @Nullable ServiceAccountCreatedResponse createdServiceAccount,
-                              @Nullable Boolean restored, @Nullable String reasonCode) {
+                              @Nullable Boolean restored, @Nullable String reasonCode,
+                              @Nullable RuntimeException restoreError) {
+
+        /**
+         * An outcome without a restore error: every step but a rebind whose restore failed.
+         *
+         * @param status created, updated, unchanged, failed or not-attempted
+         * @param message the error the server or transport gave, on a failed step only
+         * @param createdServiceAccount the one-time service account, or {@code null}
+         * @param restored the rebind restore flag, or {@code null}
+         * @param reasonCode the {@code reason_code} of a {@code 409}, or {@code null}
+         */
+        public StepOutcome(Status status, @Nullable String message,
+                           @Nullable ServiceAccountCreatedResponse createdServiceAccount,
+                           @Nullable Boolean restored, @Nullable String reasonCode) {
+            this(status, message, createdServiceAccount, restored, reasonCode, null);
+        }
 
         /**
          * An outcome without a {@code reason_code}: every step that is not a {@code 409}.

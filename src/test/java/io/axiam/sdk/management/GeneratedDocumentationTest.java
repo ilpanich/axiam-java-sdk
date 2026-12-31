@@ -66,9 +66,9 @@ class GeneratedDocumentationTest {
                 }
             }
         }
-        // Eleven since contract 1.62 (§34.6 item o): the registry holds eleven `replace` operations,
-        // the three network PUTs among them.
-        assertEquals(11, replacements, "every replace-style operation was read");
+        // Thirteen since contract 1.76: the two `email_templates` `set_*` joined the eleven of
+        // contract 1.62.
+        assertEquals(13, replacements, "every replace-style operation was read");
     }
 
     /**

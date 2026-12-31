@@ -133,6 +133,17 @@ class SsfReceiverTest {
                 .accessTokenProvider(() -> Sensitive.of(token)).build());
     }
 
+    /** A stream id that URL normalisation would drop or climb is refused before any request. */
+    @Test
+    void aStreamIdThatWouldNameAnotherRouteIsRefused() {
+        SsfReceiver r = receiver();
+        for (String stream : List.of("", ".", "..")) {
+            io.axiam.sdk.errors.ValidationError refused = assertThrows(io.axiam.sdk.errors.ValidationError.class,
+                    () -> r.poll(stream, SsfPollOptions.none()), stream);
+            assertEquals("stream_id", refused.fields().get(0).field());
+        }
+    }
+
     private static SetFailureReason reason(SsfReceiver r, String set) {
         SetVerificationError e = assertThrows(SetVerificationError.class, () -> r.verifySet(set));
         assertInstanceOf(AuthError.class, e);

@@ -35,6 +35,9 @@ import java.util.regex.Pattern;
  * {@code reason} from the closed vocabulary {@code malformed}, {@code unsigned}, {@code signature},
  * {@code key_version}, {@code stale}, {@code replay} (D-8, rule 4), and never a signature, nonce, key or body.
  *
+ * <p>A verified body whose {@code tenant_id} is not the consumer's own, compared as UUIDs, is discarded as
+ * {@code malformed} and never reaches the handler (contract 1.76): every holder of the subkey can sign, so the
+ * signature alone does not show which tenant a message is for.
  * <p>{@link #consume} NEVER hands an unverified delivery to the caller's
  * {@code handler} &mdash; {@link Hmac} verifies first, and the handler call
  * site is structurally unreachable until it has. The handler receives the
@@ -95,7 +98,7 @@ public final class AmqpConsumer {
      * @param channel    the AMQP channel to consume on; the caller owns its lifecycle (creation/closing)
      * @param queue      the queue name to consume from
      * @param type       the ONE signed event type this consumer consumes (contract 1.69, D-9)
-     * @param tenantId   the consumer's own tenant, the one whose subkey {@code signingKey} is; it is what every
+     * @param tenantId   the consumer's own tenant (a UUID), the one whose subkey {@code signingKey} is; it is what every
      *                   discard event reports as {@code tenant_id} (never a value read from a body)
      * @param signingKey the per-tenant AMQP HMAC signing secret (&sect;8.1 &mdash; obtain from the AXIAM
      *                   management API; never hardcode)
@@ -103,7 +106,8 @@ public final class AmqpConsumer {
      *                   (key_version, issued_at freshness, nonce uniqueness) succeed
      * @param logger     receives the one &sect;8 rule 4 discard event per discarded delivery
      * @throws IOException if {@code basicQos}/{@code basicConsume} fails
-     * @throws io.axiam.sdk.errors.ValidationError when {@code signingKey} is empty; nothing is subscribed
+     * @throws io.axiam.sdk.errors.ValidationError when {@code signingKey} is empty or {@code tenantId} is not a
+     *                   UUID; nothing is subscribed
      */
     public static void consume(Channel channel, String queue, EventType type, String tenantId, byte[] signingKey,
                                 Consumer<byte[]> handler, Logger logger) throws IOException {
@@ -126,12 +130,14 @@ public final class AmqpConsumer {
      * @param allowedClockSkew the &plusmn; tolerance applied to a message's {@code issued_at} versus wall-clock
      *                         now; must be positive
      * @throws IOException if {@code basicQos}/{@code basicConsume} fails
-     * @throws io.axiam.sdk.errors.ValidationError when {@code signingKey} is empty; nothing is subscribed
+     * @throws io.axiam.sdk.errors.ValidationError when {@code signingKey} is empty or {@code tenantId} is not a
+     *                   UUID; nothing is subscribed
      */
     public static void consume(Channel channel, String queue, EventType type, String tenantId, byte[] signingKey,
                                 Consumer<byte[]> handler, Logger logger,
                                 Duration allowedClockSkew) throws IOException {
         LocalRefusal.requireSigningKey(signingKey, "amqp.consume");
+        requireTenantUuid(tenantId);
         channel.basicQos(DEFAULT_PREFETCH);
         NonceStore nonceStore = new NonceStore(allowedClockSkew.multipliedBy(2));
         DeliverCallback deliverCallback = deliverCallback(
@@ -173,8 +179,8 @@ public final class AmqpConsumer {
      * (1) not one JSON object, a byte-order mark included &rarr; {@code malformed}; (2) no top-level
      * {@code hmac_signature} &rarr; {@code unsigned}; (3) a repeated member, a signature that is not the trailing
      * 64-hex member, or a layout that is not {@code type}'s &rarr; {@code malformed}, before the HMAC;
-     * (4) the HMAC fails &rarr; {@code signature}; (5) the verified bytes do not decode as {@code type}
-     * &rarr; {@code malformed}; (6) {@code key_version < 2} &rarr; {@code key_version}; (7) {@code issued_at}
+     * (4) the HMAC fails &rarr; {@code signature}; (5) the verified bytes do not decode as {@code type}, or name
+     * another tenant than {@code tenantId}, &rarr; {@code malformed}; (6) {@code key_version < 2} &rarr; {@code key_version}; (7) {@code issued_at}
      * outside &plusmn;{@code allowedClockSkew} &rarr; {@code stale}; (8) a nonce already seen &rarr;
      * {@code replay}. The nonce is recorded only once every gate has passed. A discard is a nack without
      * requeue and one warning event; the handler is never invoked. No body, however malformed, can make the
@@ -188,7 +194,7 @@ public final class AmqpConsumer {
                                             Duration allowedClockSkew, Clock clock, NonceStore nonceStore,
                                             String queue) {
         Objects.requireNonNull(type, "type");
-        Objects.requireNonNull(tenantId, "tenantId");
+        requireTenantUuid(tenantId);
         return (consumerTag, delivery) -> {
             long deliveryTag = delivery.getEnvelope().getDeliveryTag();
             // C2: `verified` is the exact byte sequence the HMAC covered. Everything past this
@@ -200,7 +206,7 @@ public final class AmqpConsumer {
                 reason = inspection.reason();
                 verified = inspection.canonical();
                 if (reason == null) {
-                    reason = gates(verified, type, allowedClockSkew, clock, nonceStore);
+                    reason = gates(verified, type, tenantId, allowedClockSkew, clock, nonceStore);
                 }
             } catch (RuntimeException unforeseen) {
                 reason = Hmac.Reason.MALFORMED; // default-deny; nothing escapes the delivery loop
@@ -248,12 +254,19 @@ public final class AmqpConsumer {
     private static final Pattern UUID_FORM = Pattern.compile(
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
+    /** The configured tenant must be a UUID (CONTRACT.md &sect;8, contract 1.76): it is compared with the body's. */
+    private static void requireTenantUuid(String tenantId) {
+        if (tenantId == null || !UUID_FORM.matcher(tenantId).matches()) {
+            throw LocalRefusal.of("amqp.consume", "tenantId", "not a UUID");
+        }
+    }
+
     /**
      * Rule 4 positions (5) to (8) over the verified canonical bytes: decode into {@code type}, then the v2 gates.
      * Returns {@code null} when the message passes (and its nonce is now recorded), else the reason. Never throws.
      */
-    private static Hmac.Reason gates(byte[] canonical, EventType type, Duration allowedClockSkew, Clock clock,
-                                      NonceStore nonceStore) {
+    private static Hmac.Reason gates(byte[] canonical, EventType type, String tenantId, Duration allowedClockSkew,
+                                      Clock clock, NonceStore nonceStore) {
         try {
             JsonNode root = MAPPER.readTree(canonical);
             if (!(root instanceof ObjectNode node)) {
@@ -284,6 +297,11 @@ public final class AmqpConsumer {
                 if (!ok) {
                     return Hmac.Reason.MALFORMED;
                 }
+            }
+            // (5) too (contract 1.76): the body names this consumer's tenant. Both are canonical UUIDs here, so
+            // only the letter case can differ. Every holder of the subkey can sign, so the HMAC does not show it.
+            if (!node.get("tenant_id").asText().equalsIgnoreCase(tenantId)) {
+                return Hmac.Reason.MALFORMED;
             }
             // (6) key_version below 2.
             if (node.get("key_version").asInt() < 2) {

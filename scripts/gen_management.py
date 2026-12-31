@@ -109,6 +109,9 @@ STEP_UP_OPS = {"users.delete_mfa_method", "users.reset_mfa"}
 # §31.3, §32.2). Generated rather than hand-written because the methods are
 # generated; keyed by the registry's namespace-qualified operation name.
 # `**x**` renders as <strong>.
+# GETs that spend a single-use token: never retried, nor re-sent (§16.2).
+SENT_ONCE = {"privacy.cancel_delete"}
+
 CALL_SITE_NOTES: dict[str, str] = {
     "directory.set": (
         "**Moving the connection requires the secret again** (§30.3 rule 2): a "
@@ -1111,7 +1114,15 @@ DEFAULT_FALSE_WHEN_ABSENT = {
 }
 
 # The empty-list counterpart: `allowed_client_ids` of the same block.
-DEFAULT_EMPTY_LIST_WHEN_ABSENT = {("TokenExchangeTrustResponse", "allowed_client_ids")}
+DEFAULT_EMPTY_LIST_WHEN_ABSENT = {("TokenExchangeTrustResponse", "allowed_client_ids"),
+                                  ("AccountLockReport", "address_history")}
+
+# Records whose toString leaves members out: the addresses of a lock report are
+# personal data and do not belong in a log line (§27.18 (c)).
+PERSONAL_DATA = {
+    "AccountLockReport": {"address_history", "current_email", "new_email", "old_email"},
+    "AddressChange": {"new_email", "old_email"},
+}
 
 # Timestamps an SDK passes through as the caller's string rather than as a
 # parsed OffsetDateTime. CONTRACT.md §31.8 test 3 (contract 1.60):
@@ -1211,6 +1222,20 @@ def emit_default_empty(name: str, type_name: str, fields: list[dict]) -> list[st
         out.append(f"        {f['name']} = {f['name']} == null ? java.util.List.of() : {f['name']};")
     out.append("    }")
     return out
+
+
+def emit_redacted_to_string(name: str, type_name: str, fields: list[dict]) -> list[str]:
+    """A toString without the PERSONAL_DATA members of ``name``."""
+    hidden = PERSONAL_DATA.get(name)
+    if not hidden:
+        return []
+    parts = [f'{f["name"]}=<redacted>' if f["wire"] in hidden else f'{f["name"]}=" + {f["name"]} + "'
+             for f in fields]
+    return ["    /** The addresses are personal data and are left out (§27.18 (c)). */",
+            "    @Override",
+            "    public String toString() {",
+            f'        return "{type_name}[' + ", ".join(parts) + ']";',
+            "    }"]
 
 
 def emit_default_true_helpers(fields: list[dict]) -> list[str]:
@@ -1324,6 +1349,7 @@ def emit_record(name: str, secrets: set[str], replacement: bool, draft: bool = F
             body.extend(emit_required_checks(type_name, fields))
         body.extend(emit_default_empty(name, type_name, fields))
         body.extend(emit_default_true_helpers(fields))
+        body.extend(emit_redacted_to_string(name, type_name, fields))
         body.extend(emit_raw_timestamp_accessors(fields, name))
         if not draft:
             body.extend(emit_factories(name, type_name))
@@ -1673,6 +1699,10 @@ def response_java(op: dict[str, Any]) -> tuple[str, str]:
     kind, schema = op["response"]["kind"], op["response"]["schema"]
     if kind == "none":
         return "void", ""
+    if kind == "bytes":
+        return "byte[]", ""
+    if kind not in ("array", "object", "page"):
+        raise SystemExit(f"unknown response kind: {kind!r}")
     model = f"{MODELS_PACKAGE}.{pascal(schema)}"
     if kind == "array":
         return (f"java.util.List<{model}>",
@@ -1691,6 +1721,15 @@ def operation_doc(op: dict[str, Any], canonical: str = "") -> str:
         # into <strong>/</strong> once the comment is laid out.
         note = re.sub(r"\*\*(.+?)\*\*", "\x01\\1\x02", CALL_SITE_NOTES[canonical])
         text += "\n\n" + note
+    if op.get("authenticated") is False:
+        text += "\n\nNeeds no session."
+    if op["response"]["kind"] == "bytes":
+        text += ("\n\nReturns the body exactly as received, which holds personal data; it is held in "
+                 "memory, so request a very large one directly. The request timeout covers the transfer: "
+                 "a large export can need a longer one.")
+        if canonical == "privacy.download_export":
+            text += (" The link is spent once the server has answered: if the answer is lost, request "
+                     "a new export.")
     if op["update_style"] == "replace":
         _, required, _ = flatten(op["request_schema"].lstrip("[]"))
         props, _, _ = flatten(op["request_schema"].lstrip("[]"))
@@ -1789,8 +1828,11 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
     tags = [f"@param {p['name']} {p['doc']}" for p in params]
     if ret != "void":
         tags.append("@return the server's response")
+    if op.get("authenticated") is False:
+        tags.append("@throws io.axiam.sdk.errors.AuthError if the server answers 401")
+    else:
+        tags.append("@throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)")
     tags.extend([
-        "@throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)",
         "@throws io.axiam.sdk.errors.NotFoundError if the server answers 404",
         "@throws io.axiam.sdk.errors.ConflictError if the server answers 409",
         "@throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422",
@@ -1819,8 +1861,7 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
         else:
             route = route.replace(
                 f"{{{name}}}",
-                f'" + java.net.URLEncoder.encode({member(name)}, '
-                f'java.nio.charset.StandardCharsets.UTF_8) + "')
+                f'" + ManagementSupport.pathSegment(operation, "{name}", {member(name)}) + "')
 
     required_q, optional_q = split_query(op)
     lines.append("        Map<String, @Nullable String> query = new LinkedHashMap<>();")
@@ -1835,10 +1876,23 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
     body_expr = "body" if op["request_body"] != "none" else "null"
     if canonical in STEP_UP_OPS:
         body_expr = "ManagementSupport.stepUpBody(currentPassword)"
-    assign = "" if ret == "void" else "JsonNode node = "
-    lines.append(f'        {assign}transport.send(operation, "{op["method"]}",')
+    raw = op["response"]["kind"] == "bytes"
+    if raw:
+        assign, call = "return ", "sendBytes"
+    elif canonical in SENT_ONCE:
+        assign, call = "", "sendPublicOnce" if op.get("authenticated") is False else "sendOnce"
+    elif op.get("authenticated") is False:
+        assign, call = "JsonNode node = ", "sendPublic"
+    else:
+        assign, call = "" if ret == "void" else "JsonNode node = ", "send"
+    lines.append(f'        {assign}transport.{call}(operation, "{op["method"]}",')
     lines.append(f'                "{op["path"]}", "{route}", query, {body_expr});')
-    if ret != "void":
+    if canonical == "service_accounts.rotate_secret":
+        # §12.1 (contract 1.76): the rotation ends the account's tokens, the client's own too.
+        lines.append(f"        {ret} result = {expr};")
+        lines.append("        transport.session().dropAdoptedTokenOf(saId.toString());")
+        lines.append("        return result;")
+    elif ret != "void" and not raw:
         lines.append(f"        return {expr};")
     lines.append("    }")
     lines.append("")
@@ -1959,6 +2013,16 @@ def emit_api() -> str:
     lines.append("    public ManifestApi manifest() {")
     lines.append("        return new ManifestApi(this);")
     lines.append("    }")
+    lines.append("")
+    lines.append("    /** Held by the manifest plan or apply of this client that is running. */")
+    lines.append("    java.util.concurrent.locks.ReentrantLock manifestGate() {")
+    lines.append("        return transport.session().manifestGate();")
+    lines.append("    }")
+    lines.append("")
+    lines.append("    /** How long a manifest rebind waits for its restore. */")
+    lines.append("    long restoreLimitMillis() {")
+    lines.append("        return transport.restoreLimitMillis();")
+    lines.append("    }")
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -2024,6 +2088,8 @@ def example_response(op: dict[str, Any]) -> str:
     kind, schema = op["response"]["kind"], op["response"]["schema"]
     if kind == "none":
         return '""'
+    if kind == "bytes":
+        return '"example"'
     one = example_json(SCHEMAS.get(schema, {}))
     payload: Any = one
     if kind == "array":

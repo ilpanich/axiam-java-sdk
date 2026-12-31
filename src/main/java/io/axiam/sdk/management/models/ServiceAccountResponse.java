@@ -21,6 +21,8 @@ import java.util.UUID;
  * @param name the server's name field
  * @param status the server's status field
  * @param tenantId the server's tenant_id field
+ * @param tokensValidAfter Set by a rotation of the secret: a token of this account issued in this
+ *     second or before is refused. Absent while the secret was never rotated.
  * @param updatedAt the server's updated_at field
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -33,6 +35,7 @@ public record ServiceAccountResponse(
         @JsonProperty("name") String name,
         @JsonProperty("status") UserStatus status,
         @JsonProperty("tenant_id") UUID tenantId,
+        @JsonProperty("tokens_valid_after") @Nullable OffsetDateTime tokensValidAfter,
         @JsonProperty("updated_at") OffsetDateTime updatedAt
 ) {
 }

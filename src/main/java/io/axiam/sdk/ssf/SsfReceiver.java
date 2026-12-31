@@ -20,6 +20,7 @@ import io.axiam.sdk.errors.ErrorMapper;
 import io.axiam.sdk.errors.NetworkError;
 import io.axiam.sdk.errors.NotFoundError;
 import io.axiam.sdk.errors.ValidationError;
+import io.axiam.sdk.internal.LocalRefusal;
 import io.axiam.sdk.internal.Sessionless;
 import io.axiam.sdk.internal.StatusRetry;
 import io.axiam.sdk.internal.TelemetryDispatcher;
@@ -414,6 +415,10 @@ public final class SsfReceiver {
                 throw ErrorMapper.fromHttpResponse(response.code(), what + " fetch failed", response);
             }
             return MAPPER.readTree(response.body().string());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            // The parser's own message quotes the answer.
+            throw new NetworkError(what + " fetch failed: the answer is not JSON",
+                    new IOException(e.getClass().getSimpleName()));
         } catch (IOException e) {
             throw new NetworkError(what + " fetch failed: " + e.getMessage(), e);
         }
@@ -478,6 +483,11 @@ public final class SsfReceiver {
     public SsfPollResult poll(String streamId, SsfPollOptions options) {
         Objects.requireNonNull(streamId, "streamId");
         Objects.requireNonNull(options, "options");
+        // Empty, "." and ".." would be dropped or climbed by URL normalisation: another route.
+        if (streamId.isEmpty() || ".".equals(streamId) || "..".equals(streamId)) {
+            throw LocalRefusal.of("ssf.poll", "stream_id",
+                    "a path parameter must not be empty, \".\" or \"..\"");
+        }
         if (config.accessTokenProvider() == null) {
             throw new AuthError("ssf.poll needs an accessTokenProvider (a client-credentials token "
                     + "with ssf.manage; CONTRACT.md §32.7)");
