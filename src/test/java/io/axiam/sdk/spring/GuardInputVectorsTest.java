@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.axiam.sdk.AxiamClient;
 import io.axiam.sdk.annotations.AxiamRequireAccess;
 import io.axiam.sdk.internal.JwksVerifier;
+import io.axiam.sdk.mcp.Mcp;
+import io.axiam.sdk.mcp.McpGuardChallenges;
 
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequestWrapper;
@@ -32,6 +34,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
@@ -113,6 +117,24 @@ class GuardInputVectorsTest {
         filter("http://127.0.0.1:1").doFilter(overridden, response, chain);
         assertEquals(403, response.getStatus());
         assertNull(chain.getRequest());
+    }
+
+    @Test
+    void onlyAWellKnownMetadataPathIsExemptFromAuthentication() {
+        String prefix = Mcp.PROTECTED_RESOURCE_METADATA_PREFIX;
+        for (String path : List.of(prefix, prefix + "/mcp")) {
+            assertTrue(Mcp.isMetadataDocumentRequest(challenges(path), "GET", path));
+        }
+        for (String path : List.of("/admin", prefix + "x")) {
+            McpGuardChallenges announced = challenges(path);
+            assertTrue(announced.noCredential().contains(path));
+            assertFalse(Mcp.isMetadataDocumentRequest(announced, "GET", path));
+        }
+    }
+
+    private static McpGuardChallenges challenges(String path) {
+        return new McpGuardChallenges("Bearer resource_metadata=\"https://api.example.test" + path + "\"",
+                "x", null, path);
     }
 
     private static AxiamAuthenticationFilter filter(String base) {

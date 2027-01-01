@@ -17,6 +17,10 @@ Conformance to contract 1.77.
 
 ### Security
 
+- The §28 guard exempts a path from authentication only when it is
+  `/.well-known/oauth-protected-resource` or below it. Another `resourceMetadataUrl` is still
+  announced in the challenge, but its path is no longer served without a credential.
+- `FactorProof.totpCode` and `stateToken` are `Sensitive` (§5.2 rule 4).
 - **Breaking.** `manifest().plan` reports drift of a grant's stated `effect` and scopes as an `Update`,
   which `apply` performs as revoke, then grant. If the grant fails, the step's `restored` is `false`:
   the role holds neither grant until the next apply, and losing a deny widens access (§27.6.1, TA-41).

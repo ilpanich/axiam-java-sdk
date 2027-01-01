@@ -571,7 +571,8 @@ public final class Mcp {
      *
      * <p>The exemption is derived from {@code challenges}, so it exists only
      * where &sect;28 is configured and covers exactly the one path that
-     * option names.
+     * option names, and only when that path is RFC 9728's well-known one
+     * or below it.
      *
      * @param challenges the guard's precomputed challenges, or {@code null} when §28 is off
      * @param method the request's HTTP method
@@ -587,7 +588,10 @@ public final class Mcp {
         if (!verb.equals("GET") && !verb.equals("HEAD")) {
             return false;
         }
-        return requestPath.equals(challenges.metadataPath());
+        // only a well-known path is ever exempt: a URL naming another is announced, not opened
+        return requestPath.equals(challenges.metadataPath())
+                && (requestPath.equals(PROTECTED_RESOURCE_METADATA_PREFIX)
+                        || requestPath.startsWith(PROTECTED_RESOURCE_METADATA_PREFIX + "/"));
     }
 
     // ------------------------------------------------------------------
