@@ -17,6 +17,8 @@ Conformance to contract 1.77.
 
 ### Security
 
+- The Spring guard decides the CSRF check from the method on the wire as well as from the one a
+  request wrapper reports, so a method override cannot make a request safe (§3).
 - **Breaking.** The Spring guard applies the four `@AxiamRequire*` annotations declared on a base
   class, an interface or through a composed annotation, not only on the controller class itself
   (§11.2 rule 14). A route that was open this way now refuses.

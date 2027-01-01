@@ -233,8 +233,7 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (credential.fromCookie() && !SAFE_METHODS.contains(request.getMethod().toUpperCase(java.util.Locale.ROOT))
-                && !isCsrfValid(request)) {
+        if (credential.fromCookie() && !isSafeMethod(request) && !isCsrfValid(request)) {
             writeJsonError(response, HttpServletResponse.SC_FORBIDDEN, "csrf_validation_failed");
             return;
         }
@@ -429,6 +428,23 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
             // exception fall out of a token-verification path.
             return null;
         }
+    }
+
+    /**
+     * CONTRACT.md &sect;3 (contract 1.77): the method on the wire decides, and a method override
+     * never makes a request safe. A wrapper that reports another method has to report a safe one
+     * too.
+     */
+    private static boolean isSafeMethod(HttpServletRequest request) {
+        jakarta.servlet.ServletRequest wire = request;
+        while (wire instanceof jakarta.servlet.ServletRequestWrapper wrapper) {
+            wire = wrapper.getRequest();
+        }
+        return isSafe(request.getMethod()) && isSafe(((HttpServletRequest) wire).getMethod());
+    }
+
+    private static boolean isSafe(String method) {
+        return SAFE_METHODS.contains(method.toUpperCase(java.util.Locale.ROOT));
     }
 
     /**
