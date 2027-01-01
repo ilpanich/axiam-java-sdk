@@ -222,6 +222,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private final @Nullable String oidcClientId;
     private final @Nullable Sensitive oidcClientSecret;
     private final @Nullable Integer oidcClockSkewSec;
+    /** What a logout token's times are judged by; replaced only by tests in this package. */
+    java.time.Clock logoutClock = java.time.Clock.systemUTC();
     private final DiscoveryCache<OidcConfiguration> oidcDiscoveryCache;
     private final Map<String, JwksVerifier> oidcJwksVerifiers = new ConcurrentHashMap<>();
 
@@ -4544,7 +4546,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             @Nullable OidcConfiguration configuration) {
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
 
-        // Same JWKS path — and therefore the same EdDSA pinning and
+        // Same JWKS path — and therefore the same algorithm pinning and
         // kid-required discipline — as §12.4. No second key-fetching route.
         JWTClaimsSet claims = oidcJwksVerifierFor(config.jwks_uri()).verifyForOidc(logoutToken);
 
@@ -4581,7 +4583,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             throw new AuthError("logout token names neither sid nor sub, so it identifies no session");
         }
 
-        long nowSec = System.currentTimeMillis() / 1000L;
+        long nowSec = logoutClock.instant().getEpochSecond();
         // Resolved as for ID tokens: unset is the maximum, a negative value is zero.
         long skew = IdTokenValidator.resolveClockSkew(oidcClockSkewSec);
         Date exp = claims.getExpirationTime();

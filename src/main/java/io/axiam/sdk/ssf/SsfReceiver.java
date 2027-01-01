@@ -6,10 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSObject;
-import com.nimbusds.jose.crypto.Ed25519Verifier;
-import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.JWK;
-import com.nimbusds.jose.jwk.OctetKeyPair;
 
 import io.axiam.sdk.AxiamClient;
 import io.axiam.sdk.Sensitive;
@@ -20,6 +17,7 @@ import io.axiam.sdk.errors.ErrorMapper;
 import io.axiam.sdk.errors.NetworkError;
 import io.axiam.sdk.errors.NotFoundError;
 import io.axiam.sdk.errors.ValidationError;
+import io.axiam.sdk.internal.JwsKeys;
 import io.axiam.sdk.internal.LocalRefusal;
 import io.axiam.sdk.internal.Sessionless;
 import io.axiam.sdk.internal.StatusRetry;
@@ -94,7 +92,7 @@ public final class SsfReceiver {
     /** Guards the key cache below. */
     private final Object keyLock = new Object();
     private @Nullable String jwksUri;
-    private @Nullable Map<String, OctetKeyPair> keys;
+    private @Nullable Map<String, JWK> keys;
     private long keysFetchedAt;
     /** When the last fetch the once-a-minute limit counts was made. */
     private long lastCountedFetch;
@@ -131,7 +129,8 @@ public final class SsfReceiver {
      * <ol>
      *   <li>three base64url parts, a JSON header and payload object [{@code malformed}];</li>
      *   <li>{@code typ} {@code secevent+jwt} or {@code application/secevent+jwt}, any case [{@code invalid_type}];</li>
-     *   <li>{@code alg} exactly {@code EdDSA} [{@code invalid_key}];</li>
+     *   <li>{@code alg} exactly {@code EdDSA} or {@code ES384}, as the key's type says
+     *       [{@code invalid_key}];</li>
      *   <li>the {@code kid} in the configured JWKS &mdash; on a miss, one refetch, at most once a
      *       minute [{@code invalid_key}];</li>
      *   <li>the signature [{@code invalid_key}];</li>
@@ -195,21 +194,21 @@ public final class SsfReceiver {
             throw refuse(SetFailureReason.INVALID_TYPE, "typ is not secevent+jwt");
         }
         // 3.
-        if (!header.path("alg").isTextual() || !"EdDSA".equals(header.get("alg").asText())) {
-            throw refuse(SetFailureReason.INVALID_KEY, "alg is not EdDSA");
+        if (!header.path("alg").isTextual() || !JwsKeys.listed(header.get("alg").asText())) {
+            throw refuse(SetFailureReason.INVALID_KEY, "alg is not EdDSA or ES384");
         }
         // 4.
         if (!header.path("kid").isTextual()) {
             throw refuse(SetFailureReason.INVALID_KEY, "no kid");
         }
-        OctetKeyPair key = keyFor(header.get("kid").asText());
+        JWK key = keyFor(header.get("kid").asText());
         if (key == null) {
             throw refuse(SetFailureReason.INVALID_KEY, "no key for kid in the JWKS");
         }
         // 5.
         boolean valid;
         try {
-            valid = JWSObject.parse(set).verify(new Ed25519Verifier(key.toPublicJWK()));
+            valid = JwsKeys.verify(JWSObject.parse(set), key);
         } catch (ParseException | JOSEException | RuntimeException e) {
             valid = false;
         }
@@ -330,7 +329,7 @@ public final class SsfReceiver {
      * at most once per minute across every lookup; {@code null} when still
      * missing.
      */
-    private @Nullable OctetKeyPair keyFor(String kid) {
+    private @Nullable JWK keyFor(String kid) {
         synchronized (keyLock) {
             long now = System.nanoTime();
             boolean limited = countedFetchMade && now - lastCountedFetch < FORCED_REFETCH_INTERVAL_NANOS;
@@ -353,7 +352,7 @@ public final class SsfReceiver {
                 keysFetchedAt = now;
                 return keys.get(kid);
             }
-            OctetKeyPair key = keys.get(kid);
+            JWK key = keys.get(kid);
             if (key != null || limited) {
                 return key;
             }
@@ -367,7 +366,7 @@ public final class SsfReceiver {
         }
     }
 
-    private Map<String, OctetKeyPair> fetchKeys() {
+    private Map<String, JWK> fetchKeys() {
         if (jwksUri == null) {
             jwksUri = config.keySource().isDiscovery()
                     ? discoverJwksUri(config.keySource().url())
@@ -378,20 +377,11 @@ public final class SsfReceiver {
         if (!entries.isArray()) {
             throw new NetworkError("the JWKS document could not be parsed: no keys array", (String) null);
         }
-        Map<String, OctetKeyPair> out = new HashMap<>();
+        Map<String, JWK> out = new HashMap<>();
         for (JsonNode entry : entries) {
-            // §12.4 rule 1 (b), (c): a key is EdDSA by its own alg member, or by being an Ed25519
-            // key with none. The raw member is read: a null alg is present, not missing.
-            if (entry.has("alg") && !"EdDSA".equals(entry.get("alg").textValue())) {
-                continue;
-            }
-            try {
-                if (JWK.parse(entry.toString()) instanceof OctetKeyPair okp
-                        && Curve.Ed25519.equals(okp.getCurve()) && okp.getKeyID() != null) {
-                    out.put(okp.getKeyID(), okp);
-                }
-            } catch (ParseException | RuntimeException skipped) {
-                // one unusable entry does not stop the others
+            JWK key = JwsKeys.parse(entry);
+            if (key != null && key.getKeyID() != null) {
+                out.put(key.getKeyID(), key);
             }
         }
         return out;

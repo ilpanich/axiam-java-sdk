@@ -2,17 +2,11 @@ package io.axiam.sdk.internal;
 
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JOSEObjectType;
-import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
-import com.nimbusds.jose.JWSVerifier;
-import com.nimbusds.jose.crypto.Ed25519Verifier;
-import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKMatcher;
 import com.nimbusds.jose.jwk.JWKSelector;
-import com.nimbusds.jose.jwk.KeyType;
 import com.nimbusds.jose.jwk.KeyUse;
-import com.nimbusds.jose.jwk.OctetKeyPair;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
@@ -45,7 +39,7 @@ import java.util.Map;
 import javax.net.ssl.SSLContext;
 
 /**
- * Local JWT verification against the organization-wide EdDSA JWKS (D-19,
+ * Local JWT verification against the organization-wide JWKS, EdDSA and ES384 keys (D-19,
  * CONTRACT.md &sect;9's local-verify companion). Sources keys from
  * {@code {baseUrl}/oauth2/jwks}, cached for {@link #JWKS_TTL} (300s) and
  * refetched on an unknown {@code kid}. Every network fetch, for an unknown
@@ -79,7 +73,7 @@ import javax.net.ssl.SSLContext;
  * which nimbus DOES support natively.
  *
  * <p><strong>Algorithm pinning (T-20-06):</strong> the header {@code alg}
- * is checked against an explicit {@code EdDSA} allowlist BEFORE any JWKS
+ * is checked against an explicit {@code EdDSA}/{@code ES384} allowlist BEFORE any JWKS
  * lookup is attempted &mdash; the token's own {@code alg} header never
  * selects the verification algorithm (algorithm-confusion defense; the
  * same idiom the Go/Rust/Python sibling SDKs implement by hand, since
@@ -92,7 +86,7 @@ import javax.net.ssl.SSLContext;
  *   <li>{@link #verifyAccessToken(String, String)} is <strong>the</strong>
  *       guard entry point. It applies the complete &sect;10.1 minimum
  *       local-verification set &mdash; signature with {@code alg} pinned to
- *       EdDSA before key lookup, a <strong>required</strong> {@code exp},
+ *       EdDSA or ES384 before key lookup, a <strong>required</strong> {@code exp},
  *       {@code nbf} when present, a <strong>required</strong>
  *       {@code tenant_id} asserted against the caller's configured tenant,
  *       and {@code iss}/{@code aud} whenever this verifier was configured
@@ -205,7 +199,7 @@ public final class JwksVerifier implements AutoCloseable {
      * Serializes the forced-refetch path so a concurrent burst of
      * unknown-{@code kid} verifications collapses to at most one fetch
      * per window (D-08/D-09). The lock wraps
-     * only the fetch/refetch decision below; the EdDSA signature
+     * only the fetch/refetch decision below; the signature
      * verification in {@link #verifySignatureOnlyUnchecked(String)} is unaffected.
      */
     private final Object stateLock = new Object();
@@ -534,7 +528,7 @@ public final class JwksVerifier implements AutoCloseable {
      *
      * <p>The rules, in order (rules 10-12, contract 1.68, are listed after the seven):
      * <ol>
-     *   <li>{@code alg} pinned to {@code EdDSA} and checked BEFORE any keyset
+     *   <li>{@code alg} pinned to {@code EdDSA} or {@code ES384} and checked BEFORE any keyset
      *       lookup, so {@code alg: none} and HS-family confusion are rejected
      *       without ever consulting a key.</li>
      *   <li>{@code exp} is REQUIRED. An absent {@code exp} is a permanent
@@ -621,7 +615,7 @@ public final class JwksVerifier implements AutoCloseable {
             throw new AuthError("no configured tenant to assert the token's tenant_id against");
         }
 
-        // Rule 1 — signature, alg pinned to EdDSA before any key lookup. Rule 12
+        // Rule 1 — signature, alg pinned to EdDSA or ES384 before any key lookup. Rule 12
         // (kid REQUIRED) is enforced in the key lookup itself.
         SignedJWT jwt = verifySignatureAndParse(token);
 
@@ -691,7 +685,7 @@ public final class JwksVerifier implements AutoCloseable {
     }
 
     /**
-     * Verifies the token's signature (alg pinned to EdDSA, key sourced from
+     * Verifies the token's signature (alg pinned to EdDSA or ES384, key sourced from
      * the cached/rotated JWKS) and returns its claims — <strong>signature
      * only</strong>.
      *
@@ -705,7 +699,7 @@ public final class JwksVerifier implements AutoCloseable {
      *
      * @param token the compact-serialized JWS to verify
      * @return the token's claims, once the signature has verified successfully
-     * @throws AuthError if the token is malformed, the alg is not EdDSA,
+     * @throws AuthError if the token is malformed, the alg is not EdDSA or ES384,
      *                    no matching key is found in the JWKS (including
      *                    after a forced refetch on an unknown {@code kid}),
      *                    or the signature is invalid
@@ -733,9 +727,9 @@ public final class JwksVerifier implements AutoCloseable {
         // explicit here. This is the same raw-header peek verifyForOidc
         // uses, applied to the §10 path too.
         String headerAlg = peekHeaderAlg(token);
-        if (!"EdDSA".equals(headerAlg)) {
+        if (!JwsKeys.listed(headerAlg)) {
             throw new AuthError("unexpected JWS algorithm "
-                    + (headerAlg != null ? headerAlg : "<absent>") + ": only EdDSA is accepted");
+                    + (headerAlg != null ? headerAlg : "<absent>") + ": only EdDSA and ES384 are accepted");
         }
 
         SignedJWT jwt;
@@ -750,22 +744,16 @@ public final class JwksVerifier implements AutoCloseable {
         // Belt-and-braces: re-assert the pin against the PARSED header, so
         // the check does not depend on the raw peek and the parsed view
         // agreeing.
-        if (!JWSAlgorithm.EdDSA.equals(header.getAlgorithm())) {
-            throw new AuthError("unexpected JWS algorithm " + header.getAlgorithm() + ": only EdDSA is accepted");
+        if (!JwsKeys.listed(header.getAlgorithm().getName())) {
+            throw new AuthError("unexpected JWS algorithm " + header.getAlgorithm()
+                    + ": only EdDSA and ES384 are accepted");
         }
 
-        OctetKeyPair key = selectKey(header);
-
-        JWSVerifier verifier;
-        try {
-            verifier = new Ed25519Verifier(key);
-        } catch (JOSEException e) {
-            throw new AuthError("failed to construct EdDSA verifier: " + e.getMessage());
-        }
+        JWK key = selectKey(header);
 
         boolean valid;
         try {
-            valid = jwt.verify(verifier);
+            valid = JwsKeys.verify(jwt, key);
         } catch (JOSEException e) {
             throw new AuthError("signature verification failed: " + e.getMessage());
         }
@@ -1058,7 +1046,7 @@ public final class JwksVerifier implements AutoCloseable {
 
     /**
      * CONTRACT.md &sect;12.4 rules 1&ndash;2 entry point for OIDC ID-token
-     * validation: verifies {@code token}'s EdDSA signature using the SAME
+     * validation: verifies {@code token}'s signature using the SAME
      * cache + single-forced-refetch-then-fail key lookup {@link #verifySignatureOnlyUnchecked}
      * uses (never forked), but raises {@link AuthError} carrying a stable
      * &sect;12.3 rule 3 reason code ({@code invalid_alg}, {@code unknown_kid},
@@ -1068,7 +1056,7 @@ public final class JwksVerifier implements AutoCloseable {
      *
      * <p>The header {@code alg} is read directly from the token's raw JOSE
      * header (before any JWS parsing is attempted) and checked against an
-     * exact {@code "EdDSA"} allowlist: {@code alg: none} and every other
+     * exact {@code EdDSA}/{@code ES384} allowlist: {@code alg: none} and every other
      * algorithm are rejected by the same equality test, with no special
      * case, so the token can never select its own verification algorithm. A
      * missing or unparsable {@code kid} is treated as {@code unknown_kid}
@@ -1086,8 +1074,8 @@ public final class JwksVerifier implements AutoCloseable {
      */
     public JWTClaimsSet verifyForOidc(String token) {
         String headerAlg = peekHeaderAlg(token);
-        if (!"EdDSA".equals(headerAlg)) {
-            throw oidcAuthError("invalid_alg", "expected alg \"EdDSA\", got "
+        if (!JwsKeys.listed(headerAlg)) {
+            throw oidcAuthError("invalid_alg", "expected alg \"EdDSA\" or \"ES384\", got "
                     + (headerAlg != null ? "\"" + headerAlg + "\"" : "no alg header"));
         }
 
@@ -1103,23 +1091,16 @@ public final class JwksVerifier implements AutoCloseable {
             throw oidcAuthError("unknown_kid", "ID token has no kid header");
         }
 
-        OctetKeyPair key;
+        JWK key;
         try {
             key = selectKey(header);
         } catch (RuntimeException e) {
             throw oidcAuthError("unknown_kid", "no JWKS key matches the token's kid");
         }
 
-        JWSVerifier verifier;
-        try {
-            verifier = new Ed25519Verifier(key);
-        } catch (JOSEException e) {
-            throw oidcAuthError("invalid_signature", "failed to construct EdDSA verifier: " + e.getMessage());
-        }
-
         boolean valid;
         try {
-            valid = jwt.verify(verifier);
+            valid = JwsKeys.verify(jwt, key);
         } catch (JOSEException e) {
             throw oidcAuthError("invalid_signature", "signature verification failed: " + e.getMessage());
         }
@@ -1328,8 +1309,8 @@ public final class JwksVerifier implements AutoCloseable {
     }
 
     /**
-     * Looks up the EdDSA/Ed25519 signing key matching {@code header}'s {@code kid} in the loaded
-     * JWKS.
+     * Looks up the signing key matching {@code header}'s {@code kid} in the loaded JWKS. Whether
+     * the key's type answers the header's {@code alg} is {@link JwsKeys#verify}'s question.
      *
      * <p>D-08/D-09, L-1: the fast path matches against the loaded set while it is within
      * {@link #JWKS_TTL}, without the lock and without the network. Otherwise (unknown {@code kid},
@@ -1338,7 +1319,7 @@ public final class JwksVerifier implements AutoCloseable {
      * or fails, the last good set (however old) still answers for the kids it holds; only a
      * verifier that has never loaded a set has nothing to verify against.
      */
-    private OctetKeyPair selectKey(JWSHeader header) {
+    private JWK selectKey(JWSHeader header) {
         // CONTRACT.md §10.1 rule 12 (contract 1.68; N14): the key is selected by the
         // header's kid and by nothing else. A JWKMatcher built with a null key id
         // matches EVERY key, which is the "fall back to the only key in the set"
@@ -1349,11 +1330,8 @@ public final class JwksVerifier implements AutoCloseable {
                     + "(CONTRACT.md §10.1 rule 12)");
         }
         JWKMatcher matcher = new JWKMatcher.Builder()
-                .keyType(KeyType.OKP)
                 .keyID(header.getKeyID())
                 .keyUses(KeyUse.SIGNATURE, null)
-                .algorithms(JWSAlgorithm.EdDSA, null)
-                .curves(Curve.Ed25519)
                 .build();
         JWKSelector selector = new JWKSelector(matcher);
 
@@ -1369,7 +1347,7 @@ public final class JwksVerifier implements AutoCloseable {
         // and EVERY failed attempt counts (the window is stamped when the attempt starts).
         long now = clock.getAsLong();
         com.nimbusds.jose.jwk.JWKSet usable = usableSet(now, true);
-        OctetKeyPair held = usable == null ? null : firstOctetKeyPair(selector.select(usable));
+        JWK held = usable == null ? null : first(selector.select(usable));
         if (held != null) {
             if (usableSet(now, false) == null) {
                 startFetchIfDue(now); // stale: refresh in the background; this verification does not wait
@@ -1400,9 +1378,9 @@ public final class JwksVerifier implements AutoCloseable {
                             + "(CONTRACT.md §12.4 rule 2)"
                     : "JWKS fetch failed");
         }
-        OctetKeyPair key = firstOctetKeyPair(selector.select(set));
+        JWK key = first(selector.select(set));
         if (key == null) {
-            throw new AuthError("no matching EdDSA key found in JWKS (kid=" + header.getKeyID() + ")");
+            throw new AuthError("no matching signing key found in JWKS (kid=" + header.getKeyID() + ")");
         }
         return key;
     }
@@ -1662,15 +1640,9 @@ public final class JwksVerifier implements AutoCloseable {
                     continue;
                 }
                 wellFormed++;
-                // §12.4 rule 1 (b), (c): only a MISSING alg is unspecified. Nimbus reads a null one
-                // as missing, so the raw member is checked before it parses the key.
-                if (entry.has("alg") && !"EdDSA".equals(entry.get("alg").textValue())) {
-                    continue;
-                }
-                try {
-                    usable.add(JWK.parse(entry.toString()));
-                } catch (ParseException | RuntimeException skipped) {
-                    // well-formed but not usable here: counts, is not kept
+                JWK key = JwsKeys.parse(entry);
+                if (key != null) {
+                    usable.add(key); // otherwise well-formed but not usable here: counts, is not kept
                 }
             }
             if (wellFormed > 0) {
@@ -1704,13 +1676,8 @@ public final class JwksVerifier implements AutoCloseable {
         return age >= 0 && age < limit ? set : null; // negative age: refresh due, never fresh
     }
 
-    private static OctetKeyPair firstOctetKeyPair(List<JWK> jwks) {
-        for (JWK jwk : jwks) {
-            if (jwk instanceof OctetKeyPair okp) {
-                return okp;
-            }
-        }
-        return null;
+    private static @Nullable JWK first(List<JWK> jwks) {
+        return jwks.isEmpty() ? null : jwks.get(0);
     }
 
     /**

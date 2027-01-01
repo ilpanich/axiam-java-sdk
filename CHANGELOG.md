@@ -7,11 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Conformance to contract 1.77.
+
+### Changed
+
+- Re-vendored the contract 1.77 artifacts and regenerated the management layer (218 operations).
+  New members widen several generated records, so code that constructs them positionally must
+  pass them.
+
 ### Security
 
 - `SECURITY.md` states how to report a vulnerability and which releases are supported.
 - CI: the SonarQube job, which holds an OIDC token, no longer builds the checkout; classes
   and dependency jars come from the coverage job.
+- Tokens signed with `ES384` (P-384) verify beside `EdDSA` in the JWKS verifier, the ID and logout
+  token checks and the SSF receiver (contract 1.77, §12.4). The JWK decides the algorithm.
+- **Breaking.** The DPoP verifier accepts `PS256`, `ES256`, `ES384` and `EdDSA` only, each with its
+  own key type; `RS256` and other RSA algorithms are refused (§21.7.2, #172). A `jti` of more than
+  256 bytes is refused.
 
 ## [1.9.0] - 2026-12-31
 

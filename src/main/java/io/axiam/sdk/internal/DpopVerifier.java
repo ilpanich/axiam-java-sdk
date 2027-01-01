@@ -1,5 +1,6 @@
 package io.axiam.sdk.internal;
 
+import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.JWSObject;
 import com.nimbusds.jose.JWSVerifier;
@@ -62,6 +63,9 @@ public final class DpopVerifier {
     // The window's end is inclusive and judged by the request's clock: the entry outlasts it.
     private static final Duration REPLAY_MARGIN = Duration.ofSeconds(5);
 
+    // §21.7.2 check 8 (contract 1.77): the longest jti that is kept.
+    private static final int MAX_JTI_BYTES = 256;
+
     /**
      * §21.7.2 check 7 — the {@code iat} acceptance window, applied in <b>both</b>
      * directions. RFC 9449 recommends a small window without fixing a number; 60 seconds is
@@ -108,6 +112,7 @@ public final class DpopVerifier {
      */
     public static final class InMemoryJtiStore implements JtiStore {
         private final Map<String, Instant> seen = new ConcurrentHashMap<>();
+        private volatile Instant nextSweep = Instant.MIN;
 
         /** Creates an empty store. */
         public InMemoryJtiStore() {}
@@ -122,9 +127,10 @@ public final class DpopVerifier {
         @Override
         public boolean claim(String jti, Instant expiresAt) {
             Instant now = Instant.now();
-            // Prune inline. Entries only ever live for the freshness window, so this stays
-            // small without a background sweeper.
-            if (seen.size() > 128) {
+            // Prune inline, at most once a second: a scan on every claim costs in proportion to
+            // the number of live entries. Nothing live is ever dropped.
+            if (seen.size() > 128 && now.isAfter(nextSweep)) {
+                nextSweep = now.plusSeconds(1);
                 seen.entrySet().removeIf(e -> !e.getValue().isAfter(now));
             }
             // putIfAbsent is the atomic half that matters: two concurrent replays cannot
@@ -250,9 +256,9 @@ public final class DpopVerifier {
             }
         }
 
-        // Checks 2 and 3 (second half) — the verifier is chosen by the KEY's own type, and
-        // the signature must verify under it.
-        JWSVerifier verifier = verifierFor(jwk);
+        // Checks 2 and 3 (second half) — the verifier is chosen by the KEY's own type, the
+        // header's alg must be the one that type is bound to, and the signature must verify.
+        JWSVerifier verifier = verifierFor(jwk, header.getAlgorithm(), jws);
         try {
             if (!jws.verify(verifier)) {
                 throw new AuthError("DPoP proof signature is invalid");
@@ -330,6 +336,9 @@ public final class DpopVerifier {
         if (!(jti instanceof String jtiStr) || jtiStr.isEmpty()) {
             throw new AuthError("DPoP proof is missing a non-empty jti");
         }
+        if (jtiStr.getBytes(StandardCharsets.UTF_8).length > MAX_JTI_BYTES) {
+            throw new AuthError("DPoP proof jti is longer than " + MAX_JTI_BYTES + " bytes");
+        }
         if (!jtiStore.claim(jtiStr, iat.plus(leeway).plus(REPLAY_MARGIN))) {
             throw new AuthError("DPoP proof jti has already been used (replay)");
         }
@@ -338,30 +347,38 @@ public final class DpopVerifier {
     }
 
     /**
-     * §21.7.2 check 2 — pick the verifier from the key itself.
+     * §21.7.2 check 2 — pick the verifier from the key itself, and hold the header's {@code alg}
+     * to it.
      *
-     * <p>This method is why the proof header's {@code alg} never selects anything: the
-     * key's own type determines how a signature over it can be checked, and that is not a
-     * matter the presenter gets an opinion on. An HMAC verifier is not reachable from here
-     * at all, which is what defeats the public-key-as-shared-secret forgery.
+     * <p>This method is why the proof header's {@code alg} never selects anything: the key's own
+     * type determines how a signature over it can be checked, and the four algorithms are each
+     * bound to one key type (contract 1.77). An HMAC verifier is not reachable from here at all,
+     * which is what defeats the public-key-as-shared-secret forgery.
      */
-    private static JWSVerifier verifierFor(JWK jwk) {
+    private static JWSVerifier verifierFor(JWK jwk, JWSAlgorithm alg, JWSObject jws) {
         try {
-            if (jwk instanceof RSAKey rsa) {
+            if (JWSAlgorithm.PS256.equals(alg) && jwk instanceof RSAKey rsa) {
                 return new RSASSAVerifier(rsa.toRSAPublicKey());
             }
-            if (jwk instanceof ECKey ec && Curve.P_256.equals(ec.getCurve())) {
+            if (JWSAlgorithm.ES256.equals(alg) && jwk instanceof ECKey ec
+                    && Curve.P_256.equals(ec.getCurve())) {
                 return new ECDSAVerifier(ec.toECPublicKey());
             }
-            if (jwk instanceof OctetKeyPair okp && Curve.Ed25519.equals(okp.getCurve())) {
+            if (JWSAlgorithm.ES384.equals(alg) && jwk instanceof ECKey ec
+                    && Curve.P_384.equals(ec.getCurve())
+                    && jws.getSignature().decode().length == 96) {
+                return new ECDSAVerifier(ec.toECPublicKey());
+            }
+            if (JWSAlgorithm.EdDSA.equals(alg) && jwk instanceof OctetKeyPair okp
+                    && Curve.Ed25519.equals(okp.getCurve())) {
                 return new Ed25519Verifier(okp.toPublicJWK());
             }
         } catch (Exception e) {
             throw new AuthError("DPoP proof jwk is not a usable public key: " + e.getMessage());
         }
         throw new AuthError(
-                "DPoP proof key type is not permitted by CONTRACT.md §21.7.2 "
-                        + "(permitted: ES256, EdDSA, PS256)");
+                "DPoP proof algorithm and key type are not permitted by CONTRACT.md §21.7.2 "
+                        + "(permitted: PS256/RSA, ES256/P-256, ES384/P-384, EdDSA/Ed25519)");
     }
 
     /** The proof's {@code jwk} header member as raw JSON, for check 4. */

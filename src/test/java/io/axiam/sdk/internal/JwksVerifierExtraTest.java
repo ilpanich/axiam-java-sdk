@@ -60,7 +60,7 @@ class JwksVerifierExtraTest {
             String token = signEdDsa(signing, claims("tenant-a"));
 
             AuthError error = assertThrows(AuthError.class, () -> verifier.verifySignatureOnlyUnchecked(token));
-            org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("no matching EdDSA key"),
+            org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("no matching signing key"),
                     "expected a no-matching-key error, was: " + error.getMessage());
         }
     }

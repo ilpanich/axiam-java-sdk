@@ -87,7 +87,7 @@ class JwksVerifierLocalVerificationSetTest {
             AuthError e = assertThrows(
                     AuthError.class, () -> verifier.verifyAccessToken(unsignedAlgNoneToken(), TENANT));
 
-            assertTrue(e.getMessage().contains("only EdDSA is accepted"), e.getMessage());
+            assertTrue(e.getMessage().contains("only EdDSA and ES384 are accepted"), e.getMessage());
             assertEquals(0, fetches.get(), "alg:none must be rejected without consulting a key");
         }
     }
@@ -105,7 +105,7 @@ class JwksVerifierLocalVerificationSetTest {
 
             AuthError e = assertThrows(AuthError.class, () -> verifier.verifyAccessToken(hsToken, TENANT));
 
-            assertTrue(e.getMessage().contains("only EdDSA is accepted"), e.getMessage());
+            assertTrue(e.getMessage().contains("only EdDSA and ES384 are accepted"), e.getMessage());
             assertEquals(0, fetches.get(), "HS confusion must be rejected without consulting a key");
         }
     }

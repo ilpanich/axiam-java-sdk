@@ -9,7 +9,7 @@ public enum SetFailureReason {
     MALFORMED("malformed"),
     /** The header {@code typ} is not {@code secevent+jwt} / {@code application/secevent+jwt} (step 2). */
     INVALID_TYPE("invalid_type"),
-    /** {@code alg} not {@code EdDSA}, no key for {@code kid} after one refetch, or a bad signature (steps 3&ndash;5). */
+    /** {@code alg} not {@code EdDSA} or {@code ES384}, no key for {@code kid} after one refetch, or a bad signature (steps 3&ndash;5). */
     INVALID_KEY("invalid_key"),
     /** {@code iss} is not the configured issuer (step 6). */
     INVALID_ISSUER("invalid_issuer"),

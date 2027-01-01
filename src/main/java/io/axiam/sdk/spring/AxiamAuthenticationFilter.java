@@ -60,7 +60,7 @@ import java.util.function.Supplier;
  * apply the complete CONTRACT.md &sect;10.1 minimum local-verification set —
  * and it does so through the single
  * {@link JwksVerifier#verifyAccessToken(String, String)} entry point:
- * EdDSA-pinned signature before any key lookup, a <strong>required</strong>
+ * algorithm-pinned signature before any key lookup, a <strong>required</strong>
  * {@code exp} (an absent {@code exp} is a permanent credential and is
  * rejected), {@code nbf} when present, a <strong>required</strong>
  * {@code tenant_id} asserted against {@code configuredTenantId} (T-20-07 —
@@ -243,7 +243,7 @@ public final class AxiamAuthenticationFilter extends OncePerRequestFilter {
         Authentication authentication;
         try {
             // CONTRACT.md §10.1: applies every rule of the minimum local-verification
-            // set — EdDSA-pinned signature before key lookup, REQUIRED exp, nbf when
+            // set — algorithm-pinned signature before key lookup, REQUIRED exp, nbf when
             // present, REQUIRED tenant_id asserted against configuredTenantId, iss/aud
             // when the verifier's policy configures them, all under a bounded, named
             // clock skew — AND rule 9, the sender constraint (contract 1.51). This

@@ -1,0 +1,198 @@
+package io.axiam.sdk;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import io.axiam.sdk.errors.AuthError;
+import io.axiam.sdk.internal.DpopVerifier;
+import io.axiam.sdk.internal.JwksVerifier;
+import io.axiam.sdk.oidc.IdTokenValidator;
+import io.axiam.sdk.oidc.OidcConfiguration;
+import io.axiam.sdk.ssf.SetVerificationError;
+import io.axiam.sdk.ssf.SsfKeySource;
+import io.axiam.sdk.ssf.SsfReceiver;
+import io.axiam.sdk.ssf.SsfReceiverConfig;
+
+import okhttp3.mockwebserver.Dispatcher;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+/**
+ * CONTRACT.md &sect;34.21: every case of every group of {@code conformance-vectors.json} that binds
+ * this SDK, through its public entry points. An unknown group or {@code expect} fails the test. The
+ * keys of the file exist for tests only.
+ */
+class ConformanceVectorsTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final JsonNode VECTORS = load();
+
+    /** The groups this class or a sibling conformance test runs. */
+    private static final Set<String> HANDLED = Set.of("jws", "dpop_algorithms", "url_policy", "authz_limits",
+            "manifest_grants", "reactor_events", "management_ids", "second_factor", "introspection",
+            "possession", "revocation_feed", "guard_input", "mailed_links");
+
+    static JsonNode group(String name) {
+        return VECTORS.path("groups").path(name);
+    }
+
+    private static JsonNode load() {
+        try (InputStream in = ConformanceVectorsTest.class.getResourceAsStream("/conformance-vectors.json")) {
+            return JSON.readTree(in);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** {@code true} for {@code accept}, {@code false} for {@code refuse}; anything else fails. */
+    static boolean accepts(JsonNode testCase) {
+        String expect = testCase.path("expect").asText();
+        if (!expect.equals("accept") && !expect.equals("refuse")) {
+            throw new AssertionError("unknown expect: " + expect);
+        }
+        return expect.equals("accept");
+    }
+
+    @Test
+    void everyGroupIsKnown() {
+        Set<String> names = new TreeSet<>();
+        VECTORS.path("groups").fieldNames().forEachRemaining(names::add);
+        assertEquals(new TreeSet<>(HANDLED), names);
+    }
+
+    // ── jws ──────────────────────────────────────────────────────────────────
+
+    @TestFactory
+    Stream<DynamicTest> jws() {
+        JsonNode group = group("jws");
+        String issuer = group.path("issuer").asText();
+        Clock clock = Clock.fixed(Instant.ofEpochSecond(group.path("now").asLong()), ZoneOffset.UTC);
+        return stream(group, c -> {
+            String kind = c.path("kind").asText();
+            String token = c.path("token").asText();
+            try (MockWebServer server = jwksServer(c.path("jwks"))) {
+                String base = server.url("/").toString();
+                Runnable call = switch (kind) {
+                    case "access_token" -> () -> {
+                        try (JwksVerifier v = new JwksVerifier(base)) {
+                            v.verifySignatureOnlyUnchecked(token);
+                        }
+                    };
+                    case "id_token" -> () -> {
+                        try (JwksVerifier v = new JwksVerifier(base)) {
+                            IdTokenValidator.checkClaims(v.verifyForOidc(token), issuer,
+                                    group.path("audience").path("id_token").asText(),
+                                    group.path("nonce").asText(), null, clock.instant().getEpochSecond());
+                        }
+                    };
+                    case "logout_token" -> () -> {
+                        AxiamClient client = AxiamClient.builder(base, group.path("tenant_id").asText())
+                                .oidcClientId(group.path("audience").path("logout_token").asText())
+                                .build();
+                        client.logoutClock = clock;
+                        client.verifyLogoutToken(token, discovery(issuer, base));
+                    };
+                    case "set" -> () -> new SsfReceiver(
+                            AxiamClient.builder(base, group.path("tenant_id").asText()).build(),
+                            SsfReceiverConfig.builder(issuer, group.path("audience").path("set").asText(),
+                                    SsfKeySource.jwksUri(base + "oauth2/jwks")).clock(clock).build())
+                            .verifySet(token);
+                    default -> throw new AssertionError("unknown kind: " + kind);
+                };
+                if (accepts(c)) {
+                    call.run();
+                } else {
+                    Class<? extends RuntimeException> error =
+                            kind.equals("set") ? SetVerificationError.class : AuthError.class;
+                    assertThrows(error, call::run);
+                    if (c.path("why").asText().endsWith("no JWKS fetch")) {
+                        assertEquals(0, server.getRequestCount());
+                    }
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+    }
+
+    private static OidcConfiguration discovery(String issuer, String base) {
+        try {
+            return JSON.readValue("{\"issuer\":\"" + issuer + "\",\"authorization_endpoint\":\"" + base
+                    + "a\",\"token_endpoint\":\"" + base + "t\",\"jwks_uri\":\"" + base + "oauth2/jwks\","
+                    + "\"response_types_supported\":[],\"subject_types_supported\":[],"
+                    + "\"id_token_signing_alg_values_supported\":[],\"scopes_supported\":[],"
+                    + "\"token_endpoint_auth_methods_supported\":[],\"claims_supported\":[],"
+                    + "\"grant_types_supported\":[]}",
+                    OidcConfiguration.class);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static MockWebServer jwksServer(JsonNode jwks) throws IOException {
+        MockWebServer server = new MockWebServer();
+        server.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) {
+                return new MockResponse().setBody(jwks.toString());
+            }
+        });
+        server.start();
+        return server;
+    }
+
+    // ── dpop_algorithms ──────────────────────────────────────────────────────
+
+    @TestFactory
+    Stream<DynamicTest> dpopAlgorithms() {
+        JsonNode group = group("dpop_algorithms");
+        DpopVerifier.DpopRequest request = new DpopVerifier.DpopRequest(group.path("method").asText(),
+                group.path("url").asText(), group.path("access_token").asText(), null, DpopVerifier.IAT_LEEWAY,
+                Instant.ofEpochSecond(group.path("now").asLong()));
+        return stream(group, c -> {
+            Runnable call = () -> assertEquals(c.path("jkt").asText(), DpopVerifier.verifyProof(
+                    c.path("proof").asText(), request, new DpopVerifier.InMemoryJtiStore()));
+            if (accepts(c)) {
+                call.run();
+            } else {
+                assertThrows(AuthError.class, call::run);
+            }
+        });
+    }
+
+    private static Stream<DynamicTest> stream(JsonNode group, Consumer<JsonNode> test) {
+        List<DynamicTest> tests = new ArrayList<>();
+        int i = 0;
+        for (JsonNode c : group.path("cases")) {
+            String name = c.has("name") ? c.path("name").asText() : "#" + i;
+            i++;
+            tests.add(DynamicTest.dynamicTest(name, () -> test.accept(c)));
+        }
+        assertEquals(group.path("cases").size(), tests.size());
+        if (tests.isEmpty()) {
+            throw new AssertionError("a group with no case");
+        }
+        return tests.stream();
+    }
+}

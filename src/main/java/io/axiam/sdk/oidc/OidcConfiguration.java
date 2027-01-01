@@ -30,7 +30,7 @@ import java.util.List;
  * @param introspection_endpoint                   the RFC 7662 introspection endpoint used by {@code introspect}
  * @param response_types_supported                 OAuth2 {@code response_type} values the server supports
  * @param subject_types_supported                  subject identifier types the server supports
- * @param id_token_signing_alg_values_supported     ID-token signing algorithms the server advertises; informational only — CONTRACT.md &sect;12.4 rule 1 pins verification to {@code EdDSA} regardless of what appears here
+ * @param id_token_signing_alg_values_supported     ID-token signing algorithms the server advertises; informational only — CONTRACT.md &sect;12.4 rule 1 pins verification to {@code EdDSA} and {@code ES384} regardless of what appears here
  * @param scopes_supported                         scopes the server supports
  * @param token_endpoint_auth_methods_supported     client-authentication methods the token endpoint supports ({@code client_secret_post}, CONTRACT.md &sect;12.1 note 3)
  * @param claims_supported                         claims the server may include in an ID token
