@@ -176,6 +176,17 @@ class AuthzRequesterTest {
         }
     }
 
+    @Test
+    void aRequestAboveTheBrokerLimitIsRefusedBeforeItIsPublished() throws Exception {
+        FakeTransport transport = new FakeTransport();
+        try (AuthzRequester r = AuthzRequester.create(transport, TENANT, subkey(),
+                AuthzRequester.Options.defaults())) {
+            assertThrows(io.axiam.sdk.errors.ValidationError.class,
+                    () -> r.checkAsync(TENANT, "a".repeat(70_000), TENANT, null));
+            assertEquals(0, transport.published.size());
+        }
+    }
+
     private static AuthzRequester requester(AuthzRequester.Options options) throws Exception {
         return AuthzRequester.create(new FakeTransport(), TENANT, subkey(), options);
     }

@@ -17,6 +17,12 @@ Conformance to contract 1.77.
 
 ### Security
 
+- The reactor runtime checks an event's signature over the received bytes, refuses a body over 1 MiB
+  or nested over 128 levels before hashing it, decodes once with duplicate names refused, and settles
+  every delivery without requeue. A handler or listener is abandoned after `timeout_ms`; it runs on a
+  thread of its own, so thread-local context of the consumer thread is not visible to it. A UUID has
+  one spelling (§22.2, §22.3, §22.10, TA-42).
+- `AuthzRequester` refuses a request over 65536 bytes before signing it (§8).
 - The §28 guard exempts a path from authentication only when it is
   `/.well-known/oauth-protected-resource` or below it. Another `resourceMetadataUrl` is still
   announced in the challenge, but its path is no longer served without a credential.

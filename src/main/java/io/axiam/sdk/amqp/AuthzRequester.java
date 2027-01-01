@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
 
+import io.axiam.sdk.internal.LocalRefusal;
 import io.axiam.sdk.errors.NetworkError;
 
 import org.jspecify.annotations.Nullable;
@@ -120,6 +121,7 @@ public final class AuthzRequester implements AutoCloseable {
     private static final String SIGNATURE_MEMBER = ",\"hmac_signature\":\"";
     private static final int SIGNATURE_HEX_LENGTH = 64;
     private static final String MAC_ALGORITHM = "HmacSHA256";
+    private static final int MAX_BODY_BYTES = 65_536;
     private static final Pattern UUID_SHAPE =
             Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
@@ -561,6 +563,11 @@ public final class AuthzRequester implements AutoCloseable {
         appendString(sb, clock.instant().truncatedTo(ChronoUnit.SECONDS).toString());
         sb.append('}');
         byte[] canonical = sb.toString().getBytes(StandardCharsets.UTF_8);
+        // §8 (contract 1.77): the server dead-letters a larger body, so it is refused before signing
+        if (canonical.length + SIGNATURE_MEMBER.length() + 66 > MAX_BODY_BYTES) {
+            throw LocalRefusal.of("amqp.authz_request", "body",
+                    "the request is larger than 65536 bytes (CONTRACT.md §8)");
+        }
 
         String signature = HexFormat.of().formatHex(hmac(canonical));
         String wire = new String(canonical, StandardCharsets.UTF_8);

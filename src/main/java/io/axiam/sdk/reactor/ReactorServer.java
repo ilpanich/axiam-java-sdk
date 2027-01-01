@@ -1,7 +1,10 @@
 package io.axiam.sdk.reactor;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.CancelCallback;
 import com.rabbitmq.client.Channel;
@@ -14,11 +17,18 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -92,7 +102,10 @@ public final class ReactorServer implements AutoCloseable {
     /** The &sect;19 "method" label for an AMQP dispatch. */
     public static final String TELEMETRY_METHOD = "AMQP";
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = JsonMapper.builder()
+            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .build();
 
     private final ReactorServeOptions options;
     private final byte[] signingKey;
@@ -224,6 +237,11 @@ public final class ReactorServer implements AutoCloseable {
             inFlight.incrementAndGet();
             try {
                 handleDelivery(delivery);
+            } catch (Throwable failure) {
+                // §22.10 rule 5: nothing reaches the consumer loop. Only the failure's kind is logged.
+                options.logger().warn("axiam_sdk_reactor: delivery failed ({}); settled without requeue",
+                        failure.getClass().getSimpleName());
+                settleAfterFailure(delivery.getEnvelope().getDeliveryTag());
             } finally {
                 inFlight.decrementAndGet();
                 synchronized (drainLock) {
@@ -231,6 +249,38 @@ public final class ReactorServer implements AutoCloseable {
                 }
             }
         };
+    }
+
+    private void settleAfterFailure(long deliveryTag) {
+        try {
+            options.channel().basicNack(deliveryTag, false, false);
+        } catch (IOException | RuntimeException e) {
+            // the channel is gone: the broker takes the delivery back itself
+            options.logger().debug("axiam_sdk_reactor: nack failed ({})", e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Runs the handler on a thread of its own and waits at most {@code timeout_ms} for it
+     * (&sect;22.10 rule 6). An abandoned handler is interrupted; its later result is discarded.
+     */
+    private static <T> @Nullable T bounded(int timeoutMs, Callable<@Nullable T> work) throws Throwable {
+        FutureTask<@Nullable T> task = new FutureTask<>(work);
+        Thread thread = new Thread(task, "axiam-reactor-handler");
+        thread.setDaemon(true);
+        thread.start();
+        try {
+            return task.get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (ExecutionException e) {
+            throw e.getCause();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            task.cancel(true);
+            throw e;
+        } catch (TimeoutException e) {
+            task.cancel(true);
+            throw e;
+        }
     }
 
     private void handleDelivery(Delivery delivery) throws IOException {
@@ -263,17 +313,29 @@ public final class ReactorServer implements AutoCloseable {
 
         ReactorDecision decision;
         try {
-            if (options.listener() != null) {
+            ReactorListener listener = options.listener();
+            if (listener != null) {
                 // §22.5: a listener never publishes a reply, and the server never
                 // reads one. Observe and ack.
-                options.listener().observe(event);
+                bounded(event.timeoutMs(), () -> {
+                    listener.observe(event);
+                    return null;
+                });
                 emitEnd(hook, event, started, TelemetryEvent.Outcome.SUCCESS);
                 channel.basicAck(deliveryTag, false);
                 return;
             }
             ReactorHandler handler = options.handler();
-            decision = handler == null ? null : handler.handle(event);
-        } catch (RuntimeException | Error handlerFailure) {
+            decision = handler == null ? null : bounded(event.timeoutMs(), () -> handler.handle(event));
+        } catch (TimeoutException abandoned) {
+            options.logger().warn(
+                    "axiam_sdk_reactor: handler did not finish within {} ms for event={} correlation={}; "
+                            + "abandoning the reply",
+                    event.timeoutMs(), event.event(), event.correlationId());
+            emitEnd(hook, event, started, TelemetryEvent.Outcome.FAILURE);
+            channel.basicAck(deliveryTag, false);
+            return;
+        } catch (Throwable handlerFailure) {
             // §22.10 rule 2: no reply. The operator's failure_policy decides what
             // a crashed handler costs — an SDK that answers `allow` here has
             // overridden a fail_closed setting from inside the library.
@@ -349,14 +411,29 @@ public final class ReactorServer implements AutoCloseable {
      */
     private @Nullable ReactorEvent verifyAndDecode(byte[] body, Instant now, Delivery delivery) {
         String routingKey = delivery.getEnvelope().getRoutingKey();
+        // §22.3: size, depth, the ending and the MAC, then one decoding, then the fields.
+        if (!ReactorProtocol.withinLimits(body)) {
+            return reject(routingKey, "body too large or nested too deeply");
+        }
+        if (!ReactorProtocol.verifyEvent(signingKey, body)) {
+            // §8.4: the fact of failure and the routing context, never the
+            // received or expected MAC and never the key.
+            return reject(routingKey, "signature missing or invalid");
+        }
+
         JsonNode root;
         try {
-            root = MAPPER.readTree(body);
+            // Jackson's byte parser lets some malformed UTF-8 through: decode strictly first
+            root = MAPPER.readTree(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(body)).toString());
         } catch (IOException e) {
             return reject(routingKey, "body is not valid JSON");
         }
         if (root == null || !root.isObject()) {
             return reject(routingKey, "body is not a JSON object");
+        }
+        JsonNode payload = root.get("payload");
+        if (payload == null || !payload.isObject()) {
+            return reject(routingKey, "payload missing or not an object");
         }
 
         JsonNode keyVersionNode = root.get("key_version");
@@ -365,10 +442,14 @@ public final class ReactorServer implements AutoCloseable {
             return reject(routingKey, "key_version below the accepted floor");
         }
 
-        if (!ReactorProtocol.verifyEvent(signingKey, body)) {
-            // §8.4: the fact of failure and the routing context, never the
-            // received or expected MAC and never the key.
-            return reject(routingKey, "signature missing or invalid");
+        UUID tenantId = ReactorProtocol.parseUuid(text(root, "tenant_id"));
+        if (tenantId == null) {
+            return reject(routingKey, "tenant_id missing or malformed");
+        }
+        if (!tenantId.equals(options.tenantId())) {
+            // Cannot happen through a correctly declared queue, and is exactly
+            // the thing worth refusing anyway if it ever does.
+            return reject(routingKey, "event names a different tenant");
         }
 
         JsonNode issuedAtNode = root.get("issued_at");
@@ -385,24 +466,6 @@ public final class ReactorServer implements AutoCloseable {
             return reject(routingKey, "issued_at outside the freshness window");
         }
 
-        UUID nonce = ReactorProtocol.parseUuid(text(root, "nonce"));
-        if (nonce == null) {
-            return reject(routingKey, "nonce missing or malformed");
-        }
-        if (!nonceStore.observe(nonce.toString(), now)) {
-            return reject(routingKey, "nonce replay");
-        }
-
-        UUID tenantId = ReactorProtocol.parseUuid(text(root, "tenant_id"));
-        if (tenantId == null) {
-            return reject(routingKey, "tenant_id missing or malformed");
-        }
-        if (!tenantId.equals(options.tenantId())) {
-            // Cannot happen through a correctly declared queue, and is exactly
-            // the thing worth refusing anyway if it ever does.
-            return reject(routingKey, "event names a different tenant");
-        }
-
         UUID correlationId = ReactorProtocol.parseUuid(text(root, "correlation_id"));
         if (correlationId == null) {
             return reject(routingKey, "correlation_id missing or malformed");
@@ -413,16 +476,20 @@ public final class ReactorServer implements AutoCloseable {
             return reject(routingKey, "event missing");
         }
 
-        JsonNode payload = root.get("payload");
-        if (payload == null || !payload.isObject()) {
-            return reject(routingKey, "payload missing or not an object");
-        }
-
         JsonNode timeoutNode = root.get("timeout_ms");
         if (timeoutNode == null || !timeoutNode.canConvertToInt() || timeoutNode.asInt() <= 0) {
             return reject(routingKey, "timeout_ms missing or out of range");
         }
         int timeoutMs = Math.min(timeoutNode.asInt(), ReactorProtocol.CHAIN_CEILING_MS);
+
+        // last: only a message that passed everything else uses up its nonce
+        UUID nonce = ReactorProtocol.parseUuid(text(root, "nonce"));
+        if (nonce == null) {
+            return reject(routingKey, "nonce missing or malformed");
+        }
+        if (!nonceStore.observe(nonce.toString(), now)) {
+            return reject(routingKey, "nonce replay");
+        }
 
         return new ReactorEvent(tenantId, event, correlationId, payload, timeoutMs,
                 keyVersionNode.asInt(), nonce, issuedAt, now.plusMillis(timeoutMs));

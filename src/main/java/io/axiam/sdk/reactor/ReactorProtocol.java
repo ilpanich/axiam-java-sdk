@@ -15,7 +15,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
@@ -98,6 +100,15 @@ public final class ReactorProtocol {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String ALGO = "HmacSHA256";
     private static final String SIGNATURE_FIELD = "hmac_signature";
+    private static final byte[] SIGNATURE_MEMBER = ",\"hmac_signature\":\"".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] SIGNED_ENDING = ",\"hmac_signature\":null}".getBytes(StandardCharsets.US_ASCII);
+    private static final int SIGNATURE_HEX_LENGTH = 64;
+
+    /** The largest event body accepted (&sect;22.3). */
+    static final int MAX_BODY_BYTES = 1_048_576;
+
+    /** The deepest nesting accepted; the event object is level 1 (&sect;22.3). */
+    static final int MAX_DEPTH = 128;
 
     /**
      * Byte-order comparator for patch keys.
@@ -168,37 +179,71 @@ public final class ReactorProtocol {
     }
 
     /**
-     * Verifies an event's MAC under {@code signingKey}.
+     * Checks an event's signature over the <em>received</em> bytes (CONTRACT.md &sect;22.2,
+     * contract 1.77): the body is within {@value #MAX_BODY_BYTES} bytes and {@value #MAX_DEPTH}
+     * levels of nesting, ends in {@code ,"hmac_signature":"<64 lower-case hex>"}}, and the HMAC of
+     * the body with that value replaced by {@code null} equals those digits, compared in constant
+     * time. Nothing is decoded or serialized again.
      *
-     * <p>This checks the signature and nothing else. {@link ReactorServer}
-     * applies the full &sect;22.3 order around it — reject
-     * {@code key_version < 2}, verify the MAC, check freshness, check the nonce —
-     * and only then decodes the payload.
-     *
-     * <p>No body makes it throw: a malformed body, a missing or null signature, non-hex
-     * signature text and a wrong-length signature all verify as {@code false}.
-     * There is no accept-when-absent path.
-     *
-     * @param signingKey the tenant's derived AMQP subkey
-     * @param body       the raw delivery body
-     * @return {@code true} only when the MAC matches, compared in constant time
-     * @throws io.axiam.sdk.errors.ValidationError when {@code signingKey} is empty
+     * @param signingKey the tenant's AMQP subkey
+     * @param body       the delivery body
+     * @return whether the signature verifies
+     * @throws io.axiam.sdk.errors.ValidationError when the key is empty
      */
     public static boolean verifyEvent(byte[] signingKey, byte[] body) {
         LocalRefusal.requireSigningKey(signingKey, "reactor.verify_event");
-        try {
-            ObjectNode node = parseObject(body);
-            JsonNode sig = node.get(SIGNATURE_FIELD);
-            if (sig == null || sig.isNull() || !sig.isTextual()) {
-                return false;
-            }
-            byte[] presented = HexFormat.of().parseHex(sig.textValue());
-            node.putNull(SIGNATURE_FIELD);
-            byte[] computed = mac(signingKey, writeBytes(node));
-            return MessageDigest.isEqual(computed, presented);
-        } catch (RuntimeException e) {
+        return withinLimits(body) && signatureMatches(signingKey, body);
+    }
+
+    /** The limits applied before anything of a delivery is parsed or hashed (&sect;22.3). */
+    static boolean withinLimits(byte[] body) {
+        if (body.length > MAX_BODY_BYTES) {
             return false;
         }
+        int depth = 0;
+        boolean inString = false;
+        for (int i = 0; i < body.length; i++) {
+            byte b = body[i];
+            if (inString) {
+                if (b == '\\') {
+                    i++;
+                } else if (b == '"') {
+                    inString = false;
+                }
+            } else if (b == '"') {
+                inString = true;
+            } else if (b == '{' || b == '[') {
+                if (++depth > MAX_DEPTH) {
+                    return false;
+                }
+            } else if (b == '}' || b == ']') {
+                depth--;
+            }
+        }
+        return true;
+    }
+
+    private static boolean signatureMatches(byte[] signingKey, byte[] body) {
+        int suffix = SIGNATURE_MEMBER.length + SIGNATURE_HEX_LENGTH + 2;
+        int start = body.length - suffix;
+        if (start <= 0 || body[body.length - 2] != '"' || body[body.length - 1] != '}'
+                || !Arrays.equals(body, start, start + SIGNATURE_MEMBER.length,
+                        SIGNATURE_MEMBER, 0, SIGNATURE_MEMBER.length)) {
+            return false;
+        }
+        byte[] presented = new byte[SIGNATURE_HEX_LENGTH / 2];
+        for (int i = 0; i < SIGNATURE_HEX_LENGTH; i++) {
+            byte c = body[start + SIGNATURE_MEMBER.length + i];
+            int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+            if (digit < 0) {
+                return false;
+            }
+            presented[i / 2] = (byte) (presented[i / 2] << 4 | digit);
+        }
+        ByteArrayOutputStream signed = new ByteArrayOutputStream(start + SIGNED_ENDING.length);
+        signed.write(body, 0, start);
+        signed.writeBytes(SIGNED_ENDING);
+        return MessageDigest.isEqual(mac(signingKey, signed.toByteArray()), presented);
     }
 
     /**
@@ -387,12 +432,14 @@ public final class ReactorProtocol {
      * @param raw the text to parse; may be {@code null}
      * @return the UUID, or {@code null} when {@code raw} is absent or malformed
      */
+    /** A UUID in its one spelling, 8-4-4-4-12 hex digits; {@code UUID.fromString} takes others. */
     static @Nullable UUID parseUuid(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
         try {
-            return UUID.fromString(raw);
+            UUID parsed = UUID.fromString(raw);
+            return parsed.toString().equalsIgnoreCase(raw) ? parsed : null;
         } catch (IllegalArgumentException e) {
             return null;
         }
