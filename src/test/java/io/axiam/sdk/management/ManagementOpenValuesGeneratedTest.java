@@ -10,6 +10,7 @@ import io.axiam.sdk.management.models.AccountLockReportStatus;
 import io.axiam.sdk.management.models.ActorType;
 import io.axiam.sdk.management.models.AttestationMode;
 import io.axiam.sdk.management.models.AttributeSource;
+import io.axiam.sdk.management.models.AuditFindingKind;
 import io.axiam.sdk.management.models.AuditOutcome;
 import io.axiam.sdk.management.models.AuthnRequestParamsMode;
 import io.axiam.sdk.management.models.CertificateStatus;
@@ -53,6 +54,7 @@ import io.axiam.sdk.management.models.TemplateKind;
 import io.axiam.sdk.management.models.TemplateSource;
 import io.axiam.sdk.management.models.TenantKind;
 import io.axiam.sdk.management.models.TenantStatus;
+import io.axiam.sdk.management.models.TokenSigningAlg;
 import io.axiam.sdk.management.models.UnknownAaguidAction;
 import io.axiam.sdk.management.models.UnlockOutcome;
 import io.axiam.sdk.management.models.UserNameSource;
@@ -105,6 +107,13 @@ class ManagementOpenValuesGeneratedTest {
     void attributeSourceIsOpen() throws Exception {
         assertEquals(AttributeSource.USERNAME, JSON.readValue("\"username\"", AttributeSource.class));
         assertEquals(AttributeSource.UNKNOWN, JSON.readValue(UNLISTED, AttributeSource.class));
+    }
+
+    /** §27.11 rule 1 for AuditFindingKind. */
+    @Test
+    void auditFindingKindIsOpen() throws Exception {
+        assertEquals(AuditFindingKind.ROW_CHANGED, JSON.readValue("\"row_changed\"", AuditFindingKind.class));
+        assertEquals(AuditFindingKind.UNKNOWN, JSON.readValue(UNLISTED, AuditFindingKind.class));
     }
 
     /** §27.11 rule 1 for AuditOutcome. */
@@ -378,6 +387,13 @@ class ManagementOpenValuesGeneratedTest {
     void tenantStatusIsOpen() throws Exception {
         assertEquals(TenantStatus.ACTIVE, JSON.readValue("\"Active\"", TenantStatus.class));
         assertEquals(TenantStatus.UNKNOWN, JSON.readValue(UNLISTED, TenantStatus.class));
+    }
+
+    /** §27.11 rule 1 for TokenSigningAlg. */
+    @Test
+    void tokenSigningAlgIsOpen() throws Exception {
+        assertEquals(TokenSigningAlg.ED_DSA, JSON.readValue("\"EdDSA\"", TokenSigningAlg.class));
+        assertEquals(TokenSigningAlg.UNKNOWN, JSON.readValue(UNLISTED, TokenSigningAlg.class));
     }
 
     /** §27.11 rule 1 for UnknownAaguidAction. */

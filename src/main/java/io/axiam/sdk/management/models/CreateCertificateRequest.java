@@ -17,7 +17,8 @@ import java.util.UUID;
  *
  * @param certType the server's cert_type field
  * @param issuerCaId the server's issuer_ca_id field
- * @param keyAlgorithm the server's key_algorithm field
+ * @param keyAlgorithm {@code EcdsaP384} when omitted. {@code Ed25519} can still be chosen, but
+ *     NIST disallows it for new signatures after 2027-12-31.
  * @param metadata the server's metadata field
  * @param subject The certificate's common name, e.g. {@code device-001}: a bare name or one {@code
  *     CN=} component, at most 64 characters (RFC 5280 {@code ub-common-name}), printable — a control
@@ -35,18 +36,19 @@ import java.util.UUID;
  *     name a user of this tenant that has not been deleted or erased. A {@code metadata.user_id} in
  *     the same request must agree with it. Revoking the account's certificates — directory linking,
  *     deletion, erasure — matches on it.
- * @param validityDays Validity duration in days.
+ * @param validityDays Validity duration in days, at most the tenant's cap. Without it the tenant's
+ *     {@code default_cert_validity_days} applies, held to that cap.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record CreateCertificateRequest(
         @JsonProperty("cert_type") CertificateType certType,
         @JsonProperty("issuer_ca_id") UUID issuerCaId,
-        @JsonProperty("key_algorithm") KeyAlgorithm keyAlgorithm,
+        @JsonProperty("key_algorithm") @Nullable KeyAlgorithm keyAlgorithm,
         @JsonProperty("metadata") @Nullable JsonNode metadata,
         @JsonProperty("subject") String subject,
         @JsonProperty("subject_alt_names") @Nullable List<SubjectAltName> subjectAltNames,
         @JsonProperty("user_id") @Nullable String userId,
-        @JsonProperty("validity_days") Integer validityDays
+        @JsonProperty("validity_days") @Nullable Integer validityDays
 ) {
 }

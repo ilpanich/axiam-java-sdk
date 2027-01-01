@@ -594,14 +594,14 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     @Test
     void certificatesGenerate() throws Exception {
         mount("POST", "/api/v1/certificates", 201, "{\"cert_type\": \"User\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"issuer_ca_id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"metadata\": {}, \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"private_key_pem\": \"example\"}");
-        assertDoesNotThrow(() -> client.management().certificates().generate(new io.axiam.sdk.management.models.CreateCertificateRequest(io.axiam.sdk.management.models.CertificateType.USER, EXAMPLE_ID, io.axiam.sdk.management.models.KeyAlgorithm.RSA4096, null, "example", null, null, 1)));
+        assertDoesNotThrow(() -> client.management().certificates().generate(new io.axiam.sdk.management.models.CreateCertificateRequest(io.axiam.sdk.management.models.CertificateType.USER, EXAMPLE_ID, null, null, "example", null, null, null)));
     }
 
     /** Exercises certificates.sign_csr. */
     @Test
     void certificatesSignCsr() throws Exception {
         mount("POST", "/api/v1/certificates/sign-csr", 201, "{\"cert_type\": \"User\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"issuer_ca_id\": \"11111111-1111-4111-8111-111111111111\", \"key_algorithm\": \"Rsa4096\", \"metadata\": {}, \"not_after\": \"2026-08-26T00:00:00Z\", \"not_before\": \"2026-08-26T00:00:00Z\", \"public_cert_pem\": \"example\", \"status\": \"Active\", \"subject\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        assertDoesNotThrow(() -> client.management().certificates().signCsr(new io.axiam.sdk.management.models.SignCertificateCsrRequest(io.axiam.sdk.management.models.CertificateType.USER, "example", EXAMPLE_ID, null, null, null, 1)));
+        assertDoesNotThrow(() -> client.management().certificates().signCsr(new io.axiam.sdk.management.models.SignCertificateCsrRequest(io.axiam.sdk.management.models.CertificateType.USER, "example", EXAMPLE_ID, null, null, null, null)));
     }
 
     /** Exercises certificates.get. */
@@ -702,7 +702,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     @Test
     void pgpKeysGenerate() throws Exception {
         mount("POST", "/api/v1/pgp-keys", 201, "{\"algorithm\": \"Rsa4096\", \"created_at\": \"2026-08-26T00:00:00Z\", \"fingerprint\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"public_key_armored\": \"example\", \"purpose\": \"AuditSigning\", \"status\": \"Active\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        assertDoesNotThrow(() -> client.management().pgpKeys().generate(new io.axiam.sdk.management.models.CreatePgpKeyRequest(io.axiam.sdk.management.models.PgpKeyAlgorithm.RSA4096, "example", "example", io.axiam.sdk.management.models.PgpKeyPurpose.AUDIT_SIGNING)));
+        assertDoesNotThrow(() -> client.management().pgpKeys().generate(new io.axiam.sdk.management.models.CreatePgpKeyRequest(null, "example", "example", io.axiam.sdk.management.models.PgpKeyPurpose.AUDIT_SIGNING)));
     }
 
     /** Exercises pgp_keys.get. */
@@ -781,7 +781,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     @Test
     void oauth2ClientsCreate() throws Exception {
         mount("POST", "/api/v1/oauth2-clients", 201, "{\"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"grant_types\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"redirect_uris\": [], \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        assertDoesNotThrow(() -> client.management().oauth2Clients().create(new io.axiam.sdk.management.models.CreateOAuth2ClientRequest(null, null, null, null, null, null, null, null, null, null, null, java.util.List.of(), null, null, "example", null, null, java.util.List.of(), null, java.util.List.of(), null, null, null, null, null, null)));
+        assertDoesNotThrow(() -> client.management().oauth2Clients().create(new io.axiam.sdk.management.models.CreateOAuth2ClientRequest(null, null, null, null, null, null, null, null, null, null, null, java.util.List.of(), null, null, null, "example", null, null, java.util.List.of(), null, java.util.List.of(), null, null, null, null, null, null)));
     }
 
     /** Exercises oauth2_clients.get. */
@@ -795,7 +795,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     @Test
     void oauth2ClientsUpdate() throws Exception {
         mount("PUT", "/api/v1/oauth2-clients/" + EXAMPLE_ID + "", 200, "{\"allowed_resources\": [], \"authn_request_params\": \"ignore\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [], \"id\": \"11111111-1111-4111-8111-111111111111\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [], \"require_par\": true, \"scopes\": [], \"self_signed_tls_client_auth_thumbprints\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        assertDoesNotThrow(() -> client.management().oauth2Clients().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateOAuth2ClientRequest(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)));
+        assertDoesNotThrow(() -> client.management().oauth2Clients().update(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateOAuth2ClientRequest(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)));
     }
 
     /** Exercises oauth2_clients.delete. */
@@ -829,7 +829,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     /** Exercises federation.list_configs. */
     @Test
     void federationListConfigs() throws Exception {
-        mount("GET", "/api/v1/federation-configs", 200, "{\"items\": [{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
+        mount("GET", "/api/v1/federation-configs", 200, "{\"items\": [{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [], \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"shared_callback_url\": true, \"shared_callback_url_available\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}");
         assertDoesNotThrow(() -> client.management().federation().listConfigs(PageRequest.of(50)));
         assertDoesNotThrow(() -> client.management().federation().listConfigsAll(PageRequest.of(50)));
     }
@@ -837,22 +837,22 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     /** Exercises federation.create_config. */
     @Test
     void federationCreateConfig() throws Exception {
-        mount("POST", "/api/v1/federation-configs", 201, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        assertDoesNotThrow(() -> client.management().federation().createConfig(new io.axiam.sdk.management.models.CreateFederationConfigRequest(null, null, null, null, null, null, null, null, null, "example", io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, "example", "example", null, null, null, null, null, null, null)));
+        mount("POST", "/api/v1/federation-configs", 201, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [], \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"shared_callback_url\": true, \"shared_callback_url_available\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
+        assertDoesNotThrow(() -> client.management().federation().createConfig(new io.axiam.sdk.management.models.CreateFederationConfigRequest(null, null, null, null, null, null, null, null, null, "example", io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, null, null, "example", "example", null, null, null, null, null, null, null)));
     }
 
     /** Exercises federation.get_config. */
     @Test
     void federationGetConfig() throws Exception {
-        mount("GET", "/api/v1/federation-configs/" + EXAMPLE_ID + "", 200, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
+        mount("GET", "/api/v1/federation-configs/" + EXAMPLE_ID + "", 200, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [], \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"shared_callback_url\": true, \"shared_callback_url_available\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
         assertDoesNotThrow(() -> client.management().federation().getConfig(EXAMPLE_ID));
     }
 
     /** Exercises federation.update_config. */
     @Test
     void federationUpdateConfig() throws Exception {
-        mount("PUT", "/api/v1/federation-configs/" + EXAMPLE_ID + "", 200, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
-        assertDoesNotThrow(() -> client.management().federation().updateConfig(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateFederationConfigRequest(null, null, null, null, null, null, null, null, null, null, io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, null, null, null, null, null, null, null, null)));
+        mount("PUT", "/api/v1/federation-configs/" + EXAMPLE_ID + "", 200, "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [], \"allowed_issuer_tenants\": [], \"attribute_map\": null, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [], \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [], \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"manages_accounts\": true, \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"scopes\": [], \"shared_callback_url\": true, \"shared_callback_url_available\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_exchange\": {\"accepted_audiences\": [], \"allowed_client_ids\": [], \"enabled\": true, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\"}");
+        assertDoesNotThrow(() -> client.management().federation().updateConfig(EXAMPLE_ID, new io.axiam.sdk.management.models.UpdateFederationConfigRequest(null, null, null, null, null, null, null, null, null, null, io.axiam.sdk.Sensitive.of("example"), null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)));
     }
 
     /** Exercises federation.delete_config. */
@@ -880,14 +880,14 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     @Test
     void federationOidcAuthorize() throws Exception {
         mount("POST", "/api/v1/federation/oidc/authorize", 200, "{\"state\": \"example\", \"url\": \"example\"}");
-        assertDoesNotThrow(() -> client.management().federation().oidcAuthorize(new io.axiam.sdk.management.models.OidcAuthorizeRequest(EXAMPLE_ID, io.axiam.sdk.Sensitive.of("example"), "example", "example", null)));
+        assertDoesNotThrow(() -> client.management().federation().oidcAuthorize(new io.axiam.sdk.management.models.OidcAuthorizeRequest(EXAMPLE_ID, io.axiam.sdk.Sensitive.of("example"), null, "example", "example", null)));
     }
 
     /** Exercises federation.oidc_callback. */
     @Test
     void federationOidcCallback() throws Exception {
         mount("POST", "/api/v1/federation/oidc/callback", 200, "{\"external_account\": \"example\", \"federation_link_id\": \"11111111-1111-4111-8111-111111111111\", \"newly_provisioned\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}");
-        assertDoesNotThrow(() -> client.management().federation().oidcCallback(new io.axiam.sdk.management.models.OidcCallbackRequest("example", EXAMPLE_ID, "example", "example", "example")));
+        assertDoesNotThrow(() -> client.management().federation().oidcCallback(new io.axiam.sdk.management.models.OidcCallbackRequest(null, "example", EXAMPLE_ID, null, "example", "example", "example")));
     }
 
     /** Exercises notification_rules.list. */
@@ -1473,6 +1473,20 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
         assertDoesNotThrow(() -> client.management().audit().listSystemAll(null, null, null, null, null, null, PageRequest.of(50)));
     }
 
+    /** Exercises audit.verify. */
+    @Test
+    void auditVerify() throws Exception {
+        mount("GET", "/api/v1/audit-logs/verify", 200, "{\"batches_verified\": 1, \"findings\": [], \"rows_aged_out\": 1, \"rows_pending\": 1, \"rows_verified\": 1, \"signing_enabled\": true}");
+        assertDoesNotThrow(() -> client.management().audit().verify(null, null, null));
+    }
+
+    /** Exercises audit.verify_system. */
+    @Test
+    void auditVerifySystem() throws Exception {
+        mount("GET", "/api/v1/audit-logs/system/verify", 200, "{\"batches_verified\": 1, \"findings\": [], \"rows_aged_out\": 1, \"rows_pending\": 1, \"rows_verified\": 1, \"signing_enabled\": true}");
+        assertDoesNotThrow(() -> client.management().audit().verifySystem(null, null, null));
+    }
+
     /** Exercises privacy.request_export. */
     @Test
     void privacyRequestExport() throws Exception {
@@ -1519,7 +1533,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
     @Test
     void privacyGrantScopeConsent() throws Exception {
         mount("POST", "/api/v1/account/consents/oidc-scopes", 200, "");
-        assertDoesNotThrow(() -> client.management().privacy().grantScopeConsent(new io.axiam.sdk.management.models.GrantScopeConsent("example", java.util.List.of())));
+        assertDoesNotThrow(() -> client.management().privacy().grantScopeConsent(new io.axiam.sdk.management.models.GrantScopeConsent("example", null, java.util.List.of())));
     }
 
     /** Exercises privacy.withdraw_scope_consent. */
@@ -1570,6 +1584,8 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
         java.util.List<String> exercised = java.util.List.of(
                 "audit.list",
                 "audit.list_system",
+                "audit.verify",
+                "audit.verify_system",
                 "ca_certificates.generate",
                 "ca_certificates.generate_signing_ca",
                 "ca_certificates.get",
@@ -1784,7 +1800,7 @@ class ManagementSurfaceGeneratedTest extends ManagementTestBase {
                 "webhooks.get",
                 "webhooks.list",
                 "webhooks.update");
-        assertEquals(216, exercised.size(),
+        assertEquals(218, exercised.size(),
                 "the generated surface must reach every operation the registry declares");
         assertEquals(expectedSurface(), exercised,
                 "the generated surface and the registry must name the same operations");

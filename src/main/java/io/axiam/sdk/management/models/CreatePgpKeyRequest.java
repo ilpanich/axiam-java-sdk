@@ -6,11 +6,13 @@ package io.axiam.sdk.management.models;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The CreatePgpKeyRequest schema from the server's OpenAPI document.
  *
- * @param algorithm the server's algorithm field
+ * @param algorithm {@code Rsa4096} when omitted. {@code Ed25519} can still be chosen, but NIST
+ *     disallows it for new signatures after 2027-12-31.
  * @param email Email for the OpenPGP User ID.
  * @param name the server's name field
  * @param purpose the server's purpose field
@@ -18,7 +20,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record CreatePgpKeyRequest(
-        @JsonProperty("algorithm") PgpKeyAlgorithm algorithm,
+        @JsonProperty("algorithm") @Nullable PgpKeyAlgorithm algorithm,
         @JsonProperty("email") String email,
         @JsonProperty("name") String name,
         @JsonProperty("purpose") PgpKeyPurpose purpose

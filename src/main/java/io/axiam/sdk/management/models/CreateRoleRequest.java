@@ -11,7 +11,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * The CreateRoleRequest schema from the server's OpenAPI document.
  *
  * @param description the server's description field
- * @param isGlobal the server's is_global field
+ * @param isGlobal A global role applies to every resource, whatever resource its assignment names:
+ *     in the tenant it is assigned in and, assigned in the organization scope, in every tenant of the
+ *     organization that the assignment's {@code tenant_scope} admits.
  * @param name the server's name field
  */
 @JsonIgnoreProperties(ignoreUnknown = true)

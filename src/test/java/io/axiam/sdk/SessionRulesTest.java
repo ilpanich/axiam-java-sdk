@@ -311,7 +311,7 @@ class SessionRulesTest {
                 new Call("/api/v1/users/" + ORG + "/mfa-methods/totp", false,
                         () -> client.users().deleteMfaMethod(id, "totp", secret)),
                 new Call("/api/v1/federation/oidc/authorize", false, () -> client.federation().oidcAuthorize(
-                        new io.axiam.sdk.management.models.OidcAuthorizeRequest(id, secret, "n", CB, null))),
+                        new io.axiam.sdk.management.models.OidcAuthorizeRequest(id, secret, null, "n", CB, null))),
                 new Call("/api/v1/auth/mfa/confirm", false, () -> client.mfaConfirm("000000")),
                 new Call("/api/v1/auth/mfa/setup/enroll", false, () -> client.mfaSetupEnroll(secret)),
                 new Call("/api/v1/auth/webauthn/register/finish", false,

@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
  * and is omitted from the wire request entirely rather than sent as null (§27.4 rule 5). Use the
  * builder — a canonical constructor call full of nulls is not something a reader can check.
  *
- * @param action the server's action field
+ * @param action At most 256 bytes of UTF-8.
  * @param description the server's description field
  */
 @JsonIgnoreProperties(ignoreUnknown = true)

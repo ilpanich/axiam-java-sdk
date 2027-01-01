@@ -15,7 +15,8 @@ import java.util.UUID;
  *
  * @param issuerCaId An active signing CA the caller may issue from.
  * @param slot The slot to fill; it must be empty.
- * @param validityDays 1 to 730, default 365; never beyond the CA's own expiry.
+ * @param validityDays 1 to 730, default 365, both lowered by the tenant's certificate settings;
+ *     never beyond the CA's own expiry.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)

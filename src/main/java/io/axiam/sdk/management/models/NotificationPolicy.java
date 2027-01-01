@@ -10,8 +10,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 /**
  * Admin notification preferences.
  *
- * @param adminNotificationsEnabled Stored and returned by the settings API, but not read by the
- *     server: the tenant's notification rules decide what is mailed.
+ * @param adminNotificationsEnabled Whether the tenant's notification rules send mail.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)

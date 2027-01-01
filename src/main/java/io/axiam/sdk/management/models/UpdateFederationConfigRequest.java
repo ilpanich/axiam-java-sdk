@@ -43,6 +43,12 @@ import io.axiam.sdk.management.JsonNullable;
  * @param clientSecret the server's client_secret field -- SECRET: redacted from toString and from
  *     every JSON rendering except the one request body it is sent in
  * @param enabled the server's enabled field
+ * @param enforceIdpIssuer SAML only: {@code true} refuses responses with another issuer than
+ *     {@code idp_entity_id}, for a provider from before 1.10.0. It cannot be turned off again.
+ * @param extraAcsUrls SAML only: replaces the extra ACS URLs; see the create request.
+ * @param idpEntityId SAML only: the IdP's entity ID. Explicit {@code null} clears it, and the next
+ *     fetch of the metadata fills it again; omitted leaves it. A change is audited ({@code
+ *     federation.identity_source_changed}).
  * @param idpMetadataSigningCertPem SAML only: the IdP metadata signing certificate (#530).
  *     Explicit {@code null} clears it; omitted leaves it. Clearing it is audited ({@code
  *     federation.metadata_signing_cert_cleared}), and so is replacing it with a different certificate
@@ -64,6 +70,10 @@ import io.axiam.sdk.management.JsonNullable;
  *     absent, JsonNullable.ofNull() means it is JSON null
  * @param requirePkce Send PKCE on the authorization request.
  * @param scopes Scopes to request. Replaced wholesale; empty restores the per-kind default.
+ * @param sharedCallbackUrl Migration flag for a provider from before 1.10.0: {@code true} keeps
+ *     the callback URL such providers share, {@code false} moves this one to its own, which has to be
+ *     registered at the provider first. {@code true} is refused for a provider created since. A change
+ *     is audited ({@code federation.shared_callback_url_changed}).
  * @param tokenEndpoint OAuth2-variant token endpoint. Explicit {@code null} clears it. -- null is
  *     NOT absent here (§27.4 rule 5): a Java null means the member is absent, JsonNullable.ofNull()
  *     means it is JSON null
@@ -87,6 +97,9 @@ public record UpdateFederationConfigRequest(
         @JsonProperty("client_id") @Nullable String clientId,
         @JsonProperty("client_secret") @Nullable Sensitive clientSecret,
         @JsonProperty("enabled") @Nullable Boolean enabled,
+        @JsonProperty("enforce_idp_issuer") @Nullable Boolean enforceIdpIssuer,
+        @JsonProperty("extra_acs_urls") @Nullable List<String> extraAcsUrls,
+        @JsonProperty("idp_entity_id") @Nullable String idpEntityId,
         @JsonProperty("idp_metadata_signing_cert_pem") @Nullable JsonNullable<String> idpMetadataSigningCertPem,
         @JsonProperty("idp_signing_cert_pem") @Nullable JsonNullable<String> idpSigningCertPem,
         @JsonProperty("manages_accounts") @Nullable Boolean managesAccounts,
@@ -96,6 +109,7 @@ public record UpdateFederationConfigRequest(
         @JsonProperty("provider_slug") @Nullable JsonNullable<String> providerSlug,
         @JsonProperty("require_pkce") @Nullable Boolean requirePkce,
         @JsonProperty("scopes") @Nullable List<String> scopes,
+        @JsonProperty("shared_callback_url") @Nullable Boolean sharedCallbackUrl,
         @JsonProperty("token_endpoint") @Nullable JsonNullable<String> tokenEndpoint,
         @JsonProperty("token_exchange") @Nullable TokenExchangeTrustRequest tokenExchange,
         @JsonProperty("userinfo_endpoint") @Nullable JsonNullable<String> userinfoEndpoint
@@ -136,6 +150,9 @@ public record UpdateFederationConfigRequest(
         private @Nullable String clientId;
         private @Nullable Sensitive clientSecret;
         private @Nullable Boolean enabled;
+        private @Nullable Boolean enforceIdpIssuer;
+        private @Nullable List<String> extraAcsUrls;
+        private @Nullable String idpEntityId;
         private @Nullable JsonNullable<String> idpMetadataSigningCertPem;
         private @Nullable JsonNullable<String> idpSigningCertPem;
         private @Nullable Boolean managesAccounts;
@@ -145,6 +162,7 @@ public record UpdateFederationConfigRequest(
         private @Nullable JsonNullable<String> providerSlug;
         private @Nullable Boolean requirePkce;
         private @Nullable List<String> scopes;
+        private @Nullable Boolean sharedCallbackUrl;
         private @Nullable JsonNullable<String> tokenEndpoint;
         private @Nullable TokenExchangeTrustRequest tokenExchange;
         private @Nullable JsonNullable<String> userinfoEndpoint;
@@ -290,6 +308,39 @@ public record UpdateFederationConfigRequest(
         }
 
         /**
+         * Sets enforce_idp_issuer.
+         *
+         * @param enforceIdpIssuer the value to send
+         * @return this builder
+         */
+        public Builder enforceIdpIssuer(Boolean enforceIdpIssuer) {
+            this.enforceIdpIssuer = enforceIdpIssuer;
+            return this;
+        }
+
+        /**
+         * Sets extra_acs_urls.
+         *
+         * @param extraAcsUrls the value to send
+         * @return this builder
+         */
+        public Builder extraAcsUrls(List<String> extraAcsUrls) {
+            this.extraAcsUrls = extraAcsUrls;
+            return this;
+        }
+
+        /**
+         * Sets idp_entity_id.
+         *
+         * @param idpEntityId the value to send
+         * @return this builder
+         */
+        public Builder idpEntityId(String idpEntityId) {
+            this.idpEntityId = idpEntityId;
+            return this;
+        }
+
+        /**
          * Sets idp_metadata_signing_cert_pem, where null is a value: {@code null} here sends JSON
          * null, which clears the stored value (§27.4 rule 5). Not calling this leaves the member
          * absent, which keeps it.
@@ -397,6 +448,17 @@ public record UpdateFederationConfigRequest(
         }
 
         /**
+         * Sets shared_callback_url.
+         *
+         * @param sharedCallbackUrl the value to send
+         * @return this builder
+         */
+        public Builder sharedCallbackUrl(Boolean sharedCallbackUrl) {
+            this.sharedCallbackUrl = sharedCallbackUrl;
+            return this;
+        }
+
+        /**
          * Sets token_endpoint, where null is a value: {@code null} here sends JSON null, which
          * clears the stored value (§27.4 rule 5). Not calling this leaves the member absent, which
          * keeps it.
@@ -439,7 +501,7 @@ public record UpdateFederationConfigRequest(
          * @return a UpdateFederationConfigRequest carrying exactly the fields that were set
          */
         public UpdateFederationConfigRequest build() {
-            return new UpdateFederationConfigRequest(allowSha1Signatures, allowTenantInheritance, allowedAlgorithms, allowedIssuerTenants, appleKeyId, appleTeamId, attributeMap, authorizationEndpoint, buttonIcon, clientId, clientSecret, enabled, idpMetadataSigningCertPem, idpSigningCertPem, managesAccounts, metadataUrl, nativeLogin, provider, providerSlug, requirePkce, scopes, tokenEndpoint, tokenExchange, userinfoEndpoint);
+            return new UpdateFederationConfigRequest(allowSha1Signatures, allowTenantInheritance, allowedAlgorithms, allowedIssuerTenants, appleKeyId, appleTeamId, attributeMap, authorizationEndpoint, buttonIcon, clientId, clientSecret, enabled, enforceIdpIssuer, extraAcsUrls, idpEntityId, idpMetadataSigningCertPem, idpSigningCertPem, managesAccounts, metadataUrl, nativeLogin, provider, providerSlug, requirePkce, scopes, sharedCallbackUrl, tokenEndpoint, tokenExchange, userinfoEndpoint);
         }
     }
 }

@@ -31,10 +31,10 @@ import java.util.UUID;
  *     **refused on a {@code fapi2} client** at both this gate and the authorization endpoint — the two
  *     are different answers to the same question about what a request from this client means.
  * @param backchannelAuthenticationRequestSigningAlg G-7 — CIBA Core §4: {@code PS256}, {@code
- *     ES256} or {@code EdDSA}. When set, every backchannel authentication request must be a signed
- *     {@code request} JWT under this algorithm, verified against {@code jwks} or {@code jwks_uri}
- *     (exactly one is required; an inline {@code jwks} must hold a key of the algorithm). Required for
- *     a {@code fapi2} client holding the CIBA grant.
+ *     ES256}, {@code EdDSA} or {@code ES384}. When set, every backchannel authentication request must
+ *     be a signed {@code request} JWT under this algorithm, verified against {@code jwks} or {@code
+ *     jwks_uri} (exactly one is required; an inline {@code jwks} must hold a key of the algorithm).
+ *     Required for a {@code fapi2} client holding the CIBA grant.
  * @param backchannelClientNotificationEndpoint G-7 — CIBA Core §4: where a ping-mode client is
  *     notified. Required in ping mode and refused in poll mode; an absolute {@code https} URL held to
  *     the webhook address policy (no credentials, no fragment, no private, loopback or internal host).
@@ -74,6 +74,11 @@ import java.util.UUID;
  *     made single-use at the token endpoint by {@code jti} replay detection instead — see {@code
  *     docs/security-profiles.md}.
  * @param grantTypes Grant types this client is authorized to use.
+ * @param idTokenSignedResponseAlg #1109 — OIDC Dynamic Client Registration §2: the algorithm of
+ *     this client's ID and logout tokens, {@code EdDSA} or {@code ES384}. {@code 400} unless a key of
+ *     this deployment signs it ({@code id_token_signing_alg_values_supported}). Omit for the
+ *     deployment's own choice. When the deployment later stops signing it, the client's grants are
+ *     refused with {@code unauthorized_client}.
  * @param jwks RFC 7591 §2 — the client's public key set, inline, for {@code private_key_jwt}.
  *     Exactly one of {@code jwks} and {@code jwks_uri} may be set.
  * @param jwksUri RFC 7591 §2 — where the client publishes its public key set. Must be an absolute
@@ -128,6 +133,7 @@ public record CreateOAuth2ClientRequest(
         @JsonProperty("dpop_bound_access_tokens") @Nullable Boolean dpopBoundAccessTokens,
         @JsonProperty("dpop_require_nonce") @Nullable Boolean dpopRequireNonce,
         @JsonProperty("grant_types") List<String> grantTypes,
+        @JsonProperty("id_token_signed_response_alg") @Nullable String idTokenSignedResponseAlg,
         @JsonProperty("jwks") @Nullable String jwks,
         @JsonProperty("jwks_uri") @Nullable String jwksUri,
         @JsonProperty("name") String name,

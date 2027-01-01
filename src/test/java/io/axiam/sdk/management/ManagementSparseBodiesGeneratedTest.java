@@ -15,6 +15,7 @@ import io.axiam.sdk.management.models.ClientAuthMethod;
 import io.axiam.sdk.management.models.ClientProfile;
 import io.axiam.sdk.management.models.DirectoryKind;
 import io.axiam.sdk.management.models.EmailConfigOverride;
+import io.axiam.sdk.management.models.FactorProof;
 import io.axiam.sdk.management.models.FailurePolicy;
 import io.axiam.sdk.management.models.NativeLoginTrustRequest;
 import io.axiam.sdk.management.models.OAuth2Policy;
@@ -144,6 +145,24 @@ class ManagementSparseBodiesGeneratedTest {
                 .build(),
                 "enabled", "from_email", "from_name", "provider", "reply_to");
         assertKeys(EmailConfigOverride.builder().build());
+    }
+
+    /** §27.4 rule 5 for FactorProof: each setter sets exactly its own key. */
+    @Test
+    void factorProofSendsOnlyWhatWasSet() throws Exception {
+        assertKeys(FactorProof.builder()
+                .response(JSON.createObjectNode()).build(), "response");
+        assertKeys(FactorProof.builder()
+                .stateToken("example").build(), "state_token");
+        assertKeys(FactorProof.builder()
+                .totpCode("example").build(), "totp_code");
+        assertKeys(FactorProof.builder()
+                .response(JSON.createObjectNode())
+                .stateToken("example")
+                .totpCode("example")
+                .build(),
+                "response", "state_token", "totp_code");
+        assertKeys(FactorProof.builder().build());
     }
 
     /** §27.4 rule 5 for NativeLoginTrustRequest: each setter sets exactly its own key. */
@@ -456,6 +475,12 @@ class ManagementSparseBodiesGeneratedTest {
         assertKeys(UpdateFederationConfigRequest.builder()
                 .enabled(true).build(), "enabled");
         assertKeys(UpdateFederationConfigRequest.builder()
+                .enforceIdpIssuer(true).build(), "enforce_idp_issuer");
+        assertKeys(UpdateFederationConfigRequest.builder()
+                .extraAcsUrls(java.util.List.of()).build(), "extra_acs_urls");
+        assertKeys(UpdateFederationConfigRequest.builder()
+                .idpEntityId("example").build(), "idp_entity_id");
+        assertKeys(UpdateFederationConfigRequest.builder()
                 .idpMetadataSigningCertPem("example").build(), "idp_metadata_signing_cert_pem");
         assertKeys(UpdateFederationConfigRequest.builder()
                 .idpSigningCertPem("example").build(), "idp_signing_cert_pem");
@@ -473,6 +498,8 @@ class ManagementSparseBodiesGeneratedTest {
                 .requirePkce(true).build(), "require_pkce");
         assertKeys(UpdateFederationConfigRequest.builder()
                 .scopes(java.util.List.of()).build(), "scopes");
+        assertKeys(UpdateFederationConfigRequest.builder()
+                .sharedCallbackUrl(true).build(), "shared_callback_url");
         assertKeys(UpdateFederationConfigRequest.builder()
                 .tokenEndpoint("example").build(), "token_endpoint");
         assertKeys(UpdateFederationConfigRequest.builder()
@@ -492,6 +519,9 @@ class ManagementSparseBodiesGeneratedTest {
                 .clientId("example")
                 .clientSecret(Sensitive.of("example"))
                 .enabled(true)
+                .enforceIdpIssuer(true)
+                .extraAcsUrls(java.util.List.of())
+                .idpEntityId("example")
                 .idpMetadataSigningCertPem("example")
                 .idpSigningCertPem("example")
                 .managesAccounts(true)
@@ -501,6 +531,7 @@ class ManagementSparseBodiesGeneratedTest {
                 .providerSlug("example")
                 .requirePkce(true)
                 .scopes(java.util.List.of())
+                .sharedCallbackUrl(true)
                 .tokenEndpoint("example")
                 .tokenExchange(new TokenExchangeTrustRequest(null, null, null, null, null, null, null, null))
                 .userinfoEndpoint("example")
@@ -508,9 +539,10 @@ class ManagementSparseBodiesGeneratedTest {
                 "allow_sha1_signatures", "allow_tenant_inheritance", "allowed_algorithms",
                 "allowed_issuer_tenants", "apple_key_id", "apple_team_id", "attribute_map",
                 "authorization_endpoint", "button_icon", "client_id", "client_secret",
-                "enabled", "idp_metadata_signing_cert_pem", "idp_signing_cert_pem",
-                "manages_accounts", "metadata_url", "native_login", "provider",
-                "provider_slug", "require_pkce", "scopes", "token_endpoint", "token_exchange",
+                "enabled", "enforce_idp_issuer", "extra_acs_urls", "idp_entity_id",
+                "idp_metadata_signing_cert_pem", "idp_signing_cert_pem", "manages_accounts",
+                "metadata_url", "native_login", "provider", "provider_slug", "require_pkce",
+                "scopes", "shared_callback_url", "token_endpoint", "token_exchange",
                 "userinfo_endpoint");
         assertKeys(UpdateFederationConfigRequest.builder().build());
         assertExplicitNull(UpdateFederationConfigRequest.builder().appleKeyId(null).build(), "apple_key_id");
@@ -599,6 +631,8 @@ class ManagementSparseBodiesGeneratedTest {
         assertKeys(UpdateOAuth2ClientRequest.builder()
                 .grantTypes(java.util.List.of()).build(), "grant_types");
         assertKeys(UpdateOAuth2ClientRequest.builder()
+                .idTokenSignedResponseAlg("example").build(), "id_token_signed_response_alg");
+        assertKeys(UpdateOAuth2ClientRequest.builder()
                 .jwks("example").build(), "jwks");
         assertKeys(UpdateOAuth2ClientRequest.builder()
                 .jwksUri("example").build(), "jwks_uri");
@@ -639,6 +673,7 @@ class ManagementSparseBodiesGeneratedTest {
                 .dpopBoundAccessTokens(true)
                 .dpopRequireNonce(true)
                 .grantTypes(java.util.List.of())
+                .idTokenSignedResponseAlg("example")
                 .jwks("example")
                 .jwksUri("example")
                 .name("example")
@@ -658,8 +693,9 @@ class ManagementSparseBodiesGeneratedTest {
                 "backchannel_client_notification_endpoint", "backchannel_logout_uri",
                 "backchannel_token_delivery_mode", "backchannel_user_code_parameter",
                 "browser_sso", "default_idp", "dpop_bound_access_tokens", "dpop_require_nonce",
-                "grant_types", "jwks", "jwks_uri", "name", "post_logout_redirect_uris",
-                "profile", "redirect_uris", "require_par", "scopes", "self_signed_tls_client_auth_thumbprints",
+                "grant_types", "id_token_signed_response_alg", "jwks", "jwks_uri",
+                "name", "post_logout_redirect_uris", "profile", "redirect_uris",
+                "require_par", "scopes", "self_signed_tls_client_auth_thumbprints",
                 "tls_client_auth_san_dns", "tls_client_auth_san_uri", "tls_client_auth_subject_dn",
                 "tls_client_certificate_bound_access_tokens", "token_endpoint_auth_method");
         assertKeys(UpdateOAuth2ClientRequest.builder().build());
@@ -887,7 +923,7 @@ class ManagementSparseBodiesGeneratedTest {
     void everySparseBodyIsCovered() {
         long cases = java.util.Arrays.stream(ManagementSparseBodiesGeneratedTest.class.getDeclaredMethods())
                 .filter(m -> m.getName().endsWith("SendsOnlyWhatWasSet")).count();
-        assertEquals(23L, cases,
+        assertEquals(24L, cases,
                 "one case per sparse body the schema closure declares");
     }
 

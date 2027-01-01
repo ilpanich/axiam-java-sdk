@@ -6,14 +6,19 @@ package io.axiam.sdk.management.models;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.jspecify.annotations.Nullable;
 
 import java.util.UUID;
 
 /**
  * The OidcCallbackRequest schema from the server's OpenAPI document.
  *
+ * @param callbackConfigId The provider id at the end of the callback path the browser came back to
+ *     (T-65). Required when the provider has a callback URL of its own.
  * @param code Authorization code returned by the external IdP.
  * @param configId ID of the federation config used in the authorization request.
+ * @param iss The {@code iss} parameter of the provider's answer (RFC 9207), as received. Required
+ *     when the provider announces that it sends it.
  * @param nonce Client-supplied nonce (SECHRD-07/D-04: retained for backward compatibility with
  *     older callers, but IGNORED for verification — {@code expected_nonce} always comes from the
  *     server-side {@code FederationLoginState} row looked up via {@code state}, never from this
@@ -26,8 +31,10 @@ import java.util.UUID;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record OidcCallbackRequest(
+        @JsonProperty("callback_config_id") @Nullable UUID callbackConfigId,
         @JsonProperty("code") String code,
         @JsonProperty("config_id") UUID configId,
+        @JsonProperty("iss") @Nullable String iss,
         @JsonProperty("nonce") String nonce,
         @JsonProperty("redirect_uri") String redirectUri,
         @JsonProperty("state") String state

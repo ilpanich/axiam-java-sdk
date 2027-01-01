@@ -10,10 +10,10 @@ import com.fasterxml.jackson.annotation.JsonValue;
  * The JWS algorithm a CIBA client signs its authentication requests with (CIBA Core §4 {@code
  * backchannel_authentication_request_signing_alg}, §7.1.1).
  *
- * <p>Exactly the three algorithms AXIAM verifies on any client-signed JWT ({@code
- * axiam_oauth2::jose::PERMITTED_ALGORITHMS}): FAPI 2.0 §5.3.1.1's list. A registration naming
- * anything else — {@code RS256}, {@code HS256}, {@code none} — is refused rather than stored, so
- * no row can hold an algorithm the verifier would not honour (D-61).
+ * <p>Exactly the algorithms AXIAM verifies on any client-signed JWT ({@code
+ * axiam_oauth2::jose::PERMITTED_ALGORITHMS}): FAPI 2.0 §5.3.1.1's list and ES384. A registration
+ * naming anything else — {@code RS256}, {@code HS256}, {@code none} — is refused rather than
+ * stored, so no row can hold an algorithm the verifier would not honour (D-61).
  *
  * <p>The wire spelling is carried on each constant rather than derived from its name, because the
  * server's vocabulary is not uniformly cased and a derivation that worked for every value today
@@ -26,6 +26,8 @@ public enum CibaRequestSigningAlg {
     ES256("ES256"),
     /** The server's 'EdDSA' value. */
     ED_DSA("EdDSA"),
+    /** The server's 'ES384' value. */
+    ES384("ES384"),
     /**
      * A value this SDK's copy of the spec does not list.
      *

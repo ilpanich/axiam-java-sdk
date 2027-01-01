@@ -32,7 +32,7 @@ import java.util.UUID;
  *     whose key is held by {@code vault_pki} a {@code Server} request on this path is refused; use
  *     {@code POST /api/v1/certificates}.
  * @param userId See [{@code CreateCertificateRequest::user_id}].
- * @param validityDays Validity duration in days.
+ * @param validityDays See [{@code CreateCertificateRequest::validity_days}].
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -43,6 +43,6 @@ public record SignCertificateCsrRequest(
         @JsonProperty("metadata") @Nullable JsonNode metadata,
         @JsonProperty("subject_alt_names") @Nullable List<SubjectAltName> subjectAltNames,
         @JsonProperty("user_id") @Nullable String userId,
-        @JsonProperty("validity_days") Integer validityDays
+        @JsonProperty("validity_days") @Nullable Integer validityDays
 ) {
 }

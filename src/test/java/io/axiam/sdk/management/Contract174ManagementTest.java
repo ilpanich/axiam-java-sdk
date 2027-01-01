@@ -122,7 +122,7 @@ class Contract174ManagementTest extends ManagementTestBase {
     void oidcAuthorizeWrapsThePasswordAndDecodesTheServersState() throws Exception {
         Route route = mount("POST", "/api/v1/federation/oidc/authorize", 200,
                 "{\"state\":\"srv-state\",\"url\":\"https://idp.test/a\"}");
-        OidcAuthorizeRequest request = new OidcAuthorizeRequest(EXAMPLE_ID, Sensitive.of(PASSWORD),
+        OidcAuthorizeRequest request = new OidcAuthorizeRequest(EXAMPLE_ID, Sensitive.of(PASSWORD), null,
                 "n", "https://app.test/cb", null);
         assertFalse(request.toString().contains(PASSWORD));
 
@@ -140,7 +140,7 @@ class Contract174ManagementTest extends ManagementTestBase {
                 "{\"external_account\":\"****1234\",\"federation_link_id\":\"" + EXAMPLE_ID
                         + "\",\"newly_provisioned\":false,\"user_id\":\"" + EXAMPLE_ID + "\"}");
         var response = client.management().federation().oidcCallback(
-                new io.axiam.sdk.management.models.OidcCallbackRequest("c", EXAMPLE_ID, "n", "r", "s"));
+                new io.axiam.sdk.management.models.OidcCallbackRequest(null, "c", EXAMPLE_ID, null, "n", "r", "s"));
         assertEquals("****1234", response.externalAccount());
         assertFalse(response.newlyProvisioned());
     }

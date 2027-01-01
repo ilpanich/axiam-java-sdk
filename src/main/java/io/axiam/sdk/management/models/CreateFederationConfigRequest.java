@@ -39,6 +39,11 @@ import io.axiam.sdk.Sensitive;
  * @param clientId OAuth2 client ID registered with the external IdP.
  * @param clientSecret OAuth2 client secret registered with the external IdP. -- SECRET: redacted
  *     from toString and from every JSON rendering except the one request body it is sent in
+ * @param extraAcsUrls SAML only: Assertion Consumer Service URLs outside AXIAM that the signed-in
+ *     link ({@code /api/v1/federation/saml/authn-request}) may use, compared exactly. The server's own
+ *     ACS URL needs no entry.
+ * @param idpEntityId SAML only: the IdP's entity ID, which the {@code Issuer} of its responses has
+ *     to equal. Omitted, it is taken from the metadata at the first sign-in.
  * @param idpMetadataSigningCertPem SAML only: the PEM certificate the IdP signs its metadata
  *     document with (#530). When set, the metadata must carry one SHA-2 signature on its {@code
  *     EntityDescriptor} root that verifies against it, or no sign-in starts. Omitted: the metadata is
@@ -81,6 +86,8 @@ public record CreateFederationConfigRequest(
         @JsonProperty("button_icon") @Nullable String buttonIcon,
         @JsonProperty("client_id") String clientId,
         @JsonProperty("client_secret") Sensitive clientSecret,
+        @JsonProperty("extra_acs_urls") @Nullable List<String> extraAcsUrls,
+        @JsonProperty("idp_entity_id") @Nullable String idpEntityId,
         @JsonProperty("idp_metadata_signing_cert_pem") @Nullable String idpMetadataSigningCertPem,
         @JsonProperty("idp_signing_cert_pem") @Nullable String idpSigningCertPem,
         @JsonProperty("manages_accounts") @Nullable Boolean managesAccounts,

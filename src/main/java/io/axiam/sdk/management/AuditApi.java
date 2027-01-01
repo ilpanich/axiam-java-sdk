@@ -138,4 +138,54 @@ public final class AuditApi {
         return ManagementSupport.collectPages(start, p -> listSystem(actorId, action, outcome, resourceId, from, to, p));
     }
 
+    /**
+     * Issues GET /api/v1/audit-logs/verify.
+     *
+     * @param from the optional from query filter, or null to omit it
+     * @param to the optional to query filter, or null to omit it
+     * @param cursor the optional cursor query filter, or null to omit it
+     * @return the server's response
+     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
+     * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
+     * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
+     * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
+     *     status
+     */
+    public io.axiam.sdk.management.models.AuditVerification verify(@Nullable String from, @Nullable String to, @Nullable String cursor) {
+        final String operation = "audit.verify";
+        Map<String, @Nullable String> query = new LinkedHashMap<>();
+        query.put("from", from);
+        query.put("to", to);
+        query.put("cursor", cursor);
+        JsonNode node = transport.send(operation, "GET",
+                "/api/v1/audit-logs/verify", "/api/v1/audit-logs/verify", query, null);
+        return ManagementSupport.convert(node, io.axiam.sdk.management.models.AuditVerification.class, operation);
+    }
+
+    /**
+     * Issues GET /api/v1/audit-logs/system/verify.
+     *
+     * @param from the optional from query filter, or null to omit it
+     * @param to the optional to query filter, or null to omit it
+     * @param cursor the optional cursor query filter, or null to omit it
+     * @return the server's response
+     * @throws io.axiam.sdk.errors.AuthError if there is no active session (§27.4 rule 1)
+     * @throws io.axiam.sdk.errors.NotFoundError if the server answers 404
+     * @throws io.axiam.sdk.errors.ConflictError if the server answers 409
+     * @throws io.axiam.sdk.errors.ValidationError if the server answers 400 or 422
+     * @throws io.axiam.sdk.errors.NetworkError on a transport failure or any other unsuccessful
+     *     status
+     */
+    public io.axiam.sdk.management.models.AuditVerification verifySystem(@Nullable String from, @Nullable String to, @Nullable String cursor) {
+        final String operation = "audit.verify_system";
+        Map<String, @Nullable String> query = new LinkedHashMap<>();
+        query.put("from", from);
+        query.put("to", to);
+        query.put("cursor", cursor);
+        JsonNode node = transport.send(operation, "GET",
+                "/api/v1/audit-logs/system/verify", "/api/v1/audit-logs/system/verify", query, null);
+        return ManagementSupport.convert(node, io.axiam.sdk.management.models.AuditVerification.class, operation);
+    }
+
 }

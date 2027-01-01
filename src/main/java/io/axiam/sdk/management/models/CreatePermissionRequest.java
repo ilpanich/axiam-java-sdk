@@ -10,7 +10,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 /**
  * The CreatePermissionRequest schema from the server's OpenAPI document.
  *
- * @param action the server's action field
+ * @param action At most 256 bytes of UTF-8.
  * @param description the server's description field
  */
 @JsonIgnoreProperties(ignoreUnknown = true)

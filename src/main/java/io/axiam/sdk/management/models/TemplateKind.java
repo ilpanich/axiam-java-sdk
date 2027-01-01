@@ -38,6 +38,8 @@ public enum TemplateKind {
     FEDERATION_UNLINKED("federation_unlinked"),
     /** The server's 'password_changed' value. */
     PASSWORD_CHANGED("password_changed"),
+    /** The server's 'sign_in_factor_changed' value. */
+    SIGN_IN_FACTOR_CHANGED("sign_in_factor_changed"),
     /**
      * A value this SDK's copy of the spec does not list.
      *

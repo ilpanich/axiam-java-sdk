@@ -13,8 +13,10 @@ import java.util.List;
 /**
  * Certificate issuance constraints.
  *
- * @param defaultCertValidityDays the server's default_cert_validity_days field
- * @param maxCertValidityDays the server's max_cert_validity_days field
+ * @param defaultCertValidityDays Validity of a certificate whose request names none, held to the
+ *     cap.
+ * @param maxCertValidityDays The longest validity an issued certificate may have; it only lowers
+ *     the deployment's ceiling.
  * @param serverCertAllowedNames The names a {@code Server} certificate may be issued for (S-7,
  *     DF-001): DNS suffixes ({@code .lakeside.internal}, strictly below), exact hosts ({@code
  *     lakeside.internal}) and IP prefixes ({@code 10.0.0.0/8}, {@code fd00::/8}). See [{@code

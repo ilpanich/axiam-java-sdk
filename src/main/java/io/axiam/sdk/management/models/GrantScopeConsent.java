@@ -6,6 +6,7 @@ package io.axiam.sdk.management.models;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 
@@ -13,6 +14,8 @@ import java.util.List;
  * Body for recording an OIDC scope-release consent.
  *
  * @param clientId The relying party the claims would be released to.
+ * @param resource The RFC 8707 {@code resource} of the authorization request, if it names one.
+ *     Recorded for a self-registered client only, whose consent covers that target and no other.
  * @param scopes The sensitive scopes being consented to. Order does not matter; the record is
  *     written in the canonical order so that the same consent has one name.
  */
@@ -20,6 +23,7 @@ import java.util.List;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record GrantScopeConsent(
         @JsonProperty("client_id") String clientId,
+        @JsonProperty("resource") @Nullable String resource,
         @JsonProperty("scopes") List<String> scopes
 ) {
 }

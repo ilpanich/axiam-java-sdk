@@ -35,6 +35,7 @@ import java.util.UUID;
  * @param dpopBoundAccessTokens the server's dpop_bound_access_tokens field
  * @param dpopRequireNonce the server's dpop_require_nonce field
  * @param grantTypes the server's grant_types field
+ * @param idTokenSignedResponseAlg #1109 — see the create DTO. {@code ""} clears.
  * @param jwks X5.1 — see the create DTO. {@code Some("")} clears, so a client can be migrated from
  *     an inline key set to a published one.
  * @param jwksUri X5.1 — see the create DTO. {@code Some("")} clears.
@@ -71,6 +72,7 @@ public record UpdateOAuth2ClientRequest(
         @JsonProperty("dpop_bound_access_tokens") @Nullable Boolean dpopBoundAccessTokens,
         @JsonProperty("dpop_require_nonce") @Nullable Boolean dpopRequireNonce,
         @JsonProperty("grant_types") @Nullable List<String> grantTypes,
+        @JsonProperty("id_token_signed_response_alg") @Nullable String idTokenSignedResponseAlg,
         @JsonProperty("jwks") @Nullable String jwks,
         @JsonProperty("jwks_uri") @Nullable String jwksUri,
         @JsonProperty("name") @Nullable String name,
@@ -122,6 +124,7 @@ public record UpdateOAuth2ClientRequest(
         private @Nullable Boolean dpopBoundAccessTokens;
         private @Nullable Boolean dpopRequireNonce;
         private @Nullable List<String> grantTypes;
+        private @Nullable String idTokenSignedResponseAlg;
         private @Nullable String jwks;
         private @Nullable String jwksUri;
         private @Nullable String name;
@@ -266,6 +269,17 @@ public record UpdateOAuth2ClientRequest(
          */
         public Builder grantTypes(List<String> grantTypes) {
             this.grantTypes = grantTypes;
+            return this;
+        }
+
+        /**
+         * Sets id_token_signed_response_alg.
+         *
+         * @param idTokenSignedResponseAlg the value to send
+         * @return this builder
+         */
+        public Builder idTokenSignedResponseAlg(String idTokenSignedResponseAlg) {
+            this.idTokenSignedResponseAlg = idTokenSignedResponseAlg;
             return this;
         }
 
@@ -429,7 +443,7 @@ public record UpdateOAuth2ClientRequest(
          * @return a UpdateOAuth2ClientRequest carrying exactly the fields that were set
          */
         public UpdateOAuth2ClientRequest build() {
-            return new UpdateOAuth2ClientRequest(allowedResources, authnRequestParams, backchannelAuthenticationRequestSigningAlg, backchannelClientNotificationEndpoint, backchannelLogoutUri, backchannelTokenDeliveryMode, backchannelUserCodeParameter, browserSso, defaultIdp, dpopBoundAccessTokens, dpopRequireNonce, grantTypes, jwks, jwksUri, name, postLogoutRedirectUris, profile, redirectUris, requirePar, scopes, selfSignedTlsClientAuthThumbprints, tlsClientAuthSanDns, tlsClientAuthSanUri, tlsClientAuthSubjectDn, tlsClientCertificateBoundAccessTokens, tokenEndpointAuthMethod);
+            return new UpdateOAuth2ClientRequest(allowedResources, authnRequestParams, backchannelAuthenticationRequestSigningAlg, backchannelClientNotificationEndpoint, backchannelLogoutUri, backchannelTokenDeliveryMode, backchannelUserCodeParameter, browserSso, defaultIdp, dpopBoundAccessTokens, dpopRequireNonce, grantTypes, idTokenSignedResponseAlg, jwks, jwksUri, name, postLogoutRedirectUris, profile, redirectUris, requirePar, scopes, selfSignedTlsClientAuthThumbprints, tlsClientAuthSanDns, tlsClientAuthSanUri, tlsClientAuthSubjectDn, tlsClientCertificateBoundAccessTokens, tokenEndpointAuthMethod);
         }
     }
 }

@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * builder — a canonical constructor call full of nulls is not something a reader can check.
  *
  * @param description the server's description field
- * @param name the server's name field
+ * @param name At most 256 bytes of UTF-8.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)

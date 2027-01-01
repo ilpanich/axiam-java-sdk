@@ -16,7 +16,8 @@ import org.jspecify.annotations.Nullable;
  * builder — a canonical constructor call full of nulls is not something a reader can check.
  *
  * @param description the server's description field
- * @param isGlobal the server's is_global field
+ * @param isGlobal Whether the role is global: see [{@code Role::is_global}]. It reaches every
+ *     tenant of the organization when assigned in the organization scope.
  * @param name the server's name field
  */
 @JsonIgnoreProperties(ignoreUnknown = true)

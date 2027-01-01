@@ -33,10 +33,14 @@ import java.util.UUID;
  * @param effectiveScopes The per-kind default that an empty {@code scopes} resolves to. Returned
  *     so the admin UI can show what will actually be requested without duplicating the table.
  * @param enabled the server's enabled field
+ * @param enforceIdpIssuer SAML only: whether a response with another issuer is refused. {@code
+ *     false} for a provider from before 1.10.0 until it is turned on.
+ * @param extraAcsUrls SAML only: the ACS URLs outside AXIAM the signed-in link may use.
  * @param hasBundledMark Whether AXIAM ships this provider's own mark. When true the button uses it
  *     and {@code button_icon} is refused; when false the button reads "Sign in with &lt;provider&gt;"
  *     and may carry a custom icon.
  * @param id the server's id field
+ * @param idpEntityId SAML only: the IdP's entity ID; {@code null} until the metadata was fetched.
  * @param idpMetadataSigningCertPem SAML only: the certificate the IdP's metadata must be signed
  *     with (#530); {@code null} when the metadata is not signature-checked.
  * @param managesAccounts Whether the provider manages its accounts: the people linked to it change
@@ -55,6 +59,9 @@ import java.util.UUID;
  * @param providerSlug Operator-chosen identifier for a {@code generic_*} kind.
  * @param scopes Scopes as stored. Empty means "use the per-kind default"; see {@code
  *     effective_scopes}.
+ * @param sharedCallbackUrl Whether the provider returns the browser to the callback URL that
+ *     providers from before 1.10.0 share, instead of to its own.
+ * @param sharedCallbackUrlAvailable Whether {@code shared_callback_url} may be turned on.
  * @param tenantId the server's tenant_id field
  * @param tokenEndpoint OAuth2-variant token endpoint.
  * @param tokenExchange X4 external token-exchange trust.
@@ -77,8 +84,11 @@ public record FederationConfigResponse(
         @JsonProperty("created_at") OffsetDateTime createdAt,
         @JsonProperty("effective_scopes") List<String> effectiveScopes,
         @JsonProperty("enabled") Boolean enabled,
+        @JsonProperty("enforce_idp_issuer") Boolean enforceIdpIssuer,
+        @JsonProperty("extra_acs_urls") List<String> extraAcsUrls,
         @JsonProperty("has_bundled_mark") Boolean hasBundledMark,
         @JsonProperty("id") UUID id,
+        @JsonProperty("idp_entity_id") @Nullable String idpEntityId,
         @JsonProperty("idp_metadata_signing_cert_pem") @Nullable String idpMetadataSigningCertPem,
         @JsonProperty("manages_accounts") boolean managesAccounts,
         @JsonProperty("metadata_url") @Nullable String metadataUrl,
@@ -90,6 +100,8 @@ public record FederationConfigResponse(
         @JsonProperty("provider_kind") String providerKind,
         @JsonProperty("provider_slug") @Nullable String providerSlug,
         @JsonProperty("scopes") List<String> scopes,
+        @JsonProperty("shared_callback_url") Boolean sharedCallbackUrl,
+        @JsonProperty("shared_callback_url_available") Boolean sharedCallbackUrlAvailable,
         @JsonProperty("tenant_id") UUID tenantId,
         @JsonProperty("token_endpoint") @Nullable String tokenEndpoint,
         @JsonProperty("token_exchange") TokenExchangeTrustResponse tokenExchange,

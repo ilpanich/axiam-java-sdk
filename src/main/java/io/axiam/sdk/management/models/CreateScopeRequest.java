@@ -11,7 +11,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * The CreateScopeRequest schema from the server's OpenAPI document.
  *
  * @param description the server's description field
- * @param name the server's name field
+ * @param name At most 256 bytes of UTF-8.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)

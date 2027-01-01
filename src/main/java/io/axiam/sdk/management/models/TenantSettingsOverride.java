@@ -17,10 +17,9 @@ import java.util.List;
  * and is omitted from the wire request entirely rather than sent as null (§27.4 rule 5). Use the
  * builder — a canonical constructor call full of nulls is not something a reader can check.
  *
- * @param accessTokenLifetimeSecs Stored and returned by the settings API, but not read by the
- *     server: the deployment's {@code AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS} applies.
- * @param adminNotificationsEnabled Stored and returned by the settings API, but not read by the
- *     server: the tenant's notification rules decide what is mailed.
+ * @param accessTokenLifetimeSecs Lifetime of new access tokens, at least 60 seconds and never
+ *     above the deployment's {@code AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS}.
+ * @param adminNotificationsEnabled Whether the tenant's notification rules send mail.
  * @param cimd the server's cimd field
  * @param dcrAllowedRedirectHosts the server's dcr_allowed_redirect_hosts field
  * @param dcrAllowedScopes the server's dcr_allowed_scopes field
@@ -31,12 +30,11 @@ import java.util.List;
  *     against the baseline and never clamped — see [{@code OidcPolicy}].
  * @param deletionGracePeriodDays the server's deletion_grace_period_days field
  * @param dynamicRegistration the server's dynamic_registration field
- * @param emailVerificationGracePeriodHours Stored and returned by the settings API, but not read
- *     by the server: the deployment's {@code AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS}
- *     applies.
- * @param emailVerificationRequired Stored and returned by the settings API, but not read by the
- *     server: password sign-in refuses an unverified account after the deployment's {@code
- *     AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS}, whatever this says.
+ * @param emailVerificationGracePeriodHours Hours an unverified account may still sign in with a
+ *     password, never above the deployment's {@code
+ *     AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS}.
+ * @param emailVerificationRequired Whether password sign-in refuses an unverified account once the
+ *     grace period has passed.
  * @param externalClientAllowedResources the server's external_client_allowed_resources field
  * @param hibpCheckEnabled the server's hibp_check_enabled field
  * @param lockoutBackoffMultiplier the server's lockout_backoff_multiplier field
@@ -44,8 +42,8 @@ import java.util.List;
  * @param maxCertValidityDays the server's max_cert_validity_days field
  * @param maxFailedLoginAttempts the server's max_failed_login_attempts field
  * @param maxLockoutDurationSecs the server's max_lockout_duration_secs field
- * @param mfaChallengeLifetimeSecs Stored and returned by the settings API, but not read by the
- *     server: the deployment's {@code AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS} applies.
+ * @param mfaChallengeLifetimeSecs Lifetime of MFA and WebAuthn challenges, at least 60 seconds and
+ *     never above the deployment's {@code AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS}.
  * @param mfaEnforced the server's mfa_enforced field
  * @param minLength the server's min_length field
  * @param opaqueKsf the server's opaque_ksf field
@@ -53,8 +51,8 @@ import java.util.List;
  * @param opaqueSuite the server's opaque_suite field
  * @param passwordHistoryCount the server's password_history_count field
  * @param refreshReuseResponse the server's refresh_reuse_response field
- * @param refreshTokenLifetimeSecs Stored and returned by the settings API, but not read by the
- *     server: the deployment's {@code AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS} applies.
+ * @param refreshTokenLifetimeSecs Lifetime of new refresh tokens and sessions, at least 60 seconds
+ *     and never above the deployment's {@code AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS}.
  * @param requireDigits the server's require_digits field
  * @param requireLowercase the server's require_lowercase field
  * @param requireSymbols the server's require_symbols field

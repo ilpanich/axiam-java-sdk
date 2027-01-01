@@ -16,7 +16,9 @@ import java.util.UUID;
  * @param createdAt the server's created_at field
  * @param description the server's description field
  * @param id the server's id field
- * @param isGlobal Global roles grant permissions across all resources.
+ * @param isGlobal A global role applies to every resource, whatever resource its assignment names:
+ *     in the tenant it is assigned in and, assigned in the organization scope, in every tenant of the
+ *     organization that the assignment's {@code tenant_scope} admits.
  * @param name the server's name field
  * @param tenantId the server's tenant_id field
  * @param updatedAt the server's updated_at field

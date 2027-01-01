@@ -34,6 +34,7 @@ import java.util.UUID;
  * @param dpopRequireNonce the server's dpop_require_nonce field
  * @param grantTypes the server's grant_types field
  * @param id the server's id field
+ * @param idTokenSignedResponseAlg the server's id_token_signed_response_alg field
  * @param jwks X5.1 — echoed so an operator can confirm which key source is registered. The
  *     document itself is public key material, so returning it leaks nothing; a {@code jwks_uri} is
  *     likewise public by construction.
@@ -84,6 +85,7 @@ public record OAuth2ClientResponse(
         @JsonProperty("dpop_require_nonce") Boolean dpopRequireNonce,
         @JsonProperty("grant_types") List<String> grantTypes,
         @JsonProperty("id") UUID id,
+        @JsonProperty("id_token_signed_response_alg") @Nullable TokenSigningAlg idTokenSignedResponseAlg,
         @JsonProperty("jwks") @Nullable String jwks,
         @JsonProperty("jwks_uri") @Nullable String jwksUri,
         @JsonProperty("last_authorized_at") @Nullable OffsetDateTime lastAuthorizedAt,
