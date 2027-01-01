@@ -8,6 +8,8 @@ import okhttp3.Request;
 import okhttp3.Response;
 
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -16,7 +18,10 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 
 /**
@@ -119,19 +124,28 @@ public final class RevocationFeed {
     /** A testing seam only; wall-clock milliseconds in production. */
     private final LongSupplier clock;
 
-    /**
-     * Serializes refreshers, so a burst of guards that all notice the cache is
-     * stale produces one fetch rather than one each &mdash; the same shape as
-     * {@link JwksVerifier}'s refresh lock, and for the same reason.
-     */
-    private final ReentrantLock fetchLock = new ReentrantLock();
+    /** How long one fetch may take, connect and body included. */
+    static final Duration FETCH_TIMEOUT = Duration.ofSeconds(5);
 
-    /**
-     * {@code null} means "never successfully fetched", which is NOT the same as
-     * an empty set, and is why this is a nullable reference rather than an
-     * always-present collection.
-     */
-    private volatile @Nullable Set<String> entries;
+    /** The age a held set reaches when its document names no usable {@code ttl}. */
+    private static final long DEFAULT_TTL_SECONDS = 900;
+
+    private static final int FAILURES_BEFORE_REPORT = 3;
+
+    private static final Logger LOG = LoggerFactory.getLogger(RevocationFeed.class);
+
+    /** One good fetch: its entries, when it ended, and how long it may be held. */
+    private record Held(Set<String> entries, long fetchedAtMillis, long ttlMillis) {
+    }
+
+    /** The fetch under way, if any; guarded by {@code this}. Fetches never overlap. */
+    private @Nullable CompletableFuture<Void> flight;
+
+    /** {@code null} means "never successfully fetched", which is NOT the same as an empty set. */
+    private volatile @Nullable Held held;
+
+    /** Consecutive failed fetches; only the fetch thread writes it, one at a time. */
+    private volatile int failures;
 
     /** {@code null} means "never attempted". */
     private volatile @Nullable Long lastAttemptMillis;
@@ -168,7 +182,7 @@ public final class RevocationFeed {
 
     RevocationFeed(OkHttpClient http, String baseUrl, Duration pollInterval, LongSupplier clock) {
         HttpsOnly.require(baseUrl, "revocation feed baseUrl");
-        this.http = http;
+        this.http = http.newBuilder().callTimeout(FETCH_TIMEOUT).build();
         String trimmed = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.feedUrl = trimmed + FEED_PATH;
         this.pollInterval = pollInterval.compareTo(MIN_POLL_INTERVAL) < 0 ? MIN_POLL_INTERVAL : pollInterval;
@@ -216,96 +230,127 @@ public final class RevocationFeed {
     }
 
     /**
-     * Has this session been revoked, as far as this poller knows?
+     * Whether the feed lists this session.
      *
-     * <p>{@code false} whenever the answer is not a confident yes &mdash; a
-     * feed never fetched, unreachable, malformed, or simply not listing this
-     * session. The caller admits the request in all of those cases, which is
-     * &sect;10.4 rule 3 and is the whole reason the feature is safe to turn on.
+     * <p>A stale set starts one fetch in the background and this call is answered from the set held,
+     * without waiting (CONTRACT.md &sect;10.4 rule 2). Only until a first fetch has ended do callers
+     * wait, all on that one fetch and no longer than its timeout. A set older than the document's
+     * {@code ttl} is no longer used, and with no set nothing is revoked (rule 3).
      *
-     * @param sid the session id from the token's {@code sid} claim; a blank one
-     *            is never matched, because there is no session behind it
-     * @return {@code true} only when the cached document lists this session
+     * @param sid the token's {@code sid} claim, or {@code null}
+     * @return {@code true} when the held set lists it
      */
     public boolean isRevoked(@Nullable String sid) {
         if (sid == null || sid.isEmpty()) {
             return false;
         }
-        refreshIfStale();
-        Set<String> cached = entries;
-        return cached != null && cached.contains(entryFor(sid));
+        CompletableFuture<Void> first = refreshIfStale();
+        if (first != null) {
+            await(first);
+        }
+        Held current = held;
+        return current != null && clock.getAsLong() - current.fetchedAtMillis() <= current.ttlMillis()
+                && current.entries().contains(entryFor(sid));
     }
 
     /**
-     * Fetches now, whatever the interval says. For tests, and for a caller that
-     * wants the first poll to have happened before it starts serving.
+     * Fetches now, or joins the fetch under way, and waits for it. On failure the held set is
+     * left in place until it ages out: a blip must not un-revoke a session.
      */
     public void refresh() {
-        fetchLock.lock();
-        try {
-            Set<String> fetched = fetchOnce();
-            lastAttemptMillis = clock.getAsLong();
-            if (fetched != null) {
-                entries = fetched;
-            }
-            // On failure the previous set is deliberately left in place: a blip
-            // must not un-revoke a session the guard already knows about.
-        } finally {
-            fetchLock.unlock();
+        CompletableFuture<Void> running;
+        synchronized (this) {
+            running = flight != null ? flight : startFetch();
         }
+        await(running);
     }
 
-    /**
-     * Refetches if the poll interval has elapsed since the last
-     * <em>attempt</em>.
-     *
-     * <p>Attempt, not success: a feed that is down must not be retried on every
-     * request, which would put the request path back on the network &mdash; the
-     * cost &sect;10.4 exists to avoid.
-     */
-    private void refreshIfStale() {
+    /** Starts a fetch if one is due; returns it only while no first attempt has ended. */
+    private synchronized @Nullable CompletableFuture<Void> refreshIfStale() {
         Long last = lastAttemptMillis;
-        if (last != null && clock.getAsLong() - last < pollInterval.toMillis()) {
-            return;
+        if (flight == null && (last == null || clock.getAsLong() - last >= pollInterval.toMillis())) {
+            startFetch();
         }
-        refresh();
+        return last == null ? flight : null;
     }
 
-    /**
-     * One fetch. {@code null} for every kind of failure, which the caller
-     * treats identically &mdash; see the class documentation on why "unusable"
-     * must not collapse into "empty".
-     */
-    private @Nullable Set<String> fetchOnce() {
-        Request request = new Request.Builder().url(feedUrl).get().build();
-        try (Response response = http.newCall(request).execute()) {
-            if (!response.isSuccessful()) {
-                return null;
-            }
-            JsonNode document = MAPPER.readTree(response.body().string());
-            if (document == null || !document.isObject()) {
-                return null;
-            }
-            JsonNode alg = document.get("alg");
-            if (alg == null || !SUPPORTED_ALG.equals(alg.asText(null))) {
-                return null;
-            }
-            JsonNode revoked = document.get("revoked");
-            if (revoked == null || !revoked.isArray() || revoked.size() > MAX_ENTRIES) {
-                return null;
-            }
-            Set<String> parsed = new HashSet<>(revoked.size());
-            for (JsonNode entry : revoked) {
-                if (entry.isTextual()) {
-                    parsed.add(entry.asText());
+    /** Called with the monitor held. The fetch runs on its own thread, so no caller can abort it. */
+    private CompletableFuture<Void> startFetch() {
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        flight = done;
+        Thread thread = new Thread(() -> {
+            try {
+                fetch();
+            } finally {
+                synchronized (this) {
+                    lastAttemptMillis = clock.getAsLong();
+                    flight = null;
                 }
+                done.complete(null);
             }
-            return parsed;
+        }, "axiam-revocation-feed");
+        thread.setDaemon(true);
+        thread.start();
+        return done;
+    }
+
+    private static void await(CompletableFuture<Void> fetch) {
+        try {
+            fetch.get(FETCH_TIMEOUT.toMillis() + 1_000, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException e) {
+            // answered from whatever is held
+        }
+    }
+
+    private void fetch() {
+        Request request = new Request.Builder().url(feedUrl).get().build();
+        String reason;
+        try (Response response = http.newCall(request).execute()) {
+            if (response.code() != 200) {
+                reason = "status " + response.code();
+            } else {
+                Held parsed = parse(MAPPER.readTree(response.body().string()));
+                if (parsed != null) {
+                    held = parsed;
+                    if (failures >= FAILURES_BEFORE_REPORT) {
+                        LOG.info("axiam_sdk.revocation_feed: the feed is readable again");
+                    }
+                    failures = 0;
+                    return;
+                }
+                reason = "not a SHA-256 revocation document";
+            }
         } catch (Exception e) {
-            // Every failure mode is the same answer, deliberately: an
-            // unreachable host, a truncated body, malformed JSON. Reporting
-            // them apart would invite a caller to treat one of them as a denial.
+            // Every failure mode is the same answer, deliberately: an unreachable host, a
+            // truncated body, malformed JSON.
+            reason = e.getClass().getSimpleName();
+        }
+        if (++failures == FAILURES_BEFORE_REPORT) {
+            LOG.warn("axiam_sdk.revocation_feed: {} fetches in a row failed, the last with {}",
+                    FAILURES_BEFORE_REPORT, reason);
+        }
+    }
+
+    private @Nullable Held parse(@Nullable JsonNode document) {
+        if (document == null || !document.isObject()
+                || !SUPPORTED_ALG.equals(document.path("alg").asText(null))) {
             return null;
         }
+        JsonNode revoked = document.get("revoked");
+        if (revoked == null || !revoked.isArray() || revoked.size() > MAX_ENTRIES) {
+            return null;
+        }
+        Set<String> parsed = new HashSet<>(revoked.size());
+        for (JsonNode entry : revoked) {
+            if (entry.isTextual()) {
+                parsed.add(entry.asText());
+            }
+        }
+        JsonNode ttl = document.path("ttl");
+        long seconds = ttl.isIntegralNumber() && ttl.asLong() > 0
+                ? Math.min(ttl.asLong(), 86_400) : DEFAULT_TTL_SECONDS;
+        return new Held(parsed, clock.getAsLong(), seconds * 1_000);
     }
 }

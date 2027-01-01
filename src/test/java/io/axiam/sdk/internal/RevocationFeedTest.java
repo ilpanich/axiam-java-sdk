@@ -213,6 +213,10 @@ class RevocationFeedTest {
             clock.addAndGet(RevocationFeed.DEFAULT_POLL_INTERVAL.toMillis() + 1_000L);
             feed.isRevoked(LIVE_SID);
 
+            // §10.4 rule 2 (contract 1.77): that fetch runs in the background
+            for (int i = 0; i < 200 && feedFetches.get() < 2; i++) {
+                Thread.sleep(25);
+            }
             assertEquals(2, feedFetches.get());
         }
     }

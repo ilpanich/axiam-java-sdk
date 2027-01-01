@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -98,6 +99,8 @@ public final class SsfReceiver {
     /** When the last fetch the once-a-minute limit counts was made. */
     private long lastCountedFetch;
     private boolean countedFetchMade;
+    /** The fetch under way, if any; guarded by {@code keyLock}. */
+    private @Nullable CompletableFuture<Map<String, JWK>> flight;
 
     /**
      * Builds a receiver over {@code client}'s transport.
@@ -329,43 +332,79 @@ public final class SsfReceiver {
     /**
      * The key for {@code kid}: from the cache; on a miss, one forced refetch,
      * at most once per minute across every lookup; {@code null} when still
-     * missing.
+     * missing. Lookups that need a fetch at the same time join one flight, which
+     * runs on a thread of its own: an interrupted caller neither fails it nor
+     * opens the limit (CONTRACT.md &sect;32.7, contract 1.77).
      */
     private @Nullable JWK keyFor(String kid) {
+        CompletableFuture<Map<String, JWK>> running;
         synchronized (keyLock) {
             long now = System.nanoTime();
             boolean limited = countedFetchMade && now - lastCountedFetch < FORCED_REFETCH_INTERVAL_NANOS;
-            if (keys == null || now - keysFetchedAt > JWKS_TTL_NANOS) {
+            boolean expired = keys == null || now - keysFetchedAt > JWKS_TTL_NANOS;
+            if (!expired) {
+                JWK key = keys.get(kid);
+                if (key != null || flight == null && limited) {
+                    return key;
+                }
+            }
+            if (flight == null) {
                 // §34.2 P6 (contract 1.60): a fill, or a refresh of an expired cache, that
                 // succeeds is not counted; one that fails is, so a JWKS outage costs one
                 // fetch a minute rather than one per SET. Within the minute after it the SET
-                // gets no fetch and no verdict.
-                if (limited) {
+                // gets no fetch and no verdict. The one refetch an unknown kid triggers counts
+                // whether or not it succeeds; when it fails the cached keys stay in use.
+                if (expired && limited) {
                     throw new NetworkError("the JWKS fetch failed less than a minute ago; not "
                             + "fetching it again yet (CONTRACT.md §34.2 P6)");
                 }
-                try {
-                    keys = fetchKeys();
-                } catch (RuntimeException e) {
+                if (!expired) {
                     countedFetchMade = true;
                     lastCountedFetch = now;
-                    throw e;
                 }
-                keysFetchedAt = now;
-                return keys.get(kid);
+                flight = startFetch(expired, now);
             }
-            JWK key = keys.get(kid);
-            if (key != null || limited) {
-                return key;
-            }
-            // The one refetch an unknown kid triggers counts whether or not it succeeds;
-            // when it fails the cached keys stay in use.
-            countedFetchMade = true;
-            lastCountedFetch = now;
-            keys = fetchKeys();
-            keysFetchedAt = now;
-            return keys.get(kid);
+            running = flight;
         }
+        try {
+            return running.get().get(kid);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new NetworkError("interrupted while waiting for the JWKS fetch", e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof RuntimeException failure) {
+                throw failure;
+            }
+            throw new NetworkError("the JWKS fetch failed", e);
+        }
+    }
+
+    /** Called with {@code keyLock} held. */
+    private CompletableFuture<Map<String, JWK>> startFetch(boolean countFailure, long startedAt) {
+        CompletableFuture<Map<String, JWK>> done = new CompletableFuture<>();
+        Thread thread = new Thread(() -> {
+            try {
+                Map<String, JWK> fetched = fetchKeys();
+                synchronized (keyLock) {
+                    keys = fetched;
+                    keysFetchedAt = startedAt;
+                    flight = null;
+                }
+                done.complete(fetched);
+            } catch (Throwable failure) {
+                synchronized (keyLock) {
+                    if (countFailure) {
+                        countedFetchMade = true;
+                        lastCountedFetch = startedAt;
+                    }
+                    flight = null;
+                }
+                done.completeExceptionally(failure);
+            }
+        }, "axiam-ssf-jwks");
+        thread.setDaemon(true);
+        thread.start();
+        return done;
     }
 
     private Map<String, JWK> fetchKeys() {

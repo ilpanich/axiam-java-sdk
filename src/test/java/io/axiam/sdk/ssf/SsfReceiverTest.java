@@ -791,6 +791,22 @@ class SsfReceiverTest {
         assertThrows(NetworkError.class, () -> noJwks.verifySet(signSet(key, claims())));
     }
 
+    /** §32.7 (contract 1.77): the required test — ten pushes aborted during the key fetch, then a genuine one. */
+    @Test
+    void abortedPushesNeitherFailNorRepeatTheKeyFetch() throws Exception {
+        OctetKeyPair key = key();
+        RouteServer.Route route = server.on("GET", "/oauth2/jwks",
+                json(200, new JWKSet(key.toPublicJWK()).toString()).setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS));
+        SsfReceiver r = receiver();
+        for (int i = 0; i < 10; i++) {
+            Thread.currentThread().interrupt();
+            assertThrows(NetworkError.class, () -> r.verifySet(signSet(key, claims())));
+            assertTrue(Thread.interrupted(), "the caller stays interrupted");
+        }
+        r.verifySet(signSet(key, claims()));
+        assertEquals(1, route.calls());
+    }
+
     @Test
     void pushErrorCodesAreRfc8935Codes() {
         Map<SetFailureReason, String> expected = Map.of(

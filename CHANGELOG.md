@@ -17,6 +17,11 @@ Conformance to contract 1.77.
 
 ### Security
 
+- The revocation feed is fetched in the background, one flight at a time with a 5 s timeout; only the
+  first fetch is waited for. A held set ages out after the document's `ttl`, only a `200` is read,
+  and three failures in a row are logged (§10.4 rule 2, TA-43).
+- `SsfReceiver` fetches keys on a thread of its own, shared by every caller that needs it; an
+  interrupted caller neither fails the fetch nor opens the once-a-minute limit (§32.7, TA-43).
 - The reactor runtime checks an event's signature over the received bytes, refuses a body over 1 MiB
   or nested over 128 levels before hashing it, decodes once with duplicate names refused, and settles
   every delivery without requeue. A handler or listener is abandoned after `timeout_ms`; it runs on a
