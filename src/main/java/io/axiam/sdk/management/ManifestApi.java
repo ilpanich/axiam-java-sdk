@@ -65,6 +65,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -194,7 +195,8 @@ public final class ManifestApi {
         private List<Group> groups = List.of();
         private List<UserResponse> users = List.of();
         private List<ServiceAccountResponse> serviceAccounts = List.of();
-        private final Map<UUID, List<UUID>> roleGrants = new HashMap<>();
+        // by permission id: effect and scopes are fields that drift (§27.6.1 item 5)
+        private final Map<UUID, Map<UUID, HeldGrant>> roleGrants = new HashMap<>();
         // Full assignment objects, not just subject ids: a role binding's UPDATE
         // decision (contract 1.51, §27.6.1 item 2) needs the server's resourceId
         // and inherits() too, and the restore-on-failed-rebind path needs the
@@ -227,6 +229,15 @@ public final class ManifestApi {
         // write in THIS apply, not the one plan read, so the map is moved by every segment write.
         private final Map<String, UUID> networkSegments = new HashMap<>();
         private final Map<String, Long> networkSegmentVersions = new HashMap<>();
+    }
+
+    /** The effect and scope ids a role's grant of one permission carries on the server. */
+    private record HeldGrant(PermissionEffect effect, Set<UUID> scopeIds) {
+    }
+
+    /** One grant write: what to send, and for a drifted grant what the server holds now. */
+    private record GrantChange(String permissionKey, @Nullable PermissionEffect effect, List<String> scopeKeys,
+                               @Nullable HeldGrant held) {
     }
 
     /**
@@ -272,7 +283,8 @@ public final class ManifestApi {
                 continue;
             }
             snapshot.roleGrants.put(r.id(), api.roles().listPermissions(r.id()).stream()
-                    .map(g -> g.permission().id()).toList());
+                    .collect(Collectors.toMap(g -> g.permission().id(),
+                            g -> new HeldGrant(g.effect(), Set.copyOf(g.scopeIds())), (a, b) -> a)));
             snapshot.roleUsers.put(r.id(), api.roles().listUsers(r.id()));
             snapshot.roleGroups.put(r.id(), api.roles().listGroups(r.id()));
             if (wantsServiceAccountRoles) {
@@ -376,7 +388,7 @@ public final class ManifestApi {
     /** Which operation a step runs. */
     private enum Kind {
         NOOP, CREATE_RESOURCE, UPDATE_RESOURCE, CREATE_SCOPE, CREATE_PERMISSION,
-        UPDATE_PERMISSION, CREATE_ROLE, UPDATE_ROLE, GRANT_PERMISSION, CREATE_GROUP,
+        UPDATE_PERMISSION, CREATE_ROLE, UPDATE_ROLE, GRANT_PERMISSION, UPDATE_GRANT, CREATE_GROUP,
         UPDATE_GROUP, ASSIGN_ROLE_TO_GROUP, REBIND_ROLE_ON_GROUP, CREATE_USER, UPDATE_USER,
         ASSIGN_ROLE_TO_USER, REBIND_ROLE_ON_USER, ADD_GROUP_MEMBER, CREATE_SERVICE_ACCOUNT,
         UPDATE_SERVICE_ACCOUNT, ASSIGN_ROLE_TO_SERVICE_ACCOUNT, REBIND_ROLE_ON_SERVICE_ACCOUNT,
@@ -520,18 +532,44 @@ public final class ManifestApi {
 
         for (ManagementManifest.RoleSpec role : m.roles()) {
             UUID roleId = res.roles.get(role.key());
-            List<UUID> granted = roleId == null ? List.of()
-                    : snap.roleGrants.getOrDefault(roleId, List.of());
+            Map<UUID, HeldGrant> granted = roleId == null ? Map.of()
+                    : snap.roleGrants.getOrDefault(roleId, Map.of());
             for (ManagementManifest.GrantSpec grant : role.grants()) {
                 String summary = "grant '" + grant.permission() + "' to role '" + role.name() + "'";
                 UUID permissionId = res.permissions.get(grant.permission());
-                if (permissionId != null && granted.contains(permissionId)) {
+                HeldGrant held = permissionId == null ? null : granted.get(permissionId);
+                PermissionEffect effect = grant.effect() == null ? null : PermissionEffect.fromWire(grant.effect());
+                if (held == null) {
+                    out.add(step(ManagementPlan.Change.CREATE, ManagementPlan.Target.ROLE_GRANT, role.key(), summary,
+                            Kind.GRANT_PERMISSION,
+                            new GrantChange(grant.permission(), effect, grant.scopes(), null), role.key()));
+                    continue;
+                }
+                List<String> drift = new ArrayList<>();
+                if (effect != null && effect != held.effect()) {
+                    drift.add("effect " + held.effect().wire() + " -> " + effect.wire());
+                }
+                // an empty list is an omitted one: GrantSpec cannot tell them apart
+                boolean scopesDrift = !grant.scopes().isEmpty() && !held.scopeIds().equals(
+                        grant.scopes().stream().map(res.scopes::get).collect(Collectors.toSet()));
+                if (scopesDrift) {
+                    drift.add("scopes " + held.scopeIds() + " -> " + grant.scopes());
+                }
+                if (drift.isEmpty()) {
                     out.add(step(ManagementPlan.Change.NO_CHANGE, ManagementPlan.Target.ROLE_GRANT,
                             role.key(), summary, Kind.NOOP, grant, role.key()));
-                } else {
-                    out.add(step(ManagementPlan.Change.CREATE, ManagementPlan.Target.ROLE_GRANT,
-                            role.key(), summary, Kind.GRANT_PERMISSION, grant, role.key()));
+                    continue;
                 }
+                // an omitted effect carries the held one; one this SDK cannot send is refused before any write
+                if (effect == null && held.effect() == PermissionEffect.UNKNOWN) {
+                    throw LocalRefusal.of("manifest.plan", role.key() + ".grants",
+                            "the grant of '" + grant.permission() + "' holds an effect this SDK does not know; "
+                                    + "state the effect (CONTRACT.md §27.6.1)");
+                }
+                out.add(step(ManagementPlan.Change.UPDATE, ManagementPlan.Target.ROLE_GRANT, role.key(),
+                        summary + ": " + String.join(", ", drift), Kind.UPDATE_GRANT,
+                        new GrantChange(grant.permission(), effect == null ? held.effect() : effect,
+                                grant.scopes(), held), role.key()));
             }
         }
 
@@ -949,6 +987,13 @@ public final class ManifestApi {
                                 null, e.restored(), null, e.restoreError())));
                 stopped = true;
                 continue;
+            } catch (GrantUpdateFailedException e) {
+                applied.add(new ApplyReport.AppliedStep(s.action(), new ApplyReport.StepOutcome(
+                        ApplyReport.Status.FAILED,
+                        e.getMessage() + " -- the role holds neither the old nor the new grant",
+                        null, false, e.getCause() instanceof ConflictError conflict ? conflict.reasonCode() : null)));
+                stopped = true;
+                continue;
             } catch (Exception thrown) {
                 RuntimeException e = keepInterrupt(thrown);
                 // §27.6.2 item 5: a 409 is that action's failure, and its reason_code is surfaced
@@ -1077,13 +1122,13 @@ public final class ManifestApi {
                         .description(spec.description()).isGlobal(spec.global()).build());
             }
             case GRANT_PERMISSION -> {
-                ManagementManifest.GrantSpec grant = (ManagementManifest.GrantSpec) s.spec();
-                List<UUID> scopeIds = grant.scopes().stream().map(res.scopes::get).toList();
-                PermissionEffect effect = grant.effect() == null ? null
-                        : PermissionEffect.fromWire(grant.effect());
-                api.roles().grantPermission(res.roles.get(s.related()),
-                        new GrantPermissionRequest(effect, res.permissions.get(grant.permission()),
-                                scopeIds.isEmpty() ? null : scopeIds));
+                GrantChange change = (GrantChange) s.spec();
+                api.roles().grantPermission(res.roles.get(s.related()), grantRequest(change, res));
+            }
+            case UPDATE_GRANT -> {
+                GrantChange change = (GrantChange) s.spec();
+                regrant(res.roles.get(s.related()), grantRequest(change, res), change.held(),
+                        api.restoreLimitMillis());
             }
             case CREATE_GROUP -> {
                 ManagementManifest.GroupSpec spec = (ManagementManifest.GroupSpec) s.spec();
@@ -1274,6 +1319,60 @@ public final class ManifestApi {
             default -> throw new NetworkError("unknown manifest step " + s.kind());
         }
         return RunOutcome.NONE;
+    }
+
+    /** The body of a grant write; omitted scopes carry the held ones (§27.6.1 item 5). */
+    private static GrantPermissionRequest grantRequest(GrantChange change, Resolved res) {
+        List<UUID> scopeIds = change.scopeKeys().isEmpty() && change.held() != null
+                ? List.copyOf(change.held().scopeIds())
+                : change.scopeKeys().stream().map(res.scopes::get).toList();
+        return new GrantPermissionRequest(change.effect(), res.permissions.get(change.permissionKey()),
+                scopeIds.isEmpty() ? null : scopeIds);
+    }
+
+    /**
+     * Updates a drifted grant as revoke-then-grant (CONTRACT.md &sect;27.6.1 item 5). A revoke
+     * answered {@code 404} counts as done; a refused one leaves the old grant. Neither request is
+     * aborted by an interrupt once the revoke has been sent. An interrupted caller whose revoke
+     * ended with an unknown outcome gets the previous grant again.
+     *
+     * @throws GrantUpdateFailedException when the grant fails: the role holds neither
+     */
+    private void regrant(UUID roleId, GrantPermissionRequest wanted, HeldGrant held, long limitMillis) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new NetworkError("the request was not sent: the thread is interrupted");
+        }
+        UUID permissionId = wanted.permissionId();
+        RuntimeException refused = runUninterrupted(
+                () -> unassigned(() -> api.roles().revokePermission(roleId, permissionId)), limitMillis);
+        if (refused != null) {
+            if (Thread.currentThread().isInterrupted() && outcomeUnknown(refused)) {
+                List<UUID> scopeIds = held.scopeIds().isEmpty() ? null : List.copyOf(held.scopeIds());
+                logIfNotGranted(roleId, permissionId, runUninterrupted(() -> api.roles().grantPermission(roleId,
+                        new GrantPermissionRequest(held.effect(), permissionId, scopeIds)), limitMillis));
+            }
+            throw refused;
+        }
+        RuntimeException failed = runUninterrupted(
+                () -> api.roles().grantPermission(roleId, wanted), limitMillis);
+        if (failed != null) {
+            logIfNotGranted(roleId, permissionId, failed);
+            throw new GrantUpdateFailedException(failed);
+        }
+    }
+
+    private static void logIfNotGranted(UUID roleId, UUID permissionId, @Nullable RuntimeException error) {
+        if (error != null && !(error instanceof ConflictError)) {
+            LOG.error("axiam_sdk.manifest: a grant update ended and the role may hold no grant of the "
+                    + "permission: role {}, permission {}", roleId, permissionId);
+        }
+    }
+
+    /** A grant that failed after its revoke: the role holds neither the old nor the new one. */
+    private static final class GrantUpdateFailedException extends RuntimeException {
+        GrantUpdateFailedException(RuntimeException cause) {
+            super(cause.getMessage(), cause);
+        }
     }
 
     /**

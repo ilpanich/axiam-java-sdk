@@ -110,8 +110,10 @@ public record ApplyReport(List<AppliedStep> steps) {
      *                 &sect;27.6.1 item 2): {@code true} when the previous binding was
      *                 successfully re-assigned after the new one failed to apply,
      *                 {@code false} when the restoring re-assignment itself failed too
-     *                 (the subject is left holding neither), {@code null} for every
-     *                 other step
+     *                 (the subject is left holding neither). {@code false} too on a grant
+     *                 update whose grant failed after its revoke (§27.6.1 item 5): the role
+     *                 holds neither the old nor the new grant, and the next apply creates it.
+     *                 {@code null} for every other step
      * @param reasonCode on a step that failed with a {@code 409}, the body's {@code reason_code}
      *                   verbatim (CONTRACT.md &sect;36.4, &sect;27.6.2 item 5) &mdash; a caller
      *                   branches on it and never on {@code message}; {@code null} for any other

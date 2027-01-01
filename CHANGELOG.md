@@ -17,6 +17,9 @@ Conformance to contract 1.77.
 
 ### Security
 
+- **Breaking.** `manifest().plan` reports drift of a grant's stated `effect` and scopes as an `Update`,
+  which `apply` performs as revoke, then grant. If the grant fails, the step's `restored` is `false`:
+  the role holds neither grant until the next apply, and losing a deny widens access (§27.6.1, TA-41).
 - **Breaking.** Every address the SDK sends a request to is `https`; `http` is accepted for a
   loopback host only (`localhost`, `127.0.0.0/8`, `[::1]`), with no opt-out. It binds the base URL,
   the gRPC target, JWKS, revocation feed and SSF addresses at build time, and every discovered
