@@ -30,14 +30,25 @@ jobs:
       - name: mvn verify (runs tests under the JaCoCo agent)
         run: ./mvnw -B verify
 
+      # The Java analyzer reads bytecode and the dependency jars. They are
+      # gathered here because sonarqube.yml holds `id-token: write` and so must
+      # not run a build of the checkout.
+      - name: Collect the dependency jars for SonarQube
+        run: ./mvnw -B dependency:copy-dependencies -DoutputDirectory=target/sonar-libs -DincludeScope=test
+
       # The JaCoCo XML report (axiam/v1/** already excluded by the pom), handed
-      # to sonarqube.yml. Sonar imports it natively; it holds package/class
-      # names, not absolute paths, so no rewriting is needed.
+      # to sonarqube.yml with the classes and jars. Sonar imports it natively; it
+      # holds package/class names, not absolute paths, so no rewriting is needed.
+      # The paths are relative to target/, their common root.
       - name: Upload coverage for SonarQube
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: sonar-coverage
-          path: target/site/jacoco/jacoco.xml
+          path: |
+            target/classes
+            target/test-classes
+            target/sonar-libs
+            target/site/jacoco/jacoco.xml
           retention-days: 1
           if-no-files-found: error
 

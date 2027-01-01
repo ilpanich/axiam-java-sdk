@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `SECURITY.md` states how to report a vulnerability and which releases are supported.
+- CI: the SonarQube job, which holds an OIDC token, no longer builds the checkout; classes
+  and dependency jars come from the coverage job.
+
 ## [1.9.0] - 2026-12-31
 
 ### Added

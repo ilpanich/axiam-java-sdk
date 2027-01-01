@@ -7,8 +7,11 @@ name: SonarQube
 #
 # Reusable workflow, invoked by coverage.yml once coverage has been produced
 # (pull requests into main, pushes to main, release tags). It downloads the
-# `sonar-coverage` artifact (the JaCoCo XML report) and Sonar imports it
-# natively. A tag is analysed as the main branch with the tag as the project
+# `sonar-coverage` artifact (the JaCoCo XML report, the compiled classes and the
+# dependency jars) and Sonar imports it natively.
+#
+# This job holds `id-token: write`, so it runs no code of the checkout: what the
+# analyzer needs is built in the coverage job, which holds no token. A tag is analysed as the main branch with the tag as the project
 # version, and only when the tagged commit is on main — a tag cut from anywhere
 # else is skipped rather than reported as main.
 #
@@ -58,22 +61,13 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
-          cache: maven
 
-      # The Java analyzer needs bytecode and the dependency classpath.
-      - name: Compile (no tests)
-        if: steps.target.outputs.skip != 'true'
-        run: |
-          ./mvnw -B -DskipTests test-compile dependency:build-classpath \
-            -Dmdep.outputFile=target/sonar-classpath.txt -Dmdep.includeScope=test
-          echo "SONAR_JAVA_LIBS=$(tr ':' ',' < target/sonar-classpath.txt)" >> "$GITHUB_ENV"
-
-      - name: Download coverage report
+      - name: Download coverage report, classes and jars
         if: steps.target.outputs.skip != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: sonar-coverage
-          path: target/site/jacoco
+          path: target
 
       - name: Authenticate to SonarQube Cloud (OIDC)
         if: steps.target.outputs.skip != 'true'
@@ -95,5 +89,5 @@ jobs:
             -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
             -Dsonar.java.binaries=target/classes
             -Dsonar.java.test.binaries=target/test-classes
-            -Dsonar.java.libraries=${{ env.SONAR_JAVA_LIBS }}
-            -Dsonar.java.test.libraries=${{ env.SONAR_JAVA_LIBS }}
+            -Dsonar.java.libraries=target/sonar-libs/*.jar
+            -Dsonar.java.test.libraries=target/sonar-libs/*.jar
