@@ -26,6 +26,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -60,7 +61,9 @@ import java.util.regex.Pattern;
  * ({@link #preHandle(HttpServletRequest, HttpServletResponse, Object) preHandle}):
  * <ol>
  *   <li>Method-level annotations take precedence over type-level ones of the
- *       same kind.</li>
+ *       same kind. Both are inherited: a guard declared on a base class, an
+ *       interface or through a composed annotation holds for every handler of
+ *       the sub-type (&sect;11.2 rule 14).</li>
  *   <li>The authenticated principal is read from {@code SecurityContextHolder};
  *       absent (or anonymous) &rarr; HTTP 401 ({@code authentication_failed}).
  *       Its name is the {@code subject_id} used for the check.</li>
@@ -370,15 +373,17 @@ public final class AxiamAuthorizationInterceptor implements HandlerInterceptor {
     }
 
     /**
-     * Method-level annotation first, then the handler's declaring type; the
-     * method-level annotation overrides a type-level one of the same kind.
+     * The nearest declaration of {@code type} (CONTRACT.md &sect;11.2 rule 14): on the method, on a
+     * method it overrides or implements, on the handler's class, then on its base classes and
+     * interfaces; directly or through a composed annotation. A method-level annotation overrides a
+     * type-level one of the same kind.
      */
     private static <A extends Annotation> @Nullable A resolve(HandlerMethod handlerMethod, Class<A> type) {
         A onMethod = handlerMethod.getMethodAnnotation(type);
         if (onMethod != null) {
             return onMethod;
         }
-        return handlerMethod.getBeanType().getAnnotation(type);
+        return AnnotatedElementUtils.findMergedAnnotation(handlerMethod.getBeanType(), type);
     }
 
     /** An identity is usable only when present, authenticated, and not anonymous. */

@@ -17,6 +17,9 @@ Conformance to contract 1.77.
 
 ### Security
 
+- **Breaking.** The Spring guard applies the four `@AxiamRequire*` annotations declared on a base
+  class, an interface or through a composed annotation, not only on the controller class itself
+  (§11.2 rule 14). A route that was open this way now refuses.
 - `SECURITY.md` states how to report a vulnerability and which releases are supported.
 - CI: the SonarQube job, which holds an OIDC token, no longer builds the checkout; classes
   and dependency jars come from the coverage job.
