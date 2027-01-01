@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Host-isolation guard (3A): {@link SessionState#isBaseHost} recognises only
+ * Host-isolation guard (3A): {@link SessionState#isBaseOrigin} recognises only
  * the session's own origin host, so {@link AuthInterceptor} attaches the
  * bearer token and CSRF token exclusively to same-origin requests — never to
  * an absolute third-party URL or a followed cross-host redirect.
@@ -50,16 +50,17 @@ class HostIsolationTest {
     @Test
     void recognisesOwnOriginHostCaseInsensitively() {
         SessionState session = session();
-        assertTrue(session.isBaseHost("api.axiam.test"));
-        assertTrue(session.isBaseHost("API.AXIAM.TEST"));
+        assertTrue(session.isBaseOrigin(okhttp3.HttpUrl.get("https://api.axiam.test/x")));
+        assertTrue(session.isBaseOrigin(okhttp3.HttpUrl.get("https://API.AXIAM.TEST/x")));
     }
 
     @Test
     void rejectsForeignAndNullHosts() {
         SessionState session = session();
-        assertFalse(session.isBaseHost("evil.example"));
-        assertFalse(session.isBaseHost("api.axiam.test.evil.example"));
-        assertFalse(session.isBaseHost(null));
+        assertFalse(session.isBaseOrigin(okhttp3.HttpUrl.get("https://evil.example")));
+        assertFalse(session.isBaseOrigin(okhttp3.HttpUrl.get("https://api.axiam.test.evil.example")));
+        assertFalse(session.isBaseOrigin(okhttp3.HttpUrl.get("https://api.axiam.test:8443")));
+        assertFalse(session.isBaseOrigin(okhttp3.HttpUrl.get("http://api.axiam.test")));
     }
 
     @Test
@@ -74,7 +75,7 @@ class HostIsolationTest {
             // base_url (F-15's exact scenario).
             SessionState session = session();
             HttpUrl foreignTokenEndpoint = server.url("/oauth2/token");
-            assertFalse(session.isBaseHost(foreignTokenEndpoint.host()),
+            assertFalse(session.isBaseOrigin(foreignTokenEndpoint),
                     "test setup sanity: the dialed host must differ from the session's configured base host");
 
             OkHttpClient client = new OkHttpClient.Builder()
@@ -110,7 +111,7 @@ class HostIsolationTest {
 
             SessionState session = session();
             HttpUrl foreignUrl = server.url("/api/v1/something");
-            assertFalse(session.isBaseHost(foreignUrl.host()));
+            assertFalse(session.isBaseOrigin(foreignUrl));
 
             OkHttpClient client = new OkHttpClient.Builder()
                     .addInterceptor(new AuthInterceptor(new RefreshGuard(), session))

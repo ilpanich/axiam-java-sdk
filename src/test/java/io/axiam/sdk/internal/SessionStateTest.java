@@ -51,12 +51,13 @@ class SessionStateTest {
     }
 
     @Test
-    void isBaseHostIsCaseInsensitiveAndFailsClosedOnNull() {
-        SessionState state = new SessionState(new CookieManager(), "http://Example.COM", TENANT, null, null);
-        assertTrue(state.isBaseHost("example.com"));
-        assertTrue(state.isBaseHost("EXAMPLE.com"));
-        assertFalse(state.isBaseHost("evil.com"));
-        assertFalse(state.isBaseHost(null));
+    void isBaseOriginIsCaseInsensitiveAndComparesSchemeAndPort() {
+        SessionState state = new SessionState(new CookieManager(), "https://Example.COM", TENANT, null, null);
+        assertTrue(state.isBaseOrigin(okhttp3.HttpUrl.get("https://example.com/p")));
+        assertTrue(state.isBaseOrigin(okhttp3.HttpUrl.get("https://EXAMPLE.com")));
+        assertFalse(state.isBaseOrigin(okhttp3.HttpUrl.get("https://evil.com")));
+        assertFalse(state.isBaseOrigin(okhttp3.HttpUrl.get("https://example.com:444")));
+        assertFalse(state.isBaseOrigin(okhttp3.HttpUrl.get("http://example.com:443")));
     }
 
     @Test

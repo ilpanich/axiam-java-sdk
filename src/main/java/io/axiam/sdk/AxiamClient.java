@@ -225,6 +225,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     /** What a logout token's times are judged by; replaced only by tests in this package. */
     java.time.Clock logoutClock = java.time.Clock.systemUTC();
     private final DiscoveryCache<OidcConfiguration> oidcDiscoveryCache;
+    private final @Nullable String oidcExpectedIssuer;
     private final Map<String, JwksVerifier> oidcJwksVerifiers = new ConcurrentHashMap<>();
 
     /**
@@ -404,6 +405,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         private Duration connectTimeout = Duration.ofSeconds(10);
         private Duration readTimeout = Duration.ofSeconds(30);
         private Duration writeTimeout = Duration.ofSeconds(30);
+        private @Nullable String oidcExpectedIssuer;
         private @Nullable String oidcClientId;
         private @Nullable Sensitive oidcClientSecret;
         private long oidcDiscoveryTtlMillis = MIN_OIDC_DISCOVERY_TTL_MILLIS;
@@ -506,9 +508,11 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
 
         /** Supplies a base {@code OkHttpClient} whose non-TLS/jar configuration
          * (e.g. connection pool, timeouts, custom interceptors) is adopted. The
-         * SDK ALWAYS re-applies its own cookie jar and strict TLS config over
-         * this via {@code newBuilder()} afterward (D-27, SC#4) — an override
-         * can never silently drop the jar or weaken TLS verification.
+         * SDK ALWAYS re-applies its own cookie jar, TLS socket factory and trust
+         * manager, TLS 1.3 connection specs and OkHttp's default hostname verifier
+         * over this via {@code newBuilder()} afterward (D-27, SC#4). Interceptors,
+         * a proxy or a DNS resolver the supplied client carries stay the caller's
+         * to answer for.
          *
          * @param client the base {@code OkHttpClient} to adopt non-TLS/jar
          *               configuration from
@@ -597,6 +601,20 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
          */
         public Builder oidcClientSecret(String clientSecret) {
             return oidcClientSecret(Sensitive.of(clientSecret));
+        }
+
+        /**
+         * The issuer the authorization server is expected to name (CONTRACT.md &sect;10.1 rule 5,
+         * &sect;12.3 rule 6). When set, a discovery document that names another {@code issuer} is
+         * refused before any of its endpoints is used. Unset by default: the issuer may differ from
+         * the base URL behind a proxy.
+         *
+         * @param issuer the expected {@code iss}
+         * @return this builder, for chaining
+         */
+        public Builder oidcExpectedIssuer(String issuer) {
+            this.oidcExpectedIssuer = issuer;
+            return this;
         }
 
         /**
@@ -741,11 +759,14 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
 
     private AxiamClient(Builder b) {
         this.isPrimaryHandle = true;
+        // §6 (contract 1.77): https only, judged before anything is built.
+        io.axiam.sdk.internal.HttpsOnly.require(b.baseUrl, "baseUrl");
         this.baseUrl = stripTrailingSlash(b.baseUrl);
         this.tenantId = b.tenantId;
         this.actingTenant = b.actingTenant;
         this.customCaPem = b.customCaPem;
         this.oidcClientId = b.oidcClientId;
+        this.oidcExpectedIssuer = b.oidcExpectedIssuer;
         this.oidcClientSecret = b.oidcClientSecret;
         this.oidcClockSkewSec = b.oidcClockSkewSec;
         this.oidcDiscoveryCache = new DiscoveryCache<>(b.oidcDiscoveryTtlMillis, MIN_OIDC_DISCOVERY_TTL_MILLIS);
@@ -792,7 +813,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // verification), regardless of what an overridden client had
         // configured — an override can never silently drop the jar or
         // weaken TLS.
-        // Hostname verification is left at OkHttp's own default (the strict
+        // Hostname verification is OkHttp's own default (the strict
         // okhttp3.internal.tls.OkHostnameVerifier, which performs full RFC 2818
         // SAN/CN matching). We deliberately do NOT override it with
         // HttpsURLConnection.getDefaultHostnameVerifier(): that JDK default is an
@@ -800,7 +821,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // HttpsURLConnection does its own endpoint identification internally), so
         // wiring it into OkHttp — which relies solely on the configured verifier —
         // would reject EVERY HTTPS host, including a correctly-presented server
-        // certificate. Not overriding keeps verification strict and correct.
+        // certificate.
+        // a caller-supplied client never keeps its own hostname verification (contract 1.77 §6)
+        clientBuilder.hostnameVerifier(new OkHttpClient().hostnameVerifier());
         clientBuilder
                 // read-only: SessionState.guardSessionCookies is the only writer (§9 rule 8)
                 .cookieJar(new JavaNetCookieJar(readOnly(cookieManager)))
@@ -882,6 +905,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         this.oidcClientSecret = other.oidcClientSecret;
         this.oidcClockSkewSec = other.oidcClockSkewSec;
         this.oidcDiscoveryCache = other.oidcDiscoveryCache;
+        this.oidcExpectedIssuer = other.oidcExpectedIssuer;
         this.retryEnabled = other.retryEnabled;
         this.decisionMemo = other.decisionMemo;
         this.telemetry = other.telemetry;
@@ -3023,7 +3047,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
         appendOidcClientSecret(form);
 
-        String url = oauth2Url(
+        String url = oauth2Url("token_endpoint",
                 preferredEndpoint(config, MtlsEndpointAliases::token_endpoint, config.token_endpoint()),
                 tenant);
         // The session-free transport: no cookie, no SDK access token, no CSRF header, no §9 refresh on
@@ -3116,7 +3140,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         if (tokenTypeHint != null) {
             form.add("token_type_hint", tokenTypeHint);
         }
-        String url = oauth2Url(
+        String url = oauth2Url("introspection_endpoint",
                 preferredEndpoint(config, MtlsEndpointAliases::introspection_endpoint,
                         config.introspection_endpoint()),
                 tenantId);
@@ -3175,7 +3199,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         if (tokenTypeHint != null) {
             form.add("token_type_hint", tokenTypeHint);
         }
-        String url = oauth2Url(
+        String url = oauth2Url("revocation_endpoint",
                 preferredEndpoint(config, MtlsEndpointAliases::revocation_endpoint,
                         config.revocation_endpoint()),
                 tenantId);
@@ -3525,7 +3549,11 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             if (!response.isSuccessful()) {
                 throw ErrorMapper.fromHttpStatus(response.code(), "oidc discovery request failed", response);
             }
-            return parseDiscoveryDocument(readJson(response));
+            OidcConfiguration document = parseDiscoveryDocument(readJson(response));
+            if (oidcExpectedIssuer != null && !oidcExpectedIssuer.equals(document.issuer())) {
+                throw new AuthError("the discovery document's issuer is not the configured expected issuer");
+            }
+            return document;
         } catch (IOException e) {
             throw new NetworkError("oidc discovery request failed: " + e.getMessage(), e);
         }
@@ -3837,7 +3865,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             form.add("scope", scope);
         }
 
-        String url = oauth2Url(endpoint, tenantId);
+        String url = oauth2Url("device_authorization_endpoint", endpoint, tenantId);
         try (Response response = executeFormPost(url, form.build())) {
             if (!response.isSuccessful()) {
                 throw ErrorMapper.fromOAuth2Response(response.code(), response,
@@ -4074,7 +4102,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         // not touch the session) and is not retried -- deviceLogin treats it as terminal.
         // This SDK implements the §21.7 verifier half only and generates no DPoP proof, so a
         // client registered for DPoP cannot be driven from here and meets that 401 (§21.7.3).
-        String url = oauth2Url(
+        String url = oauth2Url("token_endpoint",
                 preferredEndpoint(config, MtlsEndpointAliases::token_endpoint, config.token_endpoint()),
                 tenantId);
         FormBody form = builder.build();
@@ -4258,7 +4286,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         form.add("client_id", requireOidcClientId());
         form.add("client_secret", requireOidcClientSecret("tokenExchange"));
 
-        String url = oauth2Url(
+        String url = oauth2Url("token_endpoint",
                 preferredEndpoint(config, MtlsEndpointAliases::token_endpoint, config.token_endpoint()),
                 tenantId);
         try (Response response = executeFormPost(url, form.build())) {
@@ -4370,7 +4398,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 .add("client_id", requireOidcClientId())
                 .add("client_secret", requireOidcClientSecret("umaExchangeTicket"));
 
-        String url = oauth2Url(
+        String url = oauth2Url("token_endpoint",
                 preferredEndpoint(config, MtlsEndpointAliases::token_endpoint, config.token_endpoint()),
                 tenantId);
         // One POST, no retry wrapper. See the interface's rule-6 note — this is
@@ -4667,11 +4695,9 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * the live session, via {@link #resolveOauth2TenantId}) actually authenticated
      * against, and a deterministic answer beats one that depends on parser
      * ordering. */
-    private String oauth2Url(String endpoint, @Nullable UUID tenantId) {
-        HttpUrl url = HttpUrl.parse(endpoint);
-        if (url == null) {
-            throw new NetworkError("discovery document endpoint is not a valid URL: " + endpoint);
-        }
+    private String oauth2Url(String member, String endpoint, @Nullable UUID tenantId) {
+        // §6 (contract 1.77): each discovered endpoint is judged by itself, before its first request.
+        HttpUrl url = io.axiam.sdk.internal.HttpsOnly.require(endpoint, "discovery document " + member);
         return url.newBuilder()
                 .removeAllQueryParameters("tenant_id")
                 .addQueryParameter("tenant_id", resolveOauth2TenantId(tenantId).toString())
@@ -4680,7 +4706,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     }
 
     private JsonNode postToken(OidcConfiguration configuration, RequestBody form, @Nullable UUID tenantId) {
-        String url = oauth2Url(
+        String url = oauth2Url("token_endpoint",
                 preferredEndpoint(configuration, MtlsEndpointAliases::token_endpoint,
                         configuration.token_endpoint()),
                 tenantId);
@@ -4755,6 +4781,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     /** Lazily builds (and reuses) the JWKS verifier for a {@code jwks_uri} (§12.3 rule 6) —
      * one verifier per URI, never process-global, and never re-derived from {@code baseUrl}. */
     private JwksVerifier oidcJwksVerifierFor(String jwksUri) {
+        io.axiam.sdk.internal.HttpsOnly.require(jwksUri, "discovery document jwks_uri");
         return oidcJwksVerifiers.computeIfAbsent(jwksUri, uri -> JwksVerifier.forJwksUri(uri, baseUrl, customCaPem, clientCertPem, clientKeyPem));
     }
 
@@ -5175,23 +5202,12 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                     "not at the configured AXIAM origin: scheme, host and port must match the client's "
                             + "base URL (CONTRACT.md §28.12.2 rule 1)");
         }
-        String baseHost = URI.create(baseUrl).getHost();
-        if ("http".equals(scheme) && !isLoopbackHost(baseHost)) {
-            throw io.axiam.sdk.internal.LocalRefusal.of(operation, "registration_client_uri",
-                    "must be https unless the base URL is http on a loopback host "
-                            + "(CONTRACT.md §28.12.2 rule 1)");
-        }
         HttpUrl url = HttpUrl.parse(uri);
         if (url == null) {
             throw io.axiam.sdk.internal.LocalRefusal.of(operation, "registration_client_uri",
                     "not an absolute URL (CONTRACT.md §28.12.2 rule 1)");
         }
         return url;
-    }
-
-    private static boolean isLoopbackHost(@Nullable String host) {
-        return host != null && ("localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host)
-                || "::1".equals(host) || "[::1]".equals(host));
     }
 
     // ------------------------------------------------------------------
@@ -5274,7 +5290,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                     + "backchannel_authentication_endpoint: this server does not support CIBA "
                     + "(CONTRACT.md §33.1)");
         }
-        String url = oauth2Url(endpoint, request.tenantId());
+        String url = oauth2Url("backchannel_authentication_endpoint", endpoint, request.tenantId());
         io.axiam.sdk.oidc.CibaRequestSigner signer = request.signer();
         if (signer != null) {
             form.add("request", signer.sign(requireOidcClientId(), config.issuer(), request.members()).expose());
@@ -5398,7 +5414,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 .add("auth_req_id", authReqId.expose());
         appendCibaClientAuth(form, "cibaPoll");
         FormBody body = form.build();
-        String url = oauth2Url(preferredEndpoint(config, MtlsEndpointAliases::token_endpoint,
+        String url = oauth2Url("token_endpoint",
+                preferredEndpoint(config, MtlsEndpointAliases::token_endpoint,
                 config.token_endpoint()), tenantId);
         JsonNode answer = io.axiam.sdk.internal.StatusRetry.run(retryEnabled, telemetry, "ciba_poll", pacer, n -> {
             ensureOpen();
@@ -5800,7 +5817,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             form.add(IDP_HINT_PARAM, idpHint);
         }
 
-        String url = oauth2Url(endpoint, tenantId);
+        String url = oauth2Url("pushed_authorization_request_endpoint", endpoint, tenantId);
         JsonNode wire;
         // 201, not 200. RFC 9126 §2.2 specifies Created, and this is the one
         // thing an implementation of this section gets wrong: a success

@@ -780,12 +780,11 @@ class SsfReceiverTest {
         assertThrows(NetworkError.class, () -> receiver().verifySet(signSet(key, claims())));
         server.on("GET", "/oauth2/jwks", json(200, "{\"keys\":\"nope\"}"));
         assertThrows(NetworkError.class, () -> receiver().verifySet(signSet(key, claims())));
-        SsfReceiver plain = new SsfReceiver(client, SsfReceiverConfig.builder(ISSUER, AUDIENCE,
-                SsfKeySource.jwksUri("http://keys.example.test/jwks")).build());
-        assertThrows(NetworkError.class, () -> plain.verifySet(signSet(key, claims())), "https is required");
-        SsfReceiver garbage = new SsfReceiver(client, SsfReceiverConfig.builder(ISSUER, AUDIENCE,
-                SsfKeySource.jwksUri("not a url")).build());
-        assertThrows(NetworkError.class, () -> garbage.verifySet(signSet(key, claims())));
+        // §6 (contract 1.77): a configured address is refused when the receiver is built
+        for (String refused : new String[] {"http://keys.example.test/jwks", "not a url"}) {
+            assertThrows(io.axiam.sdk.errors.ValidationError.class, () -> new SsfReceiver(client,
+                    SsfReceiverConfig.builder(ISSUER, AUDIENCE, SsfKeySource.jwksUri(refused)).build()));
+        }
         server.on("GET", "/no-jwks", json(200, "{\"issuer\":\"" + ISSUER + "\"}"));
         SsfReceiver noJwks = new SsfReceiver(client, SsfReceiverConfig.builder(ISSUER, AUDIENCE,
                 SsfKeySource.discoveryUrl(server.base() + "/no-jwks")).build());

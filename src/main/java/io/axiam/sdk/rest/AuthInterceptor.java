@@ -95,7 +95,7 @@ public final class AuthInterceptor implements Interceptor {
         boolean isSignIn = original.tag(io.axiam.sdk.internal.SignIn.class) != null
                 || encodedPath.endsWith("/api/v1/auth/opaque/login/start");
         // §9 rule 9: after logout or close an authenticated call fails here, with no wire call.
-        if (session.isBaseHost(original.url().host()) && original.header("Authorization") == null
+        if (session.isBaseOrigin(original.url()) && original.header("Authorization") == null
                 && needsSession(encodedPath) && session.isSignedOut()) {
             throw new AuthError("no active session: logged out or closed — call login() again");
         }
@@ -136,7 +136,7 @@ public final class AuthInterceptor implements Interceptor {
         // token and CSRF token. A request built against an absolute
         // third-party URL (or a redirect resolved off-origin) is left
         // undecorated for those two so those secrets never leave our own host.
-        boolean sameHost = session.isBaseHost(original.url().host());
+        boolean sameOrigin = session.isBaseOrigin(original.url());
 
         // F-15 (T9 conformance review): X-Tenant-Id is unconditional on
         // /oauth2/* (CONTRACT.md §12.1 note 2), including a discovery-
@@ -144,7 +144,7 @@ public final class AuthInterceptor implements Interceptor {
         // a proxy-fronted deployment) -- it is NOT a secret the way the
         // bearer/CSRF headers are, so widening its condition here does not
         // weaken 3A's host-isolation guarantee for those two.
-        boolean tenantHeaderEligible = sameHost || SessionState.isOauth2Path(encodedPath);
+        boolean tenantHeaderEligible = sameOrigin || SessionState.isOauth2Path(encodedPath);
 
         // CONTRACT.md §6.1 rule 6 (contract 1.51): a device token has no refresh
         // token at all, so the proactive near-expiry check below must never fire
@@ -165,7 +165,7 @@ public final class AuthInterceptor implements Interceptor {
 
         // Non-blocking read — never session/guard.lock() synchronously here.
         String access = session.cachedAccessToken();
-        if (sameHost && !isRefreshCall && !isSignIn && !isSessionlessSetupCall && !hasAdoptedDeviceToken
+        if (sameOrigin && !isRefreshCall && !isSignIn && !isSessionlessSetupCall && !hasAdoptedDeviceToken
                 && !isDeviceAuthCall && !isOauth2Call
                 && access != null && session.isNearExpiry(access, NEAR_EXPIRY_BUFFER_MILLIS)) {
             UUID proactiveActingTenant = actingTenant == null ? null : actingTenant.tenantId();
@@ -180,10 +180,10 @@ public final class AuthInterceptor implements Interceptor {
         if (tenantHeaderEligible) {
             builder.header("X-Tenant-Id", session.tenantId());
         }
-        if (actingTenant != null && sameHost) {
+        if (actingTenant != null && sameOrigin) {
             builder.header("X-Axiam-Tenant", actingTenant.tenantId().toString());
         }
-        if (sameHost) {
+        if (sameOrigin) {
             // N4.1: the device POST authenticates by mTLS alone — a bearer token
             // (or CSRF token) left over from an earlier cookie/bearer session must
             // not ride along on the very call that means to replace it.
@@ -218,8 +218,9 @@ public final class AuthInterceptor implements Interceptor {
         // CONTRACT.md §6.1 rule 11, §12.1 rule 3 (contract 1.63): no axiam_* session cookie and
         // no X-CSRF-Token on any /oauth2/* request, whatever session the client holds.
         Chain effectiveChain = chain;
-        if (isSessionlessSetupCall || isDeviceAuthCall || isOauth2Call
-                || (sameHost && hasAdoptedDeviceToken && !isSignIn)) {
+        // cookies are scoped by host, not port: another origin on the same host gets none either
+        if (!sameOrigin || isSessionlessSetupCall || isDeviceAuthCall || isOauth2Call
+                || (sameOrigin && hasAdoptedDeviceToken && !isSignIn)) {
             effectiveChain = chain.withCookieJar(new LoadSuppressedCookieJar(chain.getCookieJar()));
         } else if (isSignIn) {
             effectiveChain = chain.withCookieJar(new SignInCookieJar(chain.getCookieJar()));

@@ -291,6 +291,10 @@ public class AxiamAutoConfiguration {
         @Value("${axiam.oidc.tenant-id:}")
         private String exchangeTenantId = "";
 
+        // §12.3 rule 6: the discovery document is held to it
+        @Value("${axiam.expected-issuer:}")
+        private String oidcExpectedIssuer = "";
+
         /**
          * Builds the OIDC-configured {@link AxiamClient} bean, unless the
          * consuming application already defines one named {@code axiamOidcClient}.
@@ -311,6 +315,9 @@ public class AxiamAutoConfiguration {
                 @Value("${axiam.oidc.client-secret:}") String clientSecret,
                 @Value("${axiam.custom-ca-path:}") String customCaPath) {
             AxiamClient.Builder builder = AxiamClient.builder(baseUrl, tenantId).oidcClientId(clientId);
+            if (!oidcExpectedIssuer.isBlank()) {
+                builder.oidcExpectedIssuer(oidcExpectedIssuer);
+            }
             byte[] customCaPem = readCustomCa(customCaPath);
             if (customCaPem != null) {
                 builder.customCa(customCaPem);

@@ -17,6 +17,15 @@ Conformance to contract 1.77.
 
 ### Security
 
+- **Breaking.** Every address the SDK sends a request to is `https`; `http` is accepted for a
+  loopback host only (`localhost`, `127.0.0.0/8`, `[::1]`), with no opt-out. It binds the base URL,
+  the gRPC target, JWKS, revocation feed and SSF addresses at build time, and every discovered
+  endpoint and redirect before its request (§6, TA-47).
+- Only a request to the configured origin (scheme, host and port) carries the session, not any
+  request to the same host.
+- A client passed to `Builder.httpClient` no longer keeps its own `hostnameVerifier`.
+- `Builder.oidcExpectedIssuer` (and `axiam.expected-issuer` for the Spring OIDC login) refuses a
+  discovery document that names another issuer (§12.3 rule 6).
 - The Spring guard decides the CSRF check from the method on the wire as well as from the one a
   request wrapper reports, so a method override cannot make a request safe (§3).
 - **Breaking.** The Spring guard applies the four `@AxiamRequire*` annotations declared on a base

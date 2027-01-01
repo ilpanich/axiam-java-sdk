@@ -1,5 +1,6 @@
 package io.axiam.sdk.grpc;
 
+import io.axiam.sdk.internal.HttpsOnly;
 import io.axiam.sdk.errors.NetworkError;
 import io.axiam.sdk.internal.RefreshGuard;
 
@@ -213,7 +214,7 @@ public final class AuthClientInterceptor implements ClientInterceptor {
                                                      byte @Nullable [] clientCertPem,
                                                      byte @Nullable [] clientKeyPem) {
         SslContext sslContext = buildSslContext(customCaPem, clientCertPem, clientKeyPem).context();
-        return NettyChannelBuilder.forTarget(target)
+        return NettyChannelBuilder.forTarget(HttpsOnly.grpcTarget(target))
                 .sslContext(sslContext);
     }
 

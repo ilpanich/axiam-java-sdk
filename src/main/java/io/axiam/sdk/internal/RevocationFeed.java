@@ -167,6 +167,7 @@ public final class RevocationFeed {
     }
 
     RevocationFeed(OkHttpClient http, String baseUrl, Duration pollInterval, LongSupplier clock) {
+        HttpsOnly.require(baseUrl, "revocation feed baseUrl");
         this.http = http;
         String trimmed = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.feedUrl = trimmed + FEED_PATH;

@@ -17,6 +17,7 @@ import io.axiam.sdk.errors.ErrorMapper;
 import io.axiam.sdk.errors.NetworkError;
 import io.axiam.sdk.errors.NotFoundError;
 import io.axiam.sdk.errors.ValidationError;
+import io.axiam.sdk.internal.HttpsOnly;
 import io.axiam.sdk.internal.JwsKeys;
 import io.axiam.sdk.internal.LocalRefusal;
 import io.axiam.sdk.internal.Sessionless;
@@ -111,6 +112,7 @@ public final class SsfReceiver {
         // §16.5: poll's retries are reported to the client's own §19 hook.
         this.telemetry = new TelemetryDispatcher(client.telemetryHook());
         this.config = Objects.requireNonNull(config, "config");
+        HttpsOnly.require(config.keySource().url(), config.keySource().isDiscovery() ? "discovery_url" : "jwks_uri");
     }
 
     @Override
@@ -372,7 +374,7 @@ public final class SsfReceiver {
                     ? discoverJwksUri(config.keySource().url())
                     : config.keySource().url();
         }
-        JsonNode document = getJson(secureUrl("jwks_uri", jwksUri), "JWKS");
+        JsonNode document = getJson(HttpsOnly.require(jwksUri, "jwks_uri"), "JWKS");
         JsonNode entries = document.path("keys");
         if (!entries.isArray()) {
             throw new NetworkError("the JWKS document could not be parsed: no keys array", (String) null);
@@ -388,7 +390,7 @@ public final class SsfReceiver {
     }
 
     private String discoverJwksUri(String discoveryUrl) {
-        JsonNode doc = getJson(secureUrl("discovery_url", discoveryUrl), "SSF configuration");
+        JsonNode doc = getJson(HttpsOnly.require(discoveryUrl, "discovery_url"), "SSF configuration");
         if (!doc.path("issuer").isTextual() || !doc.get("issuer").asText().equals(config.issuer())) {
             throw new NetworkError("the SSF configuration's issuer is not the configured issuer");
         }
@@ -412,20 +414,6 @@ public final class SsfReceiver {
         } catch (IOException e) {
             throw new NetworkError(what + " fetch failed: " + e.getMessage(), e);
         }
-    }
-
-    /** {@code https}, or {@code http} on a loopback host only &mdash; §6's rule. */
-    private static HttpUrl secureUrl(String label, String raw) {
-        HttpUrl url = HttpUrl.parse(raw);
-        if (url == null) {
-            throw new NetworkError(label + " is not an absolute http(s) URL");
-        }
-        String host = url.host();
-        boolean loopback = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "::1".equals(host);
-        if (!url.isHttps() && !loopback) {
-            throw new NetworkError(label + " must be https (CONTRACT.md §6)");
-        }
-        return url;
     }
 
     // ------------------------------------------------------------------

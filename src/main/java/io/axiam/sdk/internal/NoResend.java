@@ -31,6 +31,8 @@ public final class NoResend implements Interceptor {
     @Override
     public Response intercept(Chain chain) throws IOException {
         Request request = chain.request();
+        // §6: this interceptor also sees every redirect hop, before anything is written to it.
+        HttpsOnly.require(request.url().toString(), "request URL");
         Response response = chain.proceed(request);
         boolean getOrHead = "GET".equals(request.method()) || "HEAD".equals(request.method());
         // no redirect is followed for any other method, whatever the host

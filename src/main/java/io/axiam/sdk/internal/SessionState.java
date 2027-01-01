@@ -82,6 +82,7 @@ public final class SessionState {
 
     private final CookieManager cookieManager;
     private final URI baseUri;
+    private final okhttp3.@Nullable HttpUrl base;
     private final String baseUrl;
     private final String tenantId;
     private final @Nullable String configuredOrgSlug;
@@ -162,6 +163,7 @@ public final class SessionState {
         this.cookieManager = cookieManager;
         this.baseUrl = stripTrailingSlash(baseUrl);
         this.baseUri = URI.create(this.baseUrl);
+        this.base = okhttp3.HttpUrl.parse(this.baseUrl);
         this.tenantId = tenantId;
         this.configuredOrgSlug = configuredOrgSlug;
         this.configuredOrgId = configuredOrgId;
@@ -192,20 +194,14 @@ public final class SessionState {
     }
 
     /**
-     * Host-isolation guard (3A, defense in depth): returns {@code true} when
-     * {@code host} is this session's own origin host. The tenant identifier,
-     * bearer token, and CSRF token are attached only to same-origin requests,
-     * so they never leak to an absolute third-party URL or a followed
-     * cross-host redirect. Host comparison is case-insensitive; a {@code null}
-     * host fails closed (treated as foreign).
+     * Whether {@code url} is at this session's configured origin: scheme, host and port, not the
+     * host alone. Only such a request carries the session.
      *
-     * @param host the request URL's host, or {@code null}
-     * @return {@code true} if {@code host} equals this session's configured base
-     *         URL host (case-insensitive); {@code false} for any other host,
-     *         including {@code null}
+     * @param url the request URL
+     * @return {@code true} if the origins are equal
      */
-    public boolean isBaseHost(@Nullable String host) {
-        return host != null && host.equalsIgnoreCase(baseUri.getHost());
+    public boolean isBaseOrigin(okhttp3.HttpUrl url) {
+        return base != null && url.scheme().equals(base.scheme()) && url.host().equals(base.host()) && url.port() == base.port();
     }
 
     /** Returns the configured organization slug, if any.
@@ -1052,7 +1048,7 @@ public final class SessionState {
             if (!cookies.isEmpty()) {
                 new okhttp3.JavaNetCookieJar(cookieManager).saveFromResponse(url, cookies);
             }
-            if (csrf != null && isBaseHost(url.host())) {
+            if (csrf != null && isBaseOrigin(url)) {
                 csrfToken.set(csrf);
             }
             boolean setsSession = false;

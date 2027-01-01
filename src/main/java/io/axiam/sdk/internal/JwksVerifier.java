@@ -431,7 +431,9 @@ public final class JwksVerifier implements AutoCloseable {
      */
     public static JwksVerifier forJwksUri(String jwksUri) {
         try {
-            return new JwksVerifier(URI.create(jwksUri).toURL(), LocalVerificationPolicy.defaults(), null, null);
+            URL url = URI.create(jwksUri).toURL();
+            HttpsOnly.require(jwksUri, "jwks_uri");
+            return new JwksVerifier(url, LocalVerificationPolicy.defaults(), null, null);
         } catch (MalformedURLException | IllegalArgumentException e) {
             throw new AuthError("invalid jwks_uri in discovery document: " + jwksUri);
         }
@@ -455,6 +457,7 @@ public final class JwksVerifier implements AutoCloseable {
             byte @Nullable [] clientCertPem, byte @Nullable [] clientKeyPem) {
         try {
             URL url = URI.create(jwksUri).toURL();
+            HttpsOnly.require(jwksUri, "jwks_uri");
             boolean sameOrigin = sameOrigin(url, URI.create(baseUrl).toURL());
             SSLContext tls = fetchTls(customCaPem, sameOrigin ? clientCertPem : null, sameOrigin ? clientKeyPem : null);
             return new JwksVerifier(url, LocalVerificationPolicy.defaults(), null, tls);
@@ -512,6 +515,7 @@ public final class JwksVerifier implements AutoCloseable {
     }
 
     private static URL deriveJwksUrl(String baseUrl) {
+        HttpsOnly.require(baseUrl, "baseUrl");
         String trimmed = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         try {
             return URI.create(trimmed + "/oauth2/jwks").toURL();
