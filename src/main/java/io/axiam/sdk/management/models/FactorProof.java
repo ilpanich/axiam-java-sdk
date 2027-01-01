@@ -9,6 +9,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import org.jspecify.annotations.Nullable;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.axiam.sdk.Sensitive;
 
 /**
  * Proof of a second factor the account already has: either {@code totp_code}, or {@code
@@ -20,15 +21,18 @@ import com.fasterxml.jackson.databind.JsonNode;
  *
  * @param response The authenticator's answer to that challenge.
  * @param stateToken The {@code state_token} of {@code POST /api/v1/auth/webauthn/step-up/start}.
+ *     -- SECRET: redacted from toString and from every JSON rendering except the one request body it
+ *     is sent in
  * @param totpCode A code of the account's authenticator app. Each works once, so the one used to
- *     sign in does not.
+ *     sign in does not. -- SECRET: redacted from toString and from every JSON rendering except the one
+ *     request body it is sent in
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record FactorProof(
         @JsonProperty("response") @Nullable JsonNode response,
-        @JsonProperty("state_token") @Nullable String stateToken,
-        @JsonProperty("totp_code") @Nullable String totpCode
+        @JsonProperty("state_token") @Nullable Sensitive stateToken,
+        @JsonProperty("totp_code") @Nullable Sensitive totpCode
 ) {
 
     /**
@@ -55,8 +59,8 @@ public record FactorProof(
         }
 
         private @Nullable JsonNode response;
-        private @Nullable String stateToken;
-        private @Nullable String totpCode;
+        private @Nullable Sensitive stateToken;
+        private @Nullable Sensitive totpCode;
 
         /**
          * Sets response.
@@ -75,7 +79,7 @@ public record FactorProof(
          * @param stateToken the value to send
          * @return this builder
          */
-        public Builder stateToken(String stateToken) {
+        public Builder stateToken(Sensitive stateToken) {
             this.stateToken = stateToken;
             return this;
         }
@@ -86,7 +90,7 @@ public record FactorProof(
          * @param totpCode the value to send
          * @return this builder
          */
-        public Builder totpCode(String totpCode) {
+        public Builder totpCode(Sensitive totpCode) {
             this.totpCode = totpCode;
             return this;
         }

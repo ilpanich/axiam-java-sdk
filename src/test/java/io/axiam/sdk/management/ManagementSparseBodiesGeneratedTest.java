@@ -153,13 +153,13 @@ class ManagementSparseBodiesGeneratedTest {
         assertKeys(FactorProof.builder()
                 .response(JSON.createObjectNode()).build(), "response");
         assertKeys(FactorProof.builder()
-                .stateToken("example").build(), "state_token");
+                .stateToken(Sensitive.of("example")).build(), "state_token");
         assertKeys(FactorProof.builder()
-                .totpCode("example").build(), "totp_code");
+                .totpCode(Sensitive.of("example")).build(), "totp_code");
         assertKeys(FactorProof.builder()
                 .response(JSON.createObjectNode())
-                .stateToken("example")
-                .totpCode("example")
+                .stateToken(Sensitive.of("example"))
+                .totpCode(Sensitive.of("example"))
                 .build(),
                 "response", "state_token", "totp_code");
         assertKeys(FactorProof.builder().build());

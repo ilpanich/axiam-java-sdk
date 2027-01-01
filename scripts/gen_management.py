@@ -766,6 +766,8 @@ def sensitive_map() -> dict[str, set[str]]:
             if op["response"]["schema"] and op["sensitive_response_fields"]:
                 key = op["response"]["schema"].lstrip("[]")
                 out.setdefault(key, set()).update(op["sensitive_response_fields"])
+    # the registry names top-level fields only; these are nested (CONTRACT §5.2 rule 4)
+    out.setdefault("FactorProof", set()).update({"totp_code", "state_token"})
     return out
 
 
