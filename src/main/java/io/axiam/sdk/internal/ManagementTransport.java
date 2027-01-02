@@ -490,9 +490,10 @@ public final class ManagementTransport {
         } else {
             byte[] payload = encodeBody(operation, body);
             request.method(method, RequestBody.create(payload, JSON_MEDIA));
-            // §5.2 rule 4: a request carrying current_password is sent once. A 401 there is a
+            // §5.2 rule 4: a request carrying current_password or a single-use
+            // proof is sent once. A 401 there is a
             // wrong password, which a refresh does not cure and which counts toward lockout.
-            if (carriesCurrentPassword(payload)) {
+            if (carriesSingleUseProof(payload)) {
                 request.tag(NoReplayTag.class, new NoReplayTag());
             }
         }
@@ -520,9 +521,10 @@ public final class ManagementTransport {
         }
     }
 
-    private static boolean carriesCurrentPassword(byte[] payload) {
+    private static boolean carriesSingleUseProof(byte[] payload) {
         try {
-            return WIRE.readTree(payload).has("current_password");
+            JsonNode body = WIRE.readTree(payload);
+            return body.has("current_password") || body.has("step_up_token") || body.has("factor_proof");
         } catch (IOException e) {
             throw new IllegalStateException("an encoded request body does not read back", e);
         }

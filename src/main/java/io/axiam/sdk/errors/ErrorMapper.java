@@ -71,8 +71,12 @@ public final class ErrorMapper {
             return error;
         }
         if (status == 403 || status == 409) {
-            AuthzError error = authzErrorFromBody(message, response);
             JsonNode body = peekBody(response);
+            // §2 (contract 1.77): both members, and only both, name the missing second factor.
+            AuthzError error = status == 403 && "step_up_required".equals(text(body, "error"))
+                    && "second_factor".equals(text(body, "reason_code"))
+                    ? new SecondFactorRequired(message)
+                    : authzErrorFromBody(message, response);
             error.attach(text(body, "error"), text(body, "reason_code"), text(body, "message"));
             return error;
         }

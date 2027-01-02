@@ -248,6 +248,44 @@ class ConformanceVectorsTest {
         }
     }
 
+    // ── second_factor ────────────────────────────────────────────────────────
+
+    @TestFactory
+    Stream<DynamicTest> secondFactor() {
+        return stream(group("second_factor"), c -> {
+            try (MockWebServer server = new MockWebServer()) {
+                server.enqueue(new MockResponse().setResponseCode(c.path("status").asInt())
+                        .setHeader("Content-Type", "application/json").setBody(c.path("body").toString()));
+                server.start();
+                AxiamClient client = AxiamClient.builder(server.url("/").toString(),
+                        "11111111-1111-1111-1111-111111111111").build();
+                RuntimeException error = assertThrows(RuntimeException.class,
+                        () -> client.mfaConfirm("123456"));
+                assertEquals("io.axiam.sdk.errors." + c.path("expect").asText(),
+                        error.getClass().getName());
+                assertEquals(1, server.getRequestCount());
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+    }
+
+    @Test
+    void theSecondFactorIsSentBesideTheFirstProof() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setBody("{\"mfa_enabled\":true}"));
+            server.start();
+            AxiamClient client = AxiamClient.builder(server.url("/").toString(),
+                    "11111111-1111-1111-1111-111111111111").build();
+            client.mfaConfirm("123456", LinkProof.stepUpToken(Sensitive.of("step")),
+                    SecondFactorProof.totp(Sensitive.of("654321")));
+            assertEquals(JSON.readTree("{\"totp_code\":\"123456\",\"step_up_token\":\"step\","
+                    + "\"factor_proof\":{\"totp_code\":\"654321\"}}"),
+                    JSON.readTree(server.takeRequest().getBody().readUtf8()));
+
+        }
+    }
+
     private static Stream<DynamicTest> stream(JsonNode group, Consumer<JsonNode> test) {
         List<DynamicTest> tests = new ArrayList<>();
         int i = 0;

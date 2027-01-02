@@ -11,12 +11,18 @@ Conformance to contract 1.77.
 
 ### Changed
 
+- Optional `callbackConfigId` and `iss` on `ssoComplete`, `ssoCompleteOauth2`, `completeProviderLink`
+  and `completeProviderLinkStepUp` (§12.1 rule 12e); `emailVerified` on the gRPC `UserInfo` (§1.1).
 - Re-vendored the contract 1.77 artifacts and regenerated the management layer (218 operations).
   New members widen several generated records, so code that constructs them positionally must
   pass them.
 
 ### Security
 
+- The second factor on changes of sign-in factors and provider links (contract 1.77, TA-48):
+  `SecondFactorRequired` (a sub-type of `AuthzError`), `SecondFactorProof`, overloads that take it on
+  `mfaConfirm`, `webauthnRegisterFinish`, `users().deleteMfaMethod`, `users().resetMfa` and the
+  provider-link operations, and `webauthnStepUpStart`. A request that carries a proof is sent once.
 - `IntrospectionResult` carries `cnf`, `aud` and `permissions`, which the REST answer already had and
   the type dropped: a caller that decides on `introspect` MUST apply `cnf` (§10.1 rule 9, TA-54).
 - A batch check answered with fewer or more results than checks asked is a `NetworkError` (TA-54).

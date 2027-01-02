@@ -92,6 +92,21 @@ class Contract174ManagementTest extends ManagementTestBase {
         assertFalse(route.requests().get(1).json().has(PW_KEY));
     }
 
+    /** Contract 1.77: a second factor goes beside the first proof, and the request is sent once. */
+    @Test
+    void resetMfaSendsTheSecondFactorAndIsNotSentAgain() throws Exception {
+        Route reset = mount("POST", "/api/v1/users/" + EXAMPLE_ID + "/reset-mfa", 401, "{}");
+
+        org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.AuthError.class,
+                () -> client.management().users().resetMfa(EXAMPLE_ID, null,
+                        io.axiam.sdk.SecondFactorProof.passkey(Sensitive.of(PASSWORD), "{\"id\":\"k\"}")));
+
+        assertEquals(1, reset.calls());
+        assertEquals(PASSWORD, reset.requests().get(0).json().path("factor_proof").path("state_token").asText());
+        assertEquals("k", reset.requests().get(0).json().path("factor_proof").path("response").path("id").asText());
+        assertFalse(reset.requests().get(0).json().has(PW_KEY));
+    }
+
     @Test
     void deleteMfaMethodAndResetMfaSendTheStepUpBodyOnlyWhenGiven() throws Exception {
         Route del = mount("DELETE", "/api/v1/users/" + EXAMPLE_ID + "/mfa-methods/m1", 204, "");

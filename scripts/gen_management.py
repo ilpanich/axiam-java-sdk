@@ -1915,6 +1915,25 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
         lines.append(f"        {'return ' if ret != 'void' else ''}{method_name}({fwd});")
         lines.append("    }")
         lines.append("")
+        # Contract 1.77: a step-up token instead of the password, and the second factor.
+        p_sig = ", ".join([f"{p['type']} {p['name']}" for p in bare] + [
+            "io.axiam.sdk.@Nullable LinkProof proof",
+            "io.axiam.sdk.@Nullable SecondFactorProof factor"])
+        p_tags = b_tags + [
+            "@param proof the password or step-up token, or null",
+            "@param factor the second factor the account has, or null"]
+        lines.extend(javadoc(
+            f"{canonical} confirmed with a second factor (§5.2 rule 4). Sent once.",
+            "    ", p_tags))
+        lines.append(f"    public {ret} {method_name}({p_sig}) {{")
+        # the statements of the password form, with its body replaced
+        start = next(i for i, line in enumerate(lines)
+                     if line.startswith(f"    public {ret} {method_name}("))
+        end = lines.index("    }", start)
+        lines.extend(line.replace("ManagementSupport.stepUpBody(currentPassword)",
+                                  "io.axiam.sdk.SecondFactorProof.confirmation(proof, factor)")
+                     for line in lines[start + 1:end + 1])
+        lines.append("")
 
     if canonical in DRAFT_OVERLOADS:
         twin = f"{MODELS_PACKAGE}.{DRAFT_TWINS[op['request_schema']]}"

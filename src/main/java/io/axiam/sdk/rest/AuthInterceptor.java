@@ -242,6 +242,7 @@ public final class AuthInterceptor implements Interceptor {
         return operation.equals("auth/logout") || operation.equals("auth/me")
                 || operation.equals("auth/mfa/enroll") || operation.equals("auth/mfa/confirm")
                 || operation.startsWith("auth/webauthn/register/")
+                || operation.startsWith("auth/webauthn/step-up/")
                 || operation.startsWith("auth/webauthn/credentials");
     }
 

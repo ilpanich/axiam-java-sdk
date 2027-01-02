@@ -146,6 +146,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private static final long MAX_POLICY_MESSAGE_PEEK_BYTES = 8192;
 
     private static final String WEBAUTHN_REGISTER_START_PATH = "/api/v1/auth/webauthn/register/start";
+    private static final String WEBAUTHN_STEP_UP_START_PATH = "/api/v1/auth/webauthn/step-up/start";
     private static final String WEBAUTHN_REGISTER_FINISH_PATH = "/api/v1/auth/webauthn/register/finish";
     private static final String WEBAUTHN_AUTH_START_PATH = "/api/v1/auth/webauthn/authenticate/start";
     private static final String WEBAUTHN_AUTH_FINISH_PATH = "/api/v1/auth/webauthn/authenticate/finish";
@@ -3365,9 +3366,26 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
 
     @Override
     public SsoCompleteResult ssoComplete(String state, String code) {
+        return ssoComplete(state, code, null, null);
+    }
+
+    /**
+     * {@link #ssoComplete(String, String)} for an application with its own callback page: what the
+     * browser came back with, passed through unchanged (&sect;12.1 rule 12e, contract 1.77).
+     *
+     * @param state            the {@code state} of the return
+     * @param code             the {@code code} of the return
+     * @param callbackConfigId the provider whose callback address the browser came back to, or
+     *                         {@code null}
+     * @param iss              the {@code iss} parameter of the return (RFC 9207), or {@code null}
+     * @return as there
+     */
+    public SsoCompleteResult ssoComplete(String state, String code, @Nullable UUID callbackConfigId,
+            @Nullable String iss) {
         ObjectNode body = MAPPER.createObjectNode();
         body.put("state", state);
         body.put("code", code);
+        callbackReturn(body, callbackConfigId, iss);
 
         // §4: the response's cookies and CSRF token become the session once the body has been
         // read, exactly as for login() (SessionState.adopt).
@@ -3520,9 +3538,26 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
 
     @Override
     public SsoCompleteResult ssoCompleteOauth2(String state, String code) {
+        return ssoCompleteOauth2(state, code, null, null);
+    }
+
+    /**
+     * {@link #ssoCompleteOauth2(String, String)} for an application with its own callback page: what the
+     * browser came back with, passed through unchanged (&sect;12.1 rule 12e, contract 1.77).
+     *
+     * @param state            the {@code state} of the return
+     * @param code             the {@code code} of the return
+     * @param callbackConfigId the provider whose callback address the browser came back to, or
+     *                         {@code null}
+     * @param iss              the {@code iss} parameter of the return (RFC 9207), or {@code null}
+     * @return as there
+     */
+    public SsoCompleteResult ssoCompleteOauth2(String state, String code, @Nullable UUID callbackConfigId,
+            @Nullable String iss) {
         ObjectNode body = MAPPER.createObjectNode();
         body.put("state", state);
         body.put("code", code);
+        callbackReturn(body, callbackConfigId, iss);
         return completeFederationSession(SSO_OAUTH2_CALLBACK_PATH, body, "ssoCompleteOauth2");
     }
 
@@ -5990,6 +6025,28 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     }
 
     /**
+     * {@code POST /api/v1/auth/webauthn/step-up/start} (contract 1.77): a challenge for a passkey
+     * or security key of the signed-in account. It signs nobody in: run the ceremony and give the
+     * answer, with the {@code stateToken}, to {@link SecondFactorProof#passkey}.
+     *
+     * @return the challenge and its state token
+     * @throws AuthError without a session, or when the account has no passkey or security key
+     */
+    public WebauthnChallenge webauthnStepUpStart() {
+        ensureOpen();
+        requireWebauthnSession("webauthnStepUpStart");
+        return webauthnStart(WEBAUTHN_STEP_UP_START_PATH, MAPPER.createObjectNode(), true);
+    }
+
+    /** {@code CompletableFuture} async twin of {@link #webauthnStepUpStart}.
+     *
+     * @return a future resolving to the challenge
+     */
+    public CompletableFuture<WebauthnChallenge> webauthnStepUpStartAsync() {
+        return CompletableFuture.supplyAsync(this::webauthnStepUpStart);
+    }
+
+    /**
      * {@code POST /api/v1/auth/webauthn/register/finish} (CONTRACT.md &sect;24.1).
      *
      * <p>{@code response} is the authenticator's answer — pass the platform's
@@ -6033,6 +6090,25 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     public WebauthnCredential webauthnRegisterFinish(
             Sensitive stateToken, String credentialName, String response,
             @Nullable Sensitive currentPassword) {
+        return webauthnRegisterFinish(stateToken, credentialName, response,
+                currentPassword == null ? null : LinkProof.password(currentPassword), null);
+    }
+
+    /**
+     * {@link #webauthnRegisterFinish(Sensitive, String, String, Sensitive)} with a step-up token
+     * instead of the password where the account has none, and the second factor it already has
+     * (&sect;5.2 rule 4, contract 1.77). Sent once.
+     *
+     * @param stateToken     the token {@code webauthnRegisterStart} returned
+     * @param credentialName the name to store the credential under
+     * @param response       the platform's response JSON, verbatim
+     * @param proof          the password or step-up token, or {@code null}
+     * @param factor         the second factor, or {@code null}
+     * @return the registered credential
+     */
+    public WebauthnCredential webauthnRegisterFinish(
+            Sensitive stateToken, String credentialName, String response,
+            @Nullable LinkProof proof, @Nullable SecondFactorProof factor) {
         ensureOpen();
         requireWebauthnSession("webauthnRegisterFinish");
 
@@ -6040,9 +6116,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.put("state_token", stateToken.expose());
         body.put("credential_name", credentialName);
         body.set("response", parseAuthenticatorResponse(response, "webauthnRegisterFinish"));
-        if (currentPassword != null) {
-            body.put("current_password", currentPassword.expose());
-        }
+        confirm(body, proof, factor);
 
         try (Response http = executeJsonPost(WEBAUTHN_REGISTER_FINISH_PATH, body, true)) {
             if (http.code() != 200 && http.code() != 201) {
@@ -6544,12 +6618,26 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * @return whether MFA is now enabled
      */
     public boolean mfaConfirm(String totpCode, @Nullable Sensitive currentPassword) {
+        return mfaConfirm(totpCode,
+                currentPassword == null ? null : LinkProof.password(currentPassword), null);
+    }
+
+    /**
+     * {@link #mfaConfirm(String, Sensitive)} with a step-up token instead of the password where
+     * the account has none, and the second factor it already has (&sect;5.2 rule 4, contract 1.77).
+     * Sent once.
+     *
+     * @param totpCode the code of the <em>new</em> app
+     * @param proof    the password or step-up token, or {@code null}
+     * @param factor   the factor the account already has, or {@code null}
+     * @return whether MFA is enabled
+     */
+    public boolean mfaConfirm(String totpCode, @Nullable LinkProof proof,
+                              @Nullable SecondFactorProof factor) {
         ensureOpen();
         ObjectNode body = MAPPER.createObjectNode();
         body.put("totp_code", totpCode);
-        if (currentPassword != null) {
-            body.put("current_password", currentPassword.expose());
-        }
+        confirm(body, proof, factor);
         try (Response http = executeJsonPost(MFA_CONFIRM_PATH, body, true)) {
             if (http.code() != 200) {
                 throw ErrorMapper.fromHttpStatus(http.code(), "mfaConfirm failed", http);
@@ -6756,9 +6844,26 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * @return the link and whether it already existed
      */
     public ProviderLinkResult completeProviderLink(String state, Sensitive code) {
+        return completeProviderLink(state, code, null, null);
+    }
+
+    /**
+     * {@link #completeProviderLink(String, Sensitive)} for an application with its own callback page: what the
+     * browser came back with, passed through unchanged (&sect;12.1 rule 12e, contract 1.77).
+     *
+     * @param state            the {@code state} of the return
+     * @param code             the {@code code} of the return
+     * @param callbackConfigId the provider whose callback address the browser came back to, or
+     *                         {@code null}
+     * @param iss              the {@code iss} parameter of the return (RFC 9207), or {@code null}
+     * @return as there
+     */
+    public ProviderLinkResult completeProviderLink(String state, Sensitive code, @Nullable UUID callbackConfigId,
+            @Nullable String iss) {
         ObjectNode body = MAPPER.createObjectNode();
         body.put("state", state);
         body.put("code", code.expose());
+        callbackReturn(body, callbackConfigId, iss);
         return linkResultOf(linkCall("completeProviderLink", "POST",
                 FEDERATION_LINKS_PATH + "/complete", body));
     }
@@ -6864,6 +6969,26 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         body.put(proof.member(), proof.value().expose());
     }
 
+    private static void callbackReturn(ObjectNode body, @Nullable UUID callbackConfigId,
+                                       @Nullable String iss) {
+        if (callbackConfigId != null) {
+            body.put("callback_config_id", callbackConfigId.toString());
+        }
+        if (iss != null) {
+            body.put("iss", iss);
+        }
+    }
+
+    private static void confirm(ObjectNode body, @Nullable LinkProof proof,
+                                @Nullable SecondFactorProof factor) {
+        if (proof != null) {
+            prove(body, proof);
+        }
+        if (factor != null) {
+            factor.writeTo(body);
+        }
+    }
+
     /**
      * {@code POST /api/v1/users/me/federation-links/step-up/start} (contract 1.75): a new sign-in
      * at a provider that is already linked, to confirm a change without a password.
@@ -6904,9 +7029,26 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * @return the step-up token and its lifetime
      */
     public ProviderLinkStepUp completeProviderLinkStepUp(String state, Sensitive code) {
+        return completeProviderLinkStepUp(state, code, null, null);
+    }
+
+    /**
+     * {@link #completeProviderLinkStepUp(String, Sensitive)} for an application with its own callback page: what the
+     * browser came back with, passed through unchanged (&sect;12.1 rule 12e, contract 1.77).
+     *
+     * @param state            the {@code state} of the return
+     * @param code             the {@code code} of the return
+     * @param callbackConfigId the provider whose callback address the browser came back to, or
+     *                         {@code null}
+     * @param iss              the {@code iss} parameter of the return (RFC 9207), or {@code null}
+     * @return as there
+     */
+    public ProviderLinkStepUp completeProviderLinkStepUp(String state, Sensitive code, @Nullable UUID callbackConfigId,
+            @Nullable String iss) {
         ObjectNode body = MAPPER.createObjectNode();
         body.put("state", state);
         body.put("code", code.expose());
+        callbackReturn(body, callbackConfigId, iss);
         JsonNode wire = answered("completeProviderLinkStepUp", linkCall("completeProviderLinkStepUp",
                 "POST", FEDERATION_LINKS_PATH + "/step-up/complete", body));
         return new ProviderLinkStepUp(Sensitive.of(wire.path("step_up_token").asText()),
@@ -6936,15 +7078,47 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     public ProviderLinkStart startProviderLinkWithProof(UUID federationConfigId, String redirectUri,
                                                         LinkProof proof,
                                                         @Nullable Sensitive invitationToken) {
+        return startProviderLinkWithProof(federationConfigId, redirectUri, proof, invitationToken, (SecondFactorProof) null);
+    }
+
+    /**
+     * {@link #startProviderLinkWithProof(UUID, String, LinkProof, Sensitive)} with the second factor the account has (&sect;38.1 rule 20, contract 1.77).
+     *
+     * @param federationConfigId as there
+     * @param redirectUri as there
+     * @param proof as there
+     * @param invitationToken as there
+     * @param factor the second factor, or {@code null}
+     * @return as there
+     */
+    public ProviderLinkStart startProviderLinkWithProof(UUID federationConfigId, String redirectUri, LinkProof proof, @Nullable Sensitive invitationToken,
+            @Nullable SecondFactorProof factor) {
         ObjectNode body = MAPPER.createObjectNode();
         body.put("federation_config_id", federationConfigId.toString());
         body.put("redirect_uri", redirectUri);
         prove(body, proof);
+        if (factor != null) {
+            factor.writeTo(body);
+        }
         if (invitationToken != null) {
             body.put("invitation_token", invitationToken.expose());
         }
         return linkStartOf("startProviderLinkWithProof", linkCall("startProviderLinkWithProof",
                 "POST", FEDERATION_LINKS_PATH + "/start", body));
+    }
+
+    /** {@code CompletableFuture} async twin of the form with a second factor.
+     *
+     * @param federationConfigId as there
+     * @param redirectUri as there
+     * @param proof as there
+     * @param invitationToken as there
+     * @param factor the second factor, or {@code null}
+     * @return a future of the result
+     */
+    public CompletableFuture<ProviderLinkStart> startProviderLinkWithProofAsync(UUID federationConfigId, String redirectUri, LinkProof proof, @Nullable Sensitive invitationToken,
+            @Nullable SecondFactorProof factor) {
+        return CompletableFuture.supplyAsync(() -> startProviderLinkWithProof(federationConfigId, redirectUri, proof, invitationToken, factor));
     }
 
     /** {@code CompletableFuture} async twin of {@link #startProviderLinkWithProof}.
@@ -6967,9 +7141,36 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * @param proof  the password or the step-up token
      */
     public void unlinkProviderWithProof(UUID linkId, LinkProof proof) {
+        unlinkProviderWithProof(linkId, proof, (SecondFactorProof) null);
+    }
+
+    /**
+     * {@link #unlinkProviderWithProof(UUID, LinkProof)} with the second factor the account has (&sect;38.1 rule 20, contract 1.77).
+     *
+     * @param linkId as there
+     * @param proof as there
+     * @param factor the second factor, or {@code null}
+     */
+    public void unlinkProviderWithProof(UUID linkId, LinkProof proof,
+            @Nullable SecondFactorProof factor) {
         ObjectNode body = MAPPER.createObjectNode();
         prove(body, proof);
+        if (factor != null) {
+            factor.writeTo(body);
+        }
         linkCall("unlinkProviderWithProof", "DELETE", FEDERATION_LINKS_PATH + "/" + linkId, body);
+    }
+
+    /** {@code CompletableFuture} async twin of the form with a second factor.
+     *
+     * @param linkId as there
+     * @param proof as there
+     * @param factor the second factor, or {@code null}
+     * @return a future of the result
+     */
+    public CompletableFuture<Void> unlinkProviderWithProofAsync(UUID linkId, LinkProof proof,
+            @Nullable SecondFactorProof factor) {
+        return CompletableFuture.runAsync(() -> unlinkProviderWithProof(linkId, proof, factor));
     }
 
     /** {@code CompletableFuture} async twin of {@link #unlinkProviderWithProof}.
@@ -7023,6 +7224,22 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     public ProviderLinkResult linkProviderIdTokenWithProof(String provider, Sensitive idToken,
                                                            Sensitive nonce, LinkProof proof,
                                                            @Nullable String state) {
+        return linkProviderIdTokenWithProof(provider, idToken, nonce, proof, state, (SecondFactorProof) null);
+    }
+
+    /**
+     * {@link #linkProviderIdTokenWithProof(String, Sensitive, Sensitive, LinkProof, String)} with the second factor the account has (&sect;38.1 rule 20, contract 1.77).
+     *
+     * @param provider as there
+     * @param idToken as there
+     * @param nonce as there
+     * @param proof as there
+     * @param state as there
+     * @param factor the second factor, or {@code null}
+     * @return as there
+     */
+    public ProviderLinkResult linkProviderIdTokenWithProof(String provider, Sensitive idToken, Sensitive nonce, LinkProof proof, @Nullable String state,
+            @Nullable SecondFactorProof factor) {
         ObjectNode body = MAPPER.createObjectNode();
         body.put("provider", provider);
         body.put("id_token", idToken.expose());
@@ -7031,8 +7248,26 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             body.put("state", state);
         }
         prove(body, proof);
+        if (factor != null) {
+            factor.writeTo(body);
+        }
         return linkResultOf(linkCall("linkProviderIdTokenWithProof", "POST",
                 FEDERATION_LINKS_PATH + "/native", body));
+    }
+
+    /** {@code CompletableFuture} async twin of the form with a second factor.
+     *
+     * @param provider as there
+     * @param idToken as there
+     * @param nonce as there
+     * @param proof as there
+     * @param state as there
+     * @param factor the second factor, or {@code null}
+     * @return a future of the result
+     */
+    public CompletableFuture<ProviderLinkResult> linkProviderIdTokenWithProofAsync(String provider, Sensitive idToken, Sensitive nonce, LinkProof proof, @Nullable String state,
+            @Nullable SecondFactorProof factor) {
+        return CompletableFuture.supplyAsync(() -> linkProviderIdTokenWithProof(provider, idToken, nonce, proof, state, factor));
     }
 
     /** {@code CompletableFuture} async twin of {@link #linkProviderIdTokenWithProof}.
@@ -7122,13 +7357,41 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * @return the link and whether it already existed
      */
     public ProviderLinkResult acceptProviderLinkOffer(Sensitive offer, @Nullable LinkProof proof) {
+        return acceptProviderLinkOffer(offer, proof, (SecondFactorProof) null);
+    }
+
+    /**
+     * {@link #acceptProviderLinkOffer(Sensitive, LinkProof)} with the second factor the account has (&sect;38.1 rule 20, contract 1.77).
+     *
+     * @param offer as there
+     * @param proof as there
+     * @param factor the second factor, or {@code null}
+     * @return as there
+     */
+    public ProviderLinkResult acceptProviderLinkOffer(Sensitive offer, @Nullable LinkProof proof,
+            @Nullable SecondFactorProof factor) {
         ObjectNode body = MAPPER.createObjectNode();
         body.put("offer", offer.expose());
         if (proof != null) {
             prove(body, proof);
         }
+        if (factor != null) {
+            factor.writeTo(body);
+        }
         return linkResultOf(linkCall("acceptProviderLinkOffer", "POST",
                 FEDERATION_LINKS_PATH + "/offer/complete", body));
+    }
+
+    /** {@code CompletableFuture} async twin of the form with a second factor.
+     *
+     * @param offer as there
+     * @param proof as there
+     * @param factor the second factor, or {@code null}
+     * @return a future of the result
+     */
+    public CompletableFuture<ProviderLinkResult> acceptProviderLinkOfferAsync(Sensitive offer, @Nullable LinkProof proof,
+            @Nullable SecondFactorProof factor) {
+        return CompletableFuture.supplyAsync(() -> acceptProviderLinkOffer(offer, proof, factor));
     }
 
     /** {@code CompletableFuture} async twin of {@link #acceptProviderLinkOffer}.

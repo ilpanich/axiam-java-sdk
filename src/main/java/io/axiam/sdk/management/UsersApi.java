@@ -215,6 +215,21 @@ public final class UsersApi {
     }
 
     /**
+     * users.delete_mfa_method confirmed with a second factor (§5.2 rule 4). Sent once.
+     *
+     * @param userId the user_id path parameter
+     * @param methodId the method_id path parameter
+     * @param proof the password or step-up token, or null
+     * @param factor the second factor the account has, or null
+     */
+    public void deleteMfaMethod(java.util.UUID userId, String methodId, io.axiam.sdk.@Nullable LinkProof proof, io.axiam.sdk.@Nullable SecondFactorProof factor) {
+        final String operation = "users.delete_mfa_method";
+        Map<String, @Nullable String> query = new LinkedHashMap<>();
+        transport.send(operation, "DELETE",
+                "/api/v1/users/{user_id}/mfa-methods/{method_id}", "/api/v1/users/" + userId + "/mfa-methods/" + ManagementSupport.pathSegment(operation, "method_id", methodId) + "", query, io.axiam.sdk.SecondFactorProof.confirmation(proof, factor));
+    }
+
+    /**
      * Issues POST /api/v1/users/{user_id}/reset-mfa.
      *
      * <p>Not retried on failure (§27.4 rule 8): every write on this surface is issued exactly
@@ -247,6 +262,20 @@ public final class UsersApi {
      */
     public void resetMfa(java.util.UUID userId) {
         resetMfa(userId, null);
+    }
+
+    /**
+     * users.reset_mfa confirmed with a second factor (§5.2 rule 4). Sent once.
+     *
+     * @param userId the user_id path parameter
+     * @param proof the password or step-up token, or null
+     * @param factor the second factor the account has, or null
+     */
+    public void resetMfa(java.util.UUID userId, io.axiam.sdk.@Nullable LinkProof proof, io.axiam.sdk.@Nullable SecondFactorProof factor) {
+        final String operation = "users.reset_mfa";
+        Map<String, @Nullable String> query = new LinkedHashMap<>();
+        transport.send(operation, "POST",
+                "/api/v1/users/{user_id}/reset-mfa", "/api/v1/users/" + userId + "/reset-mfa", query, io.axiam.sdk.SecondFactorProof.confirmation(proof, factor));
     }
 
     /**

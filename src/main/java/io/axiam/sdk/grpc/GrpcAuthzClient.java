@@ -324,9 +324,26 @@ public final class GrpcAuthzClient implements AutoCloseable {
      * @param orgId             the organization UUID — always present
      * @param email             the user email, present only with the {@code "email"} scope
      * @param preferredUsername the preferred username, present only with the {@code "profile"} scope
+     * @param emailVerified     whether {@code email} is verified, sent with the {@code "email"}
+     *                          scope by a server of contract 1.77 or later; absent is not
+     *                          {@code false}
      */
     public record UserInfo(String sub, String tenantId, String orgId, Optional<String> email,
-                            Optional<String> preferredUsername) {
+                            Optional<String> preferredUsername, Optional<Boolean> emailVerified) {
+
+        /**
+         * The members this type had before contract 1.77; {@code emailVerified} is absent.
+         *
+         * @param sub               the subject (user) UUID
+         * @param tenantId          the tenant UUID
+         * @param orgId             the organization UUID
+         * @param email             the user email
+         * @param preferredUsername the preferred username
+         */
+        public UserInfo(String sub, String tenantId, String orgId, Optional<String> email,
+                        Optional<String> preferredUsername) {
+            this(sub, tenantId, orgId, email, preferredUsername, Optional.empty());
+        }
     }
 
     // ------------------------------------------------------------------
@@ -502,7 +519,8 @@ public final class GrpcAuthzClient implements AutoCloseable {
                 resp.getTenantId(),
                 resp.getOrgId(),
                 resp.hasEmail() ? Optional.of(resp.getEmail()) : Optional.empty(),
-                resp.hasPreferredUsername() ? Optional.of(resp.getPreferredUsername()) : Optional.empty());
+                resp.hasPreferredUsername() ? Optional.of(resp.getPreferredUsername()) : Optional.empty(),
+                resp.hasEmailVerified() ? Optional.of(resp.getEmailVerified()) : Optional.empty());
     }
 
     // ------------------------------------------------------------------
