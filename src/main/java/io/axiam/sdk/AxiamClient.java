@@ -41,6 +41,8 @@ import io.axiam.sdk.oidc.IdTokenClaims;
 import io.axiam.sdk.oidc.MtlsEndpointAliases;
 import io.axiam.sdk.oidc.IdTokenValidator;
 import io.axiam.sdk.oidc.IntrospectionResult;
+import io.axiam.sdk.grpc.GrpcAuthzClient;
+import io.axiam.sdk.oidc.RptPermission;
 import io.axiam.sdk.oidc.OidcConfiguration;
 import io.axiam.sdk.oidc.OidcOperations;
 import io.axiam.sdk.oidc.OidcPkce;
@@ -2664,6 +2666,11 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 String reasonCode = item.hasNonNull("reason_code") ? item.get("reason_code").asText() : null;
                 results.add(new AccessResult(allowed, reason, reasonCode));
             }
+            if (results.size() != body.path("checks").size()) {
+                // one answer per check, in order: a shorter list would shift them
+                throw new NetworkError(operation + ": the server answered " + results.size()
+                        + " results for " + body.path("checks").size() + " checks");
+            }
             return results;
         }
     }
@@ -3157,8 +3164,39 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                     wire.hasNonNull("scope") ? wire.get("scope").asText() : null,
                     wire.hasNonNull("token_type") ? wire.get("token_type").asText() : null,
                     wire.hasNonNull("exp") ? wire.get("exp").asLong() : null,
-                    wire.hasNonNull("iat") ? wire.get("iat").asLong() : null);
+                    wire.hasNonNull("iat") ? wire.get("iat").asLong() : null,
+                    confirmationOf(wire.get("cnf")),
+                    wire.hasNonNull("aud") ? wire.get("aud").asText() : null,
+                    permissionsOf(wire.get("permissions")));
         }
+    }
+
+    /** Absent or null is unbound; anything else, understood or not, is a confirmation (§12.1). */
+    private static GrpcAuthzClient.@Nullable CnfConfirmation confirmationOf(@Nullable JsonNode cnf) {
+        if (cnf == null || cnf.isNull()) {
+            return null;
+        }
+        return new GrpcAuthzClient.CnfConfirmation(
+                cnf.hasNonNull("x5t#S256") ? cnf.get("x5t#S256").asText() : null,
+                cnf.hasNonNull("jkt") ? cnf.get("jkt").asText() : null);
+    }
+
+    private static @Nullable List<RptPermission> permissionsOf(@Nullable JsonNode permissions) {
+        if (permissions == null || permissions.isNull()) {
+            return null;
+        }
+        List<RptPermission> entries = new ArrayList<>();
+        for (JsonNode entry : permissions) {
+            List<String> scopes = new ArrayList<>();
+            entry.path("resource_scopes").forEach(scope -> scopes.add(scope.asText()));
+            try {
+                entries.add(new RptPermission(UUID.fromString(entry.path("resource_id").asText()),
+                        List.copyOf(scopes), entry.path("exp").asLong()));
+            } catch (IllegalArgumentException e) {
+                throw new NetworkError("introspect: a permission entry has no resource id", e);
+            }
+        }
+        return List.copyOf(entries);
     }
 
     /** {@link #introspect(Sensitive, String, UUID, OidcConfiguration)} with every optional argument defaulted.

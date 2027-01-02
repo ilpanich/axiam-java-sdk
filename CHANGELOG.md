@@ -17,6 +17,9 @@ Conformance to contract 1.77.
 
 ### Security
 
+- `IntrospectionResult` carries `cnf`, `aud` and `permissions`, which the REST answer already had and
+  the type dropped: a caller that decides on `introspect` MUST apply `cnf` (§10.1 rule 9, TA-54).
+- A batch check answered with fewer or more results than checks asked is a `NetworkError` (TA-54).
 - The revocation feed is fetched in the background, one flight at a time with a 5 s timeout; only the
   first fetch is waited for. A held set ages out after the document's `ttl`, only a `200` is read,
   and three failures in a row are logged (§10.4 rule 2, TA-43).

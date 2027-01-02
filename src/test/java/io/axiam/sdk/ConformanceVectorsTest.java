@@ -1,5 +1,10 @@
 package io.axiam.sdk;
 
+import io.axiam.sdk.errors.NetworkError;
+import java.util.UUID;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import io.axiam.sdk.oidc.IntrospectionResult;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -36,6 +41,7 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -49,6 +55,8 @@ class ConformanceVectorsTest {
     private static final JsonNode VECTORS = load();
 
     /** The groups this class or a sibling conformance test runs. */
+    // possession: this SDK has no helper that answers from a gRPC verdict (§10.3 rule 5), and
+    // mailed_links: it ships no parser of a mailed link. Neither group binds it.
     private static final Set<String> HANDLED = Set.of("jws", "dpop_algorithms", "url_policy", "authz_limits",
             "manifest_grants", "reactor_events", "management_ids", "second_factor", "introspection",
             "possession", "revocation_feed", "guard_input", "mailed_links");
@@ -139,7 +147,7 @@ class ConformanceVectorsTest {
     private static OidcConfiguration discovery(String issuer, String base) {
         try {
             return JSON.readValue("{\"issuer\":\"" + issuer + "\",\"authorization_endpoint\":\"" + base
-                    + "a\",\"token_endpoint\":\"" + base + "t\",\"jwks_uri\":\"" + base + "oauth2/jwks\","
+                    + "a\",\"introspection_endpoint\":\"" + base + "i\",\"token_endpoint\":\"" + base + "t\",\"jwks_uri\":\"" + base + "oauth2/jwks\","
                     + "\"response_types_supported\":[],\"subject_types_supported\":[],"
                     + "\"id_token_signing_alg_values_supported\":[],\"scopes_supported\":[],"
                     + "\"token_endpoint_auth_methods_supported\":[],\"claims_supported\":[],"
@@ -179,6 +187,65 @@ class ConformanceVectorsTest {
                 assertThrows(AuthError.class, call::run);
             }
         });
+    }
+
+    // ── introspection ────────────────────────────────────────────────────────
+
+    @TestFactory
+    Stream<DynamicTest> introspection() {
+        return stream(group("introspection"), c -> {
+            try (MockWebServer server = new MockWebServer()) {
+                server.enqueue(new MockResponse().setHeader("Content-Type", "application/json")
+                        .setBody(c.path("body").toString()));
+                server.start();
+                String base = server.url("/").toString();
+                AxiamClient client = AxiamClient.builder(base, "11111111-1111-1111-1111-111111111111")
+                        .oidcClientId("portal").oidcClientSecret("s3cret").build();
+                IntrospectionResult result = client.introspect(Sensitive.of("opaque"), null,
+                        UUID.fromString("11111111-1111-1111-1111-111111111111"),
+                        discovery(base.replaceAll("/$", ""), base));
+                assertEquals(c.path("body").path("active").asBoolean(), result.active());
+                JsonNode present = c.path("present");
+                Map<String, Object> got = new LinkedHashMap<>();
+                if (result.cnf() != null) {
+                    Map<String, String> cnf = new LinkedHashMap<>();
+                    if (result.cnf().x5tS256() != null) {
+                        cnf.put("x5t#S256", result.cnf().x5tS256());
+                    }
+                    if (result.cnf().jkt() != null) {
+                        cnf.put("jkt", result.cnf().jkt());
+                    }
+                    got.put("cnf", cnf);
+                }
+                if (result.aud() != null) {
+                    got.put("aud", result.aud());
+                }
+                if (result.permissions() != null) {
+                    got.put("permissions", result.permissions().stream().map(p -> Map.of(
+                            "resource_id", p.resourceId().toString(),
+                            "resource_scopes", p.resourceScopes(), "exp", p.exp())).toList());
+                }
+                assertEquals(present, JSON.readTree(JSON.writeValueAsString(got)));
+                for (JsonNode absent : c.path("absent")) {
+                    assertFalse(got.containsKey(absent.asText()), absent.asText());
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+    }
+
+    @Test
+    void aBatchAnswerShorterThanTheQuestionIsRefused() throws IOException {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setHeader("Content-Type", "application/json")
+                    .setBody("{\"results\":[{\"allowed\":true}]}"));
+            server.start();
+            AxiamClient client = AxiamClient.builder(server.url("/").toString(),
+                    "11111111-1111-1111-1111-111111111111").build();
+            assertThrows(NetworkError.class, () -> client.batchCheck(List.of(
+                    new AxiamClient.AccessCheck("read", "a", null), new AxiamClient.AccessCheck("read", "b", null))));
+        }
     }
 
     private static Stream<DynamicTest> stream(JsonNode group, Consumer<JsonNode> test) {

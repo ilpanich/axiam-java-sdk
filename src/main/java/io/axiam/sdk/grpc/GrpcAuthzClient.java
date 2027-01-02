@@ -427,7 +427,8 @@ public final class GrpcAuthzClient implements AutoCloseable {
     public List<AccessResult> batchCheck(List<AccessCheck> checks) {
         BatchCheckAccessRequest wire = toWireBatch(checks);
         AuthorizationServiceBlockingStub stub = deadlinedBlockingStub(AuthClientInterceptor.BATCH_CHECK_ACCESS_DEADLINE);
-        return callWithRefreshRetry(() -> toAccessResults(stub.batchCheckAccess(wire)));
+        return callWithRefreshRetry(
+                () -> toAccessResults(stub.batchCheckAccess(wire), wire.getRequestsCount()));
     }
 
     /** {@code CompletableFuture} async twin of {@link #batchCheck}.
@@ -438,7 +439,7 @@ public final class GrpcAuthzClient implements AutoCloseable {
     public CompletableFuture<List<AccessResult>> batchCheckAsync(List<AccessCheck> checks) {
         BatchCheckAccessRequest wire = toWireBatch(checks);
         AuthorizationServiceFutureStub stub = deadlinedFutureStub(AuthClientInterceptor.BATCH_CHECK_ACCESS_DEADLINE);
-        return callAsyncWithRefreshRetry(() -> stub.batchCheckAccess(wire)).thenApply(GrpcAuthzClient::toAccessResults);
+        return callAsyncWithRefreshRetry(() -> stub.batchCheckAccess(wire)).thenApply(answer -> toAccessResults(answer, wire.getRequestsCount()));
     }
 
     // ------------------------------------------------------------------
@@ -547,6 +548,8 @@ public final class GrpcAuthzClient implements AutoCloseable {
      * JwksVerifier#verifyTokenBinding} does for a locally-verified token, per CONTRACT.md
      * &sect;10.1 rule 9's table. {@link #tokenType()} MUST NOT be read as deciding boundness —
      * a certificate-bound token still reports {@code "Bearer"} (&sect;1.1.1 rule 5).
+     * Apply the binding rule only after {@code valid} is {@code true}: an invalid token is answered
+     * without a {@code cnf} and must be refused whatever was proved (&sect;10.3 rule 5).
      *
      * @param valid     whether the signature, expiry and tenant check out (NOT "usable as
      *                  presented" — see above)
@@ -957,7 +960,12 @@ public final class GrpcAuthzClient implements AutoCloseable {
                 reasonCode.isEmpty() ? null : reasonCode);
     }
 
-    private static List<AccessResult> toAccessResults(BatchCheckAccessResponse resp) {
+    private static List<AccessResult> toAccessResults(BatchCheckAccessResponse resp, int expected) {
+        if (resp.getResultsCount() != expected) {
+            // one answer per check, in order: a shorter list would shift them
+            throw new NetworkError("batchCheck: the server answered " + resp.getResultsCount()
+                    + " results for " + expected + " checks");
+        }
         List<AccessResult> results = new ArrayList<>();
         for (CheckAccessResponse item : resp.getResultsList()) {
             results.add(toAccessResult(item));
