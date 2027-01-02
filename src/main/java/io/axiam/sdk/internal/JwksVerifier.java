@@ -49,28 +49,11 @@ import javax.net.ssl.SSLContext;
  * holds, which is used even when a refresh has failed (stale-if-error) but only while it is at
  * most {@link #JWKS_TTL} + {@link #JWKS_MAX_STALE} (600 s) old; past that the verifier fails closed.
  *
- * <p><strong>Implementation note (Assumption A5 resolved against the
- * installed nimbus-jose-jwt 10.7 sources):</strong> the "obvious" nimbus
- * pipeline researched for this phase &mdash;
- * {@code DefaultJWTProcessor} + {@code JWSVerificationKeySelector(EdDSA,
- * jwkSource)} &mdash; does NOT work for OKP/Ed25519 keys in this release:
- * {@code JWSVerificationKeySelector.selectJWSKeys} converts every matched
- * {@link JWK} to a raw {@code java.security.Key} via
- * {@code KeyConverter.toJavaKeys}, which for an {@link OctetKeyPair} calls
- * {@code OctetKeyPair.toKeyPair()} &mdash; a method that unconditionally
- * throws {@code JOSEException("Export to java.security.KeyPair not
- * supported")} in nimbus-jose-jwt 10.7. That exception is silently
- * swallowed by {@code KeyConverter.toJavaKeys} ("Key conversion exceptions
- * are silently ignored"), so a correctly-signed EdDSA token is rejected
- * with a misleading {@code BadJOSEException("...no matching key(s)
- * found")} even though the JWKS fetch and key match succeeded. Separately,
- * {@code DefaultJWSVerifierFactory.createJWSVerifier} has no EdDSA/OKP
- * branch at all (only HMAC/RSA/EC) even if a converted key did exist. This
- * class therefore builds the key lookup directly over a
- * {@link com.nimbusds.jose.jwk.JWKSet} it fetches and caches itself (so the
- * fetch window and stale-if-error are exact) and constructs
- * {@link Ed25519Verifier} directly from the matched {@link OctetKeyPair},
- * which nimbus DOES support natively.
+ * <p><strong>Implementation note:</strong> nimbus's {@code DefaultJWTProcessor} with a key
+ * selector cannot verify OKP/Ed25519 keys (its key conversion to {@code java.security.Key} fails
+ * silently and it has no EdDSA verifier factory). This class therefore builds the key lookup over
+ * a JWK set it fetches and caches itself (so the fetch window and stale-if-error are exact) and
+ * constructs the verifier from the matched key, bound to that key's type.
  *
  * <p><strong>Algorithm pinning (T-20-06):</strong> the header {@code alg}
  * is checked against an explicit {@code EdDSA}/{@code ES384} allowlist BEFORE any JWKS
