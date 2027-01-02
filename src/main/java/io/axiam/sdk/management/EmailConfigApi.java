@@ -71,9 +71,9 @@ public final class EmailConfigApi {
      */
     public io.axiam.sdk.management.models.EmailConfig getOrg() {
         final String operation = "email_config.get_org";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(orgId).send(operation, "GET",
                 "/api/v1/organizations/{org_id}/email-config", "/api/v1/organizations/" + orgId + "/email-config", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.EmailConfig.class, operation);
     }
@@ -100,9 +100,9 @@ public final class EmailConfigApi {
      */
     public io.axiam.sdk.management.models.EmailConfig setOrg(io.axiam.sdk.management.models.SetOrgEmailConfig body) {
         final String operation = "email_config.set_org";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PUT",
+        JsonNode node = transport.under(orgId).send(operation, "PUT",
                 "/api/v1/organizations/{org_id}/email-config", "/api/v1/organizations/" + orgId + "/email-config", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.EmailConfig.class, operation);
     }
@@ -122,9 +122,9 @@ public final class EmailConfigApi {
      */
     public void deleteOrg() {
         final String operation = "email_config.delete_org";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        transport.send(operation, "DELETE",
+        transport.under(orgId).send(operation, "DELETE",
                 "/api/v1/organizations/{org_id}/email-config", "/api/v1/organizations/" + orgId + "/email-config", query, null);
     }
 
@@ -144,9 +144,9 @@ public final class EmailConfigApi {
      */
     public io.axiam.sdk.management.models.EmailTestResult testOrg() {
         final String operation = "email_config.test_org";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(orgId).send(operation, "POST",
                 "/api/v1/organizations/{org_id}/email-config/test", "/api/v1/organizations/" + orgId + "/email-config/test", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.EmailTestResult.class, operation);
     }
@@ -164,9 +164,9 @@ public final class EmailConfigApi {
      */
     public io.axiam.sdk.management.models.EmailConfigOverride getTenant() {
         final String operation = "email_config.get_tenant";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(tenantId).send(operation, "GET",
                 "/api/v1/tenants/{tenant_id}/email-config", "/api/v1/tenants/" + tenantId + "/email-config", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.EmailConfigOverride.class, operation);
     }
@@ -188,9 +188,9 @@ public final class EmailConfigApi {
      */
     public io.axiam.sdk.management.models.EmailConfigOverride setTenant(io.axiam.sdk.management.models.EmailConfigOverride body) {
         final String operation = "email_config.set_tenant";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PUT",
+        JsonNode node = transport.under(tenantId).send(operation, "PUT",
                 "/api/v1/tenants/{tenant_id}/email-config", "/api/v1/tenants/" + tenantId + "/email-config", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.EmailConfigOverride.class, operation);
     }
@@ -210,9 +210,9 @@ public final class EmailConfigApi {
      */
     public void deleteTenant() {
         final String operation = "email_config.delete_tenant";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        transport.send(operation, "DELETE",
+        transport.under(tenantId).send(operation, "DELETE",
                 "/api/v1/tenants/{tenant_id}/email-config", "/api/v1/tenants/" + tenantId + "/email-config", query, null);
     }
 
@@ -232,9 +232,9 @@ public final class EmailConfigApi {
      */
     public io.axiam.sdk.management.models.EmailTestResult testTenant() {
         final String operation = "email_config.test_tenant";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(tenantId).send(operation, "POST",
                 "/api/v1/tenants/{tenant_id}/email-config/test", "/api/v1/tenants/" + tenantId + "/email-config/test", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.EmailTestResult.class, operation);
     }

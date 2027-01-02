@@ -386,9 +386,11 @@ public final class GrpcAuthzClient implements AutoCloseable {
      */
     public AccessResult checkAccess(@Nullable String subjectId, String action, String resourceId,
                                      @Nullable String scope) {
+        long madeUnder = session.sessionGeneration(); // read before the claims the message names
         CheckAccessRequest wire = toWire(subjectId, action, resourceId, scope);
-        AuthorizationServiceBlockingStub stub = deadlinedBlockingStub(AuthClientInterceptor.CHECK_ACCESS_DEADLINE);
-        return callWithRefreshRetry(() -> toAccessResult(stub.checkAccess(wire)));
+        AuthorizationServiceBlockingStub stub = onlyUnder(madeUnder,
+                deadlinedBlockingStub(AuthClientInterceptor.CHECK_ACCESS_DEADLINE));
+        return callWithRefreshRetry(madeUnder, () -> toAccessResult(stub.checkAccess(wire)));
     }
 
     /** {@link #checkAccessAsync(String, String, String, String)} on the caller's own subject, with no scope.
@@ -425,9 +427,11 @@ public final class GrpcAuthzClient implements AutoCloseable {
      */
     public CompletableFuture<AccessResult> checkAccessAsync(@Nullable String subjectId, String action,
                                                               String resourceId, @Nullable String scope) {
+        long madeUnder = session.sessionGeneration(); // read before the claims the message names
         CheckAccessRequest wire = toWire(subjectId, action, resourceId, scope);
-        AuthorizationServiceFutureStub stub = deadlinedFutureStub(AuthClientInterceptor.CHECK_ACCESS_DEADLINE);
-        return callAsyncWithRefreshRetry(() -> stub.checkAccess(wire)).thenApply(GrpcAuthzClient::toAccessResult);
+        AuthorizationServiceFutureStub stub = onlyUnder(madeUnder,
+                deadlinedFutureStub(AuthClientInterceptor.CHECK_ACCESS_DEADLINE));
+        return callAsyncWithRefreshRetry(madeUnder, () -> stub.checkAccess(wire)).thenApply(GrpcAuthzClient::toAccessResult);
     }
 
     // ------------------------------------------------------------------
@@ -444,12 +448,13 @@ public final class GrpcAuthzClient implements AutoCloseable {
      */
     public List<AccessResult> batchCheck(List<AccessCheck> checks) {
         // §11.2 rule 15: at most 100 a request, in order; every name is judged before the first.
+        long madeUnder = session.sessionGeneration(); // read before the claims the messages name
         List<BatchCheckAccessRequest> requests = toWireBatches(checks);
         List<AccessResult> results = new ArrayList<>();
         for (BatchCheckAccessRequest wire : requests) {
-            AuthorizationServiceBlockingStub stub =
-                    deadlinedBlockingStub(AuthClientInterceptor.BATCH_CHECK_ACCESS_DEADLINE);
-            results.addAll(callWithRefreshRetry(
+            AuthorizationServiceBlockingStub stub = onlyUnder(madeUnder,
+                    deadlinedBlockingStub(AuthClientInterceptor.BATCH_CHECK_ACCESS_DEADLINE));
+            results.addAll(callWithRefreshRetry(madeUnder,
                     () -> toAccessResults(stub.batchCheckAccess(wire), wire.getRequestsCount())));
         }
         return results;
@@ -462,11 +467,12 @@ public final class GrpcAuthzClient implements AutoCloseable {
      */
     public CompletableFuture<List<AccessResult>> batchCheckAsync(List<AccessCheck> checks) {
         CompletableFuture<List<AccessResult>> all = CompletableFuture.completedFuture(new ArrayList<>());
+        long madeUnder = session.sessionGeneration(); // read before the claims the messages name
         for (BatchCheckAccessRequest wire : toWireBatches(checks)) {
             all = all.thenCompose(results -> {
-                AuthorizationServiceFutureStub stub =
-                        deadlinedFutureStub(AuthClientInterceptor.BATCH_CHECK_ACCESS_DEADLINE);
-                return callAsyncWithRefreshRetry(() -> stub.batchCheckAccess(wire)).thenApply(answer -> {
+                AuthorizationServiceFutureStub stub = onlyUnder(madeUnder,
+                        deadlinedFutureStub(AuthClientInterceptor.BATCH_CHECK_ACCESS_DEADLINE));
+                return callAsyncWithRefreshRetry(madeUnder, () -> stub.batchCheckAccess(wire)).thenApply(answer -> {
                     results.addAll(toAccessResults(answer, wire.getRequestsCount()));
                     return results;
                 });
@@ -805,8 +811,18 @@ public final class GrpcAuthzClient implements AutoCloseable {
     // Shared-guard refresh-retry (§9.3: retry exactly once, never a loop)
     // ------------------------------------------------------------------
 
+    /** {@code stub}, whose calls are refused unless the session is still {@code madeUnder}. */
+    private <S extends io.grpc.stub.AbstractStub<S>> S onlyUnder(long madeUnder, S stub) {
+        return stub.withOption(AuthClientInterceptor.SAME_SESSION,
+                () -> session.sessionGeneration() == madeUnder);
+    }
+
     private <T> T callWithRefreshRetry(Supplier<T> call) {
-        long sentUnder = session.sessionGeneration(); // §9 rule 8
+        return callWithRefreshRetry(session.sessionGeneration(), call);
+    }
+
+    /** @param sentUnder the session the message's ids came from (&sect;9 rule 8, &sect;27.4 rule 3) */
+    private <T> T callWithRefreshRetry(long sentUnder, Supplier<T> call) {
         String sentWith = currentAccessToken(refreshGuard, session);
         try {
             return call.get();
@@ -831,7 +847,11 @@ public final class GrpcAuthzClient implements AutoCloseable {
     }
 
     private <T> CompletableFuture<T> callAsyncWithRefreshRetry(Supplier<ListenableFuture<T>> call) {
-        long sentUnder = session.sessionGeneration(); // §9 rule 8
+        return callAsyncWithRefreshRetry(session.sessionGeneration(), call);
+    }
+
+    private <T> CompletableFuture<T> callAsyncWithRefreshRetry(
+            long sentUnder, Supplier<ListenableFuture<T>> call) {
         String sentWith = currentAccessToken(refreshGuard, session);
         return toCompletableFuture(call.get())
                 .handle((result, error) -> {

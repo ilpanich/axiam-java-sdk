@@ -2092,7 +2092,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
 
         try (LoginExchange exchange = Opaque.startLogin(password)) {
             JsonNode started = opaqueStart(OPAQUE_LOGIN_START_PATH,
-                    opaqueLoginStartBody(usernameOrEmail, exchange.ke1()), "login/start");
+                    opaqueLoginStartBody(usernameOrEmail, exchange.ke1()), "login/start", null);
 
             JsonNode ke2 = started.get("ke2");
             if (ke2 == null || !ke2.isTextual()) {
@@ -2240,7 +2240,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      *     {@link #opaqueEnrollment(char[])} otherwise
      */
     public OpaqueEnrollment opaqueEnrollmentForSelf(char[] password) {
-        UUID principalTenantId = session.principalTenantId();
+        io.axiam.sdk.internal.ScopeId principalTenantId = session.principalTenantScope();
         if (principalTenantId == null) {
             throw new NetworkError(
                     "OPAQUE: no principal tenant is known yet — sign in before building a "
@@ -2253,13 +2253,15 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * The shared body of the two enrolment methods; they differ only in the
      * tenant the record is sealed against.
      */
-    private OpaqueEnrollment enroll(char[] password, @Nullable UUID principalTenantId) {
+    private OpaqueEnrollment enroll(char[] password,
+            io.axiam.sdk.internal.@Nullable ScopeId principalTenantId) {
         ensureOpen();
 
         try (RegistrationExchange exchange = Opaque.startRegistration(password)) {
             JsonNode started = opaqueStart(OPAQUE_REGISTER_START_PATH,
-                    opaqueRegisterStartBody(exchange.request(), principalTenantId),
-                    "register/start");
+                    opaqueRegisterStartBody(exchange.request(),
+                            principalTenantId == null ? null : principalTenantId.id()),
+                    "register/start", principalTenantId == null ? null : principalTenantId.generation());
             String record = exchange.finish(password,
                     started.path("registration_response").asText(""),
                     KsfParams.fromWire(started));
@@ -2293,8 +2295,14 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * {@link io.axiam.sdk.errors.NetworkError} a caller can fall back on, never an
      * {@link io.axiam.sdk.errors.AuthError} that would be shown as "invalid password".
      */
-    private JsonNode opaqueStart(String path, ObjectNode body, String what) {
-        try (Response response = executeJsonPost(path, body)) {
+    private JsonNode opaqueStart(String path, ObjectNode body, String what, @Nullable Long madeUnder) {
+        Request.Builder request = jsonPost(path, body, false);
+        if (madeUnder != null) {
+            // the body names a tenant of this session: it goes out under no other (§27.4 rule 3)
+            request.tag(io.axiam.sdk.internal.SessionTag.class,
+                    new io.axiam.sdk.internal.SessionTag(madeUnder, true));
+        }
+        try (Response response = executeRequest(request.build())) {
             if (response.code() == 404) {
                 throw new NetworkError("OPAQUE: this tenant does not offer OPAQUE "
                         + "(opaque_mode is disabled); use login() instead");

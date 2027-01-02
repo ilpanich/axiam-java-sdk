@@ -220,6 +220,8 @@ public final class ManagementTransport {
     private final boolean retryEnabled;
     private final Runnable ensureOpen;
     private final @Nullable UUID actingTenant;
+    /** The session an id of this request was taken from, or {@code null} for none (&sect;27.4 rule 3). */
+    private final @Nullable Long madeUnder;
 
     /**
      * Builds the transport from the pieces its owning client already holds.
@@ -269,6 +271,33 @@ public final class ManagementTransport {
         this.retryEnabled = retryEnabled;
         this.ensureOpen = ensureOpen;
         this.actingTenant = actingTenant;
+        this.madeUnder = null;
+    }
+
+    private ManagementTransport(ManagementTransport of, @Nullable Long madeUnder) {
+        this.http = of.http;
+        this.writeHttp = of.writeHttp;
+        this.baseUrl = of.baseUrl;
+        this.session = of.session;
+        this.telemetry = of.telemetry;
+        this.retryEnabled = of.retryEnabled;
+        this.ensureOpen = of.ensureOpen;
+        this.actingTenant = of.actingTenant;
+        this.madeUnder = madeUnder;
+    }
+
+    /**
+     * This transport for a request that names {@code id}: when the id was taken from the session,
+     * the request goes out only under the credentials of that session (&sect;27.4 rule 3).
+     *
+     * @param id the id the request names
+     * @return the transport to send that request with
+     */
+    public ManagementTransport under(ScopeId id) {
+        Long from = id.generation();
+        // generations only grow: when two ids are of different sessions, the earlier one is gone
+        return from == null || (madeUnder != null && madeUnder <= from) ? this
+                : new ManagementTransport(this, from);
     }
 
     /**
@@ -483,6 +512,10 @@ public final class ManagementTransport {
         if (anonymous) {
             // Neither bearer nor cookie, and so no refresh on a 401.
             request.tag(Detached.class, new Detached()).header("X-Tenant-Id", session.tenantId());
+        }
+        if (madeUnder != null) {
+            SessionTag pinned = OperationPin.tag(session, madeUnder);
+            request.tag(SessionTag.class, pinned != null ? pinned : new SessionTag(madeUnder, true));
         }
         if (body == null) {
             request.method(method, "GET".equals(method) || "DELETE".equals(method)

@@ -61,10 +61,10 @@ public final class SsfApi {
      */
     public Page<io.axiam.sdk.management.models.SsfStream> listStreams(@Nullable PageRequest page) {
         final String operation = "ssf.list_streams";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         ManagementSupport.pageQuery(query, page);
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(tenantId).send(operation, "GET",
                 "/api/v1/tenants/{tenant_id}/ssf/streams", "/api/v1/tenants/" + tenantId + "/ssf/streams", query, null);
         return ManagementSupport.convertPage(node, io.axiam.sdk.management.models.SsfStream.class, operation);
     }
@@ -99,9 +99,9 @@ public final class SsfApi {
      */
     public io.axiam.sdk.management.models.SsfStream createStream(io.axiam.sdk.management.models.SsfStreamInput body) {
         final String operation = "ssf.create_stream";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(tenantId).send(operation, "POST",
                 "/api/v1/tenants/{tenant_id}/ssf/streams", "/api/v1/tenants/" + tenantId + "/ssf/streams", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SsfStream.class, operation);
     }
@@ -120,9 +120,9 @@ public final class SsfApi {
      */
     public io.axiam.sdk.management.models.SsfStream getStream(java.util.UUID streamId) {
         final String operation = "ssf.get_stream";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(tenantId).send(operation, "GET",
                 "/api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}", "/api/v1/tenants/" + tenantId + "/ssf/streams/" + streamId + "", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SsfStream.class, operation);
     }
@@ -172,9 +172,9 @@ public final class SsfApi {
      */
     public io.axiam.sdk.management.models.SsfStream updateStream(java.util.UUID streamId, io.axiam.sdk.management.models.SsfStreamInput body) {
         final String operation = "ssf.update_stream";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PUT",
+        JsonNode node = transport.under(tenantId).send(operation, "PUT",
                 "/api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}", "/api/v1/tenants/" + tenantId + "/ssf/streams/" + streamId + "", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SsfStream.class, operation);
     }
@@ -195,9 +195,9 @@ public final class SsfApi {
      */
     public void deleteStream(java.util.UUID streamId) {
         final String operation = "ssf.delete_stream";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        transport.send(operation, "DELETE",
+        transport.under(tenantId).send(operation, "DELETE",
                 "/api/v1/tenants/{tenant_id}/ssf/streams/{stream_id}", "/api/v1/tenants/" + tenantId + "/ssf/streams/" + streamId + "", query, null);
     }
 

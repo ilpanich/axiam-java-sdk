@@ -71,9 +71,9 @@ public final class SettingsApi {
      */
     public io.axiam.sdk.management.models.SecuritySettings getOrg() {
         final String operation = "settings.get_org";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(orgId).send(operation, "GET",
                 "/api/v1/organizations/{org_id}/settings", "/api/v1/organizations/" + orgId + "/settings", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SecuritySettings.class, operation);
     }
@@ -100,9 +100,9 @@ public final class SettingsApi {
      */
     public io.axiam.sdk.management.models.SecuritySettings setOrg(io.axiam.sdk.management.models.SetOrgSettings body) {
         final String operation = "settings.set_org";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PUT",
+        JsonNode node = transport.under(orgId).send(operation, "PUT",
                 "/api/v1/organizations/{org_id}/settings", "/api/v1/organizations/" + orgId + "/settings", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SecuritySettings.class, operation);
     }
@@ -162,9 +162,9 @@ public final class SettingsApi {
      */
     public io.axiam.sdk.management.models.TenantSettingsOverride getTenantOverride() {
         final String operation = "settings.get_tenant_override";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(tenantId).send(operation, "GET",
                 "/api/v1/tenants/{tenant_id}/settings", "/api/v1/tenants/" + tenantId + "/settings", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.TenantSettingsOverride.class, operation);
     }
@@ -186,9 +186,9 @@ public final class SettingsApi {
      */
     public io.axiam.sdk.management.models.TenantSettingsOverride setTenantOverride(io.axiam.sdk.management.models.TenantSettingsOverride body) {
         final String operation = "settings.set_tenant_override";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PUT",
+        JsonNode node = transport.under(tenantId).send(operation, "PUT",
                 "/api/v1/tenants/{tenant_id}/settings", "/api/v1/tenants/" + tenantId + "/settings", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.TenantSettingsOverride.class, operation);
     }
@@ -208,9 +208,9 @@ public final class SettingsApi {
      */
     public void deleteTenantOverride() {
         final String operation = "settings.delete_tenant_override";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        transport.send(operation, "DELETE",
+        transport.under(tenantId).send(operation, "DELETE",
                 "/api/v1/tenants/{tenant_id}/settings", "/api/v1/tenants/" + tenantId + "/settings", query, null);
     }
 

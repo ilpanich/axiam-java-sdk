@@ -62,10 +62,10 @@ public final class TenantsApi {
      */
     public Page<io.axiam.sdk.management.models.Tenant> list(@Nullable PageRequest page) {
         final String operation = "tenants.list";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         ManagementSupport.pageQuery(query, page);
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(orgId).send(operation, "GET",
                 "/api/v1/organizations/{org_id}/tenants", "/api/v1/organizations/" + orgId + "/tenants", query, null);
         return ManagementSupport.convertPage(node, io.axiam.sdk.management.models.Tenant.class, operation);
     }
@@ -100,9 +100,9 @@ public final class TenantsApi {
      */
     public io.axiam.sdk.management.models.Tenant create(io.axiam.sdk.management.models.CreateTenantRequest body) {
         final String operation = "tenants.create";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(orgId).send(operation, "POST",
                 "/api/v1/organizations/{org_id}/tenants", "/api/v1/organizations/" + orgId + "/tenants", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.Tenant.class, operation);
     }
@@ -121,9 +121,9 @@ public final class TenantsApi {
      */
     public io.axiam.sdk.management.models.Tenant get(java.util.UUID tenantId) {
         final String operation = "tenants.get";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(orgId).send(operation, "GET",
                 "/api/v1/organizations/{org_id}/tenants/{tenant_id}", "/api/v1/organizations/" + orgId + "/tenants/" + tenantId + "", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.Tenant.class, operation);
     }
@@ -146,9 +146,9 @@ public final class TenantsApi {
      */
     public io.axiam.sdk.management.models.Tenant update(java.util.UUID tenantId, io.axiam.sdk.management.models.UpdateTenant body) {
         final String operation = "tenants.update";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PUT",
+        JsonNode node = transport.under(orgId).send(operation, "PUT",
                 "/api/v1/organizations/{org_id}/tenants/{tenant_id}", "/api/v1/organizations/" + orgId + "/tenants/" + tenantId + "", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.Tenant.class, operation);
     }
@@ -169,9 +169,9 @@ public final class TenantsApi {
      */
     public void delete(java.util.UUID tenantId) {
         final String operation = "tenants.delete";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        transport.send(operation, "DELETE",
+        transport.under(orgId).send(operation, "DELETE",
                 "/api/v1/organizations/{org_id}/tenants/{tenant_id}", "/api/v1/organizations/" + orgId + "/tenants/" + tenantId + "", query, null);
     }
 
@@ -196,9 +196,9 @@ public final class TenantsApi {
      */
     public byte[] exportAudit(java.util.UUID tenantId) {
         final String operation = "tenants.export_audit";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        return transport.sendBytes(operation, "POST",
+        return transport.under(orgId).sendBytes(operation, "POST",
                 "/api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export", "/api/v1/organizations/" + orgId + "/tenants/" + tenantId + "/audit-export", query, null);
     }
 

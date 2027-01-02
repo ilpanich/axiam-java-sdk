@@ -21,6 +21,9 @@ Conformance to contract 1.77.
 
 ### Security
 
+- An organization or tenant id taken from the session goes out only under the credentials of that
+  session: when another thread signs in or out in between, the call fails with `AuthError` and sends
+  nothing. Management calls, `opaqueEnrollmentForSelf` and the gRPC checks (§27.4 rule 3, TA-49, R-29).
 - `logout()` ends the session that is current when it is called. While a refresh of an earlier session
   was still in flight, it waited for that refresh and logged out with its result: the earlier session
   ended, and the current one stayed live at the server (contract 1.77, §9 rule 9, TA-49).

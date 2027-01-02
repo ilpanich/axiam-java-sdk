@@ -7,7 +7,8 @@ package io.axiam.sdk.internal;
  *
  * @param generation {@link SessionState#sessionGeneration()} when the request was made
  * @param required   whether the request must not be sent at all once that session is gone: a
- *                   replay, and every request of an operation of several
+ *                   replay, every request of an operation of several, and a request that names
+ *                   an id taken from that session
  */
 public record SessionTag(long generation, boolean required) {
 

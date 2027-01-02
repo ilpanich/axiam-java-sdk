@@ -61,9 +61,9 @@ public final class SamlApi {
      */
     public io.axiam.sdk.management.models.SamlIdpInfo getIdp() {
         final String operation = "saml.get_idp";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(tenantId).send(operation, "GET",
                 "/api/v1/tenants/{tenant_id}/saml/idp", "/api/v1/tenants/" + tenantId + "/saml/idp", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SamlIdpInfo.class, operation);
     }
@@ -82,10 +82,10 @@ public final class SamlApi {
      */
     public Page<io.axiam.sdk.management.models.SamlServiceProvider> listServiceProviders(@Nullable PageRequest page) {
         final String operation = "saml.list_service_providers";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         ManagementSupport.pageQuery(query, page);
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(tenantId).send(operation, "GET",
                 "/api/v1/tenants/{tenant_id}/saml/service-providers", "/api/v1/tenants/" + tenantId + "/saml/service-providers", query, null);
         return ManagementSupport.convertPage(node, io.axiam.sdk.management.models.SamlServiceProvider.class, operation);
     }
@@ -126,9 +126,9 @@ public final class SamlApi {
      */
     public io.axiam.sdk.management.models.SamlServiceProvider createServiceProvider(io.axiam.sdk.management.models.SamlServiceProviderInput body) {
         final String operation = "saml.create_service_provider";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(tenantId).send(operation, "POST",
                 "/api/v1/tenants/{tenant_id}/saml/service-providers", "/api/v1/tenants/" + tenantId + "/saml/service-providers", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SamlServiceProvider.class, operation);
     }
@@ -163,9 +163,9 @@ public final class SamlApi {
      */
     public io.axiam.sdk.management.models.SamlServiceProvider getServiceProvider(java.util.UUID spId) {
         final String operation = "saml.get_service_provider";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(tenantId).send(operation, "GET",
                 "/api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}", "/api/v1/tenants/" + tenantId + "/saml/service-providers/" + spId + "", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SamlServiceProvider.class, operation);
     }
@@ -201,9 +201,9 @@ public final class SamlApi {
      */
     public io.axiam.sdk.management.models.SamlServiceProvider updateServiceProvider(java.util.UUID spId, io.axiam.sdk.management.models.SamlServiceProviderInput body) {
         final String operation = "saml.update_service_provider";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PUT",
+        JsonNode node = transport.under(tenantId).send(operation, "PUT",
                 "/api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}", "/api/v1/tenants/" + tenantId + "/saml/service-providers/" + spId + "", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SamlServiceProvider.class, operation);
     }
@@ -244,9 +244,9 @@ public final class SamlApi {
      */
     public void deleteServiceProvider(java.util.UUID spId) {
         final String operation = "saml.delete_service_provider";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        transport.send(operation, "DELETE",
+        transport.under(tenantId).send(operation, "DELETE",
                 "/api/v1/tenants/{tenant_id}/saml/service-providers/{sp_id}", "/api/v1/tenants/" + tenantId + "/saml/service-providers/" + spId + "", query, null);
     }
 
@@ -274,9 +274,9 @@ public final class SamlApi {
     public io.axiam.sdk.management.models.SamlSpMetadataDraft parseSpMetadata(io.axiam.sdk.management.models.ParseSamlSpMetadata body) {
         final String operation = "saml.parse_sp_metadata";
         ManagementChecks.parseSpMetadataExactlyOne(operation, body);
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(tenantId).send(operation, "POST",
                 "/api/v1/tenants/{tenant_id}/saml/parse-sp-metadata", "/api/v1/tenants/" + tenantId + "/saml/parse-sp-metadata", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SamlSpMetadataDraft.class, operation);
     }
@@ -294,9 +294,9 @@ public final class SamlApi {
      */
     public java.util.List<io.axiam.sdk.management.models.SamlIdpCredential> listIdpCredentials() {
         final String operation = "saml.list_idp_credentials";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(tenantId).send(operation, "GET",
                 "/api/v1/tenants/{tenant_id}/saml/idp-credentials", "/api/v1/tenants/" + tenantId + "/saml/idp-credentials", query, null);
         return ManagementSupport.convertList(node, io.axiam.sdk.management.models.SamlIdpCredential.class, operation);
     }
@@ -321,9 +321,9 @@ public final class SamlApi {
      */
     public io.axiam.sdk.management.models.SamlIdpCredential issueIdpCredential(io.axiam.sdk.management.models.IssueSamlIdpCredential body) {
         final String operation = "saml.issue_idp_credential";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(tenantId).send(operation, "POST",
                 "/api/v1/tenants/{tenant_id}/saml/idp-credentials", "/api/v1/tenants/" + tenantId + "/saml/idp-credentials", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SamlIdpCredential.class, operation);
     }
@@ -349,9 +349,9 @@ public final class SamlApi {
      */
     public io.axiam.sdk.management.models.SamlIdpCredentialPromotion promoteIdpCredential(java.util.UUID credentialId) {
         final String operation = "saml.promote_idp_credential";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(tenantId).send(operation, "POST",
                 "/api/v1/tenants/{tenant_id}/saml/idp-credentials/{credential_id}/promote", "/api/v1/tenants/" + tenantId + "/saml/idp-credentials/" + credentialId + "/promote", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SamlIdpCredentialPromotion.class, operation);
     }
@@ -378,9 +378,9 @@ public final class SamlApi {
      */
     public io.axiam.sdk.management.models.SamlIdpCredential retireIdpCredential(java.util.UUID credentialId) {
         final String operation = "saml.retire_idp_credential";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(tenantId).send(operation, "POST",
                 "/api/v1/tenants/{tenant_id}/saml/idp-credentials/{credential_id}/retire", "/api/v1/tenants/" + tenantId + "/saml/idp-credentials/" + credentialId + "/retire", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.SamlIdpCredential.class, operation);
     }

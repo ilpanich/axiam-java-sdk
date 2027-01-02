@@ -46,6 +46,8 @@ public final class FakeOpaqueNative implements OpaqueNative {
     private final Set<String> failing = new HashSet<>();
     private final Map<String, String> failMessages = new HashMap<>();
 
+    private Runnable onRegistrationStart = () -> { };
+
     private long nextHandle = 0x1000;
     private int ksfAlive;
     private int availableValue = 1;
@@ -61,6 +63,16 @@ public final class FakeOpaqueNative implements OpaqueNative {
      */
     public void fail(String entryPoint) {
         failing.add(entryPoint);
+    }
+
+    /**
+     * Runs {@code action} inside {@code registration_start}, which comes after an enrolment has
+     * read its session's ids and before its request is sent.
+     *
+     * @param action what to run
+     */
+    public void onRegistrationStart(Runnable action) {
+        onRegistrationStart = action;
     }
 
     /**
@@ -235,6 +247,7 @@ public final class FakeOpaqueNative implements OpaqueNative {
         if (failed("registration_start", "registration could not be started")) {
             return null;
         }
+        onRegistrationStart.run();
         outRequest.setValue(allocateHex("req:" + read(password)));
         return newState("registration");
     }

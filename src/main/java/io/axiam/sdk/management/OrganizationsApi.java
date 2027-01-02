@@ -96,9 +96,9 @@ public final class OrganizationsApi {
      */
     public io.axiam.sdk.management.models.Organization get() {
         final String operation = "organizations.get";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(orgId).send(operation, "GET",
                 "/api/v1/organizations/{org_id}", "/api/v1/organizations/" + orgId + "", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.Organization.class, operation);
     }
@@ -120,9 +120,9 @@ public final class OrganizationsApi {
      */
     public io.axiam.sdk.management.models.Organization update(io.axiam.sdk.management.models.UpdateOrganizationRequest body) {
         final String operation = "organizations.update";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PUT",
+        JsonNode node = transport.under(orgId).send(operation, "PUT",
                 "/api/v1/organizations/{org_id}", "/api/v1/organizations/" + orgId + "", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.Organization.class, operation);
     }

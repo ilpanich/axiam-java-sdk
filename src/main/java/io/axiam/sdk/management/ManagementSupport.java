@@ -3,6 +3,7 @@ package io.axiam.sdk.management;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.axiam.sdk.errors.NetworkError;
 import io.axiam.sdk.internal.ManagementTransport;
+import io.axiam.sdk.internal.ScopeId;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -60,12 +61,15 @@ final class ManagementSupport {
      * an admin path is what &sect;12.1 rule 2 refuses for {@code /oauth2/*}, and
      * for the same reason — the caller cannot see it, cannot cache it, and pays
      * for it on every call.
+     *
+     * <p>The result says which session named it; the request goes out through
+     * {@link ManagementTransport#under(ScopeId)}.
      */
-    static UUID resolveOrg(ManagementTransport transport, NamespaceScope scope, String operation) {
+    static ScopeId resolveOrg(ManagementTransport transport, NamespaceScope scope, String operation) {
         if (scope.orgId() != null) {
-            return scope.orgId();
+            return new ScopeId(scope.orgId(), null);
         }
-        UUID resolved = transport.session().resolvedOrgId();
+        ScopeId resolved = transport.session().orgScope();
         if (resolved != null) {
             return resolved;
         }
@@ -83,11 +87,11 @@ final class ManagementSupport {
      * {@code tenants}, and the signing CAs under {@code ca_certificates} — take
      * it as an ordinary argument instead and never reach this.
      */
-    static UUID resolveTenant(ManagementTransport transport, NamespaceScope scope, String operation) {
+    static ScopeId resolveTenant(ManagementTransport transport, NamespaceScope scope, String operation) {
         if (scope.tenantId() != null) {
-            return scope.tenantId();
+            return new ScopeId(scope.tenantId(), null);
         }
-        UUID resolved = transport.session().resolvedTenantId();
+        ScopeId resolved = transport.session().tenantScope();
         if (resolved != null) {
             return resolved;
         }

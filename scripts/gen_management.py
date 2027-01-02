@@ -1851,11 +1851,13 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
         lines.append(f"        ManagementChecks.{PRECHECKS[canonical]}(operation, body);")
 
     route = op["path"]
+    under = ""  # an id of the session goes out under that session only (§27.4 rule 3)
     for p in op["path_params"]:
         name = p["name"]
         if name in implicit:
             fn = "resolveOrg" if name == "org_id" else "resolveTenant"
-            lines.append(f"        UUID {member(name)} = ManagementSupport.{fn}("
+            under += f".under({member(name)})"
+            lines.append(f"        io.axiam.sdk.internal.ScopeId {member(name)} = ManagementSupport.{fn}("
                          f"transport, scope, operation);")
             route = route.replace(f"{{{name}}}", f'" + {member(name)} + "')
         elif p.get("format") == "uuid":
@@ -1887,7 +1889,7 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
         assign, call = "JsonNode node = ", "sendPublic"
     else:
         assign, call = "" if ret == "void" else "JsonNode node = ", "send"
-    lines.append(f'        {assign}transport.{call}(operation, "{op["method"]}",')
+    lines.append(f'        {assign}transport{under}.{call}(operation, "{op["method"]}",')
     lines.append(f'                "{op["path"]}", "{route}", query, {body_expr});')
     if canonical == "service_accounts.rotate_secret":
         # §12.1 (contract 1.76): the rotation ends the account's tokens, the client's own too.

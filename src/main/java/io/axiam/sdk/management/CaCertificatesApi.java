@@ -62,10 +62,10 @@ public final class CaCertificatesApi {
      */
     public Page<io.axiam.sdk.management.models.CaCertificate> list(@Nullable PageRequest page) {
         final String operation = "ca_certificates.list";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         ManagementSupport.pageQuery(query, page);
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(orgId).send(operation, "GET",
                 "/api/v1/organizations/{org_id}/ca-certificates", "/api/v1/organizations/" + orgId + "/ca-certificates", query, null);
         return ManagementSupport.convertPage(node, io.axiam.sdk.management.models.CaCertificate.class, operation);
     }
@@ -104,9 +104,9 @@ public final class CaCertificatesApi {
      */
     public io.axiam.sdk.management.models.GeneratedCaCertificate generate(io.axiam.sdk.management.models.CreateCaCertificateRequest body) {
         final String operation = "ca_certificates.generate";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(orgId).send(operation, "POST",
                 "/api/v1/organizations/{org_id}/ca-certificates", "/api/v1/organizations/" + orgId + "/ca-certificates", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.GeneratedCaCertificate.class, operation);
     }
@@ -128,9 +128,9 @@ public final class CaCertificatesApi {
      */
     public io.axiam.sdk.management.models.CaCertificate importCa(io.axiam.sdk.management.models.ImportCaCertificateRequest body) {
         final String operation = "ca_certificates.import_ca";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(orgId).send(operation, "POST",
                 "/api/v1/organizations/{org_id}/ca-certificates/import", "/api/v1/organizations/" + orgId + "/ca-certificates/import", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.CaCertificate.class, operation);
     }
@@ -149,9 +149,9 @@ public final class CaCertificatesApi {
      */
     public io.axiam.sdk.management.models.CaCertificate get(java.util.UUID id) {
         final String operation = "ca_certificates.get";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(orgId).send(operation, "GET",
                 "/api/v1/organizations/{org_id}/ca-certificates/{id}", "/api/v1/organizations/" + orgId + "/ca-certificates/" + id + "", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.CaCertificate.class, operation);
     }
@@ -172,9 +172,9 @@ public final class CaCertificatesApi {
      */
     public void revoke(java.util.UUID id) {
         final String operation = "ca_certificates.revoke";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        transport.send(operation, "POST",
+        transport.under(orgId).send(operation, "POST",
                 "/api/v1/organizations/{org_id}/ca-certificates/{id}/revoke", "/api/v1/organizations/" + orgId + "/ca-certificates/" + id + "/revoke", query, null);
     }
 
@@ -195,9 +195,9 @@ public final class CaCertificatesApi {
      */
     public io.axiam.sdk.management.models.MigrateCustodyResponse migrateCustody(java.util.UUID id) {
         final String operation = "ca_certificates.migrate_custody";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(orgId).send(operation, "POST",
                 "/api/v1/organizations/{org_id}/ca-certificates/{id}/migrate-custody", "/api/v1/organizations/" + orgId + "/ca-certificates/" + id + "/migrate-custody", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.MigrateCustodyResponse.class, operation);
     }
@@ -224,9 +224,9 @@ public final class CaCertificatesApi {
      */
     public io.axiam.sdk.management.models.MtlsTrustAnchorResponse setMtlsTrustAnchor(java.util.UUID id, io.axiam.sdk.management.models.SetMtlsTrustAnchor body) {
         final String operation = "ca_certificates.set_mtls_trust_anchor";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PUT",
+        JsonNode node = transport.under(orgId).send(operation, "PUT",
                 "/api/v1/organizations/{org_id}/ca-certificates/{id}/mtls-trust-anchor", "/api/v1/organizations/" + orgId + "/ca-certificates/" + id + "/mtls-trust-anchor", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.MtlsTrustAnchorResponse.class, operation);
     }
@@ -246,10 +246,10 @@ public final class CaCertificatesApi {
      */
     public Page<io.axiam.sdk.management.models.CaCertificate> listSigningCas(java.util.UUID tenantId, @Nullable PageRequest page) {
         final String operation = "ca_certificates.list_signing_cas";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
         ManagementSupport.pageQuery(query, page);
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(orgId).send(operation, "GET",
                 "/api/v1/organizations/{org_id}/tenants/{tenant_id}/signing-cas", "/api/v1/organizations/" + orgId + "/tenants/" + tenantId + "/signing-cas", query, null);
         return ManagementSupport.convertPage(node, io.axiam.sdk.management.models.CaCertificate.class, operation);
     }
@@ -290,9 +290,9 @@ public final class CaCertificatesApi {
      */
     public io.axiam.sdk.management.models.GeneratedCaCertificate generateSigningCa(java.util.UUID tenantId, io.axiam.sdk.management.models.CreateIntermediateCaRequest body) {
         final String operation = "ca_certificates.generate_signing_ca";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(orgId).send(operation, "POST",
                 "/api/v1/organizations/{org_id}/tenants/{tenant_id}/signing-cas", "/api/v1/organizations/" + orgId + "/tenants/" + tenantId + "/signing-cas", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.GeneratedCaCertificate.class, operation);
     }
@@ -315,9 +315,9 @@ public final class CaCertificatesApi {
      */
     public io.axiam.sdk.management.models.CaCertificate signSigningCaCsr(java.util.UUID tenantId, io.axiam.sdk.management.models.SignIntermediateCsrRequest body) {
         final String operation = "ca_certificates.sign_signing_ca_csr";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(orgId).send(operation, "POST",
                 "/api/v1/organizations/{org_id}/tenants/{tenant_id}/signing-cas/sign-csr", "/api/v1/organizations/" + orgId + "/tenants/" + tenantId + "/signing-cas/sign-csr", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.CaCertificate.class, operation);
     }

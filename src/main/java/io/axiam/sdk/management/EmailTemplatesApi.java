@@ -62,9 +62,9 @@ public final class EmailTemplatesApi {
      */
     public java.util.List<io.axiam.sdk.management.models.EmailTemplateView> listOrg() {
         final String operation = "email_templates.list_org";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(orgId).send(operation, "GET",
                 "/api/v1/organizations/{org_id}/email-templates", "/api/v1/organizations/" + orgId + "/email-templates", query, null);
         return ManagementSupport.convertList(node, io.axiam.sdk.management.models.EmailTemplateView.class, operation);
     }
@@ -83,9 +83,9 @@ public final class EmailTemplatesApi {
      */
     public io.axiam.sdk.management.models.EmailTemplateView getOrg(String kind) {
         final String operation = "email_templates.get_org";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(orgId).send(operation, "GET",
                 "/api/v1/organizations/{org_id}/email-templates/{kind}", "/api/v1/organizations/" + orgId + "/email-templates/" + ManagementSupport.pathSegment(operation, "kind", kind) + "", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.EmailTemplateView.class, operation);
     }
@@ -112,9 +112,9 @@ public final class EmailTemplatesApi {
      */
     public io.axiam.sdk.management.models.EmailTemplateView setOrg(String kind, io.axiam.sdk.management.models.SetEmailTemplateRequest body) {
         final String operation = "email_templates.set_org";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PUT",
+        JsonNode node = transport.under(orgId).send(operation, "PUT",
                 "/api/v1/organizations/{org_id}/email-templates/{kind}", "/api/v1/organizations/" + orgId + "/email-templates/" + ManagementSupport.pathSegment(operation, "kind", kind) + "", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.EmailTemplateView.class, operation);
     }
@@ -135,9 +135,9 @@ public final class EmailTemplatesApi {
      */
     public void deleteOrg(String kind) {
         final String operation = "email_templates.delete_org";
-        UUID orgId = ManagementSupport.resolveOrg(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId orgId = ManagementSupport.resolveOrg(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        transport.send(operation, "DELETE",
+        transport.under(orgId).send(operation, "DELETE",
                 "/api/v1/organizations/{org_id}/email-templates/{kind}", "/api/v1/organizations/" + orgId + "/email-templates/" + ManagementSupport.pathSegment(operation, "kind", kind) + "", query, null);
     }
 

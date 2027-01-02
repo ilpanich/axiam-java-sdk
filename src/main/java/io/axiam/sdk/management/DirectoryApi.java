@@ -61,9 +61,9 @@ public final class DirectoryApi {
      */
     public io.axiam.sdk.management.models.DirectoryConfig get() {
         final String operation = "directory.get";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(tenantId).send(operation, "GET",
                 "/api/v1/tenants/{tenant_id}/directory", "/api/v1/tenants/" + tenantId + "/directory", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.DirectoryConfig.class, operation);
     }
@@ -99,9 +99,9 @@ public final class DirectoryApi {
      */
     public io.axiam.sdk.management.models.DirectoryConfig set(io.axiam.sdk.management.models.SetDirectoryConfig body) {
         final String operation = "directory.set";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PUT",
+        JsonNode node = transport.under(tenantId).send(operation, "PUT",
                 "/api/v1/tenants/{tenant_id}/directory", "/api/v1/tenants/" + tenantId + "/directory", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.DirectoryConfig.class, operation);
     }
@@ -131,9 +131,9 @@ public final class DirectoryApi {
      */
     public io.axiam.sdk.management.models.DirectoryConfig update(io.axiam.sdk.management.models.UpdateDirectoryConfig body) {
         final String operation = "directory.update";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PATCH",
+        JsonNode node = transport.under(tenantId).send(operation, "PATCH",
                 "/api/v1/tenants/{tenant_id}/directory", "/api/v1/tenants/" + tenantId + "/directory", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.DirectoryConfig.class, operation);
     }
@@ -159,9 +159,9 @@ public final class DirectoryApi {
      */
     public void delete() {
         final String operation = "directory.delete";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        transport.send(operation, "DELETE",
+        transport.under(tenantId).send(operation, "DELETE",
                 "/api/v1/tenants/{tenant_id}/directory", "/api/v1/tenants/" + tenantId + "/directory", query, null);
     }
 
@@ -188,9 +188,9 @@ public final class DirectoryApi {
      */
     public io.axiam.sdk.management.models.DirectoryLinkResult linkAccount(io.axiam.sdk.management.models.LinkDirectoryAccount body) {
         final String operation = "directory.link_account";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "POST",
+        JsonNode node = transport.under(tenantId).send(operation, "POST",
                 "/api/v1/tenants/{tenant_id}/directory/links", "/api/v1/tenants/" + tenantId + "/directory/links", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.DirectoryLinkResult.class, operation);
     }
@@ -208,9 +208,9 @@ public final class DirectoryApi {
      */
     public io.axiam.sdk.management.models.DirectorySyncStatus getSyncStatus() {
         final String operation = "directory.get_sync_status";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(tenantId).send(operation, "GET",
                 "/api/v1/tenants/{tenant_id}/directory/sync-status", "/api/v1/tenants/" + tenantId + "/directory/sync-status", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.DirectorySyncStatus.class, operation);
     }

@@ -80,6 +80,14 @@ public final class AuthClientInterceptor implements ClientInterceptor {
     private static final Metadata.Key<String> TENANT_KEY =
             Metadata.Key.of("x-tenant-id", Metadata.ASCII_STRING_MARSHALLER);
 
+    /**
+     * Whether the session the message's ids came from is still current (CONTRACT.md &sect;27.4
+     * rule 3); when it is not, the call is refused here. Asked after the token is read, so a token
+     * of a later session is never sent with an earlier session's ids.
+     */
+    static final CallOptions.Key<java.util.function.BooleanSupplier> SAME_SESSION =
+            CallOptions.Key.create("io.axiam.sdk.same-session");
+
     private final Supplier<@Nullable String> tokenAccessor;
     private final String tenantId;
 
@@ -115,6 +123,13 @@ public final class AuthClientInterceptor implements ClientInterceptor {
                 // synchronously on this hot path (mirrors the REST AuthInterceptor and
                 // sdks/go/grpc/interceptor.go's TokenFunc discipline).
                 String token = tokenAccessor.get();
+                java.util.function.BooleanSupplier same = callOptions.getOption(SAME_SESSION);
+                if (same != null && !same.getAsBoolean()) {
+                    refused = true;
+                    responseListener.onClose(Status.UNAUTHENTICATED.withDescription(
+                            "the session changed; the call was not sent"), new Metadata());
+                    return;
+                }
                 if (token != null) {
                     headers.put(AUTHORIZATION_KEY, "Bearer " + token);
                 } else if (!headers.containsKey(AUTHORIZATION_KEY)) {

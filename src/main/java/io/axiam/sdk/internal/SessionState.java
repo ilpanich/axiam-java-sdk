@@ -988,8 +988,8 @@ public final class SessionState {
      * the exchange:
      *
      * <ul>
-     * <li>a refresh, a replay, and a request of a several-request operation are not sent once their
-     * session is gone, nor is a request of a sign-in once a logout, a close or a later sign-in
+     * <li>a refresh, a replay, a request of a several-request operation and a request that names an
+     * id of its session (&sect;27.4 rule 3) are not sent once their session is gone, nor is a request of a sign-in once a logout, a close or a later sign-in
      * has overtaken it;</li>
      * <li>a sign-in's answer is held for {@link #adopt};</li>
      * <li>any other answer is stored only while the session it was asked for is current.</li>
@@ -1208,6 +1208,42 @@ public final class SessionState {
      */
     public @Nullable UUID resolvedTenantId() {
         return claim(false);
+    }
+
+    /**
+     * {@link #resolvedOrgId()}, with the session it was taken from unless it is the configured one.
+     *
+     * @return the id, or {@code null} if none is available
+     */
+    public @Nullable ScopeId orgScope() {
+        UUID configured = configuredOrgId();
+        return configured != null ? new ScopeId(configured, null) : ofSession(() -> claim(true));
+    }
+
+    /**
+     * {@link #resolvedTenantId()}, with the session it was taken from.
+     *
+     * @return the id, or {@code null} if none is available
+     */
+    public @Nullable ScopeId tenantScope() {
+        return ofSession(() -> claim(false));
+    }
+
+    /**
+     * {@link #principalTenantId()}, with the session it was taken from.
+     *
+     * @return the id, or {@code null} if this session's sign-in named none
+     */
+    public @Nullable ScopeId principalTenantScope() {
+        return ofSession(this::principalTenantId);
+    }
+
+    /** Reads an id and the generation it belongs to in one step. */
+    private @Nullable ScopeId ofSession(java.util.function.Supplier<@Nullable UUID> read) {
+        synchronized (commitLock) {
+            UUID id = read.get();
+            return id == null ? null : new ScopeId(id, generation);
+        }
     }
 
     /** Reads the org or tenant UUID out of the live access token's claims. */

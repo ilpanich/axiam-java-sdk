@@ -59,9 +59,9 @@ public final class WebauthnPolicyApi {
      */
     public io.axiam.sdk.management.models.PolicyResponse get() {
         final String operation = "webauthn_policy.get";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(tenantId).send(operation, "GET",
                 "/api/v1/tenants/{tenant_id}/webauthn/attestation-policy", "/api/v1/tenants/" + tenantId + "/webauthn/attestation-policy", query, null);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.PolicyResponse.class, operation);
     }
@@ -88,9 +88,9 @@ public final class WebauthnPolicyApi {
      */
     public io.axiam.sdk.management.models.WebauthnAttestationPolicy set(io.axiam.sdk.management.models.WebauthnAttestationPolicy body) {
         final String operation = "webauthn_policy.set";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "PUT",
+        JsonNode node = transport.under(tenantId).send(operation, "PUT",
                 "/api/v1/tenants/{tenant_id}/webauthn/attestation-policy", "/api/v1/tenants/" + tenantId + "/webauthn/attestation-policy", query, body);
         return ManagementSupport.convert(node, io.axiam.sdk.management.models.WebauthnAttestationPolicy.class, operation);
     }
@@ -108,9 +108,9 @@ public final class WebauthnPolicyApi {
      */
     public java.util.List<io.axiam.sdk.management.models.ComplianceReportEntry> complianceReport() {
         final String operation = "webauthn_policy.compliance_report";
-        UUID tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
+        io.axiam.sdk.internal.ScopeId tenantId = ManagementSupport.resolveTenant(transport, scope, operation);
         Map<String, @Nullable String> query = new LinkedHashMap<>();
-        JsonNode node = transport.send(operation, "GET",
+        JsonNode node = transport.under(tenantId).send(operation, "GET",
                 "/api/v1/tenants/{tenant_id}/webauthn/compliance-report", "/api/v1/tenants/" + tenantId + "/webauthn/compliance-report", query, null);
         return ManagementSupport.convertList(node, io.axiam.sdk.management.models.ComplianceReportEntry.class, operation);
     }
