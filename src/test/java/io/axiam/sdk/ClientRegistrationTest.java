@@ -117,11 +117,9 @@ class ClientRegistrationTest {
             assertThrows(ValidationError.class,
                     () -> https.readClientRegistration("http://iam.example.test/oauth2/register/x", token));
         }
-        // An http base URL that is not loopback cannot reach an http URI either.
-        try (AxiamClient plain = AxiamClient.builder("http://iam.internal:8080", TENANT.toString()).build()) {
-            assertThrows(ValidationError.class,
-                    () -> plain.readClientRegistration("http://iam.internal:8080/oauth2/register/x", token));
-        }
+        // An http base URL that is not loopback is refused at construction (§6, contract 1.77).
+        assertThrows(ValidationError.class,
+                () -> AxiamClient.builder("http://iam.internal:8080", TENANT.toString()).build());
         assertEquals(0, reads.calls() + deletes.calls() + puts.calls());
         assertTrue(server.unmatched().isEmpty(), "no request may reach the server");
     }
