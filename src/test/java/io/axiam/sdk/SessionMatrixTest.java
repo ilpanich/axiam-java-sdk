@@ -1498,4 +1498,159 @@ class SessionMatrixTest {
             assertSignedInAs(client, Kind.PASSWORD, "b");
         }
     }
+
+    // ---- row 24 (contract 1.77) ----------------------------------------------------------------
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void row24_logoutNamesTheSessionThatIsCurrentWhenItIsCalled(Kind kind) throws Exception {
+        for (boolean answeredFirst : new boolean[] {true, false}) {
+            String which = kind + ", A's refresh answered " + (answeredFirst ? "first" : "after the logout");
+            try (AxiamClient client = signedInAsA(kind)) {
+                int before = server.requests.size();
+                Gate gate = server.hold(REFRESH);
+                CompletableFuture<Void> refreshOfA = client.refreshAsync();
+                gate.await();
+                signInAsB(client, kind);
+
+                CompletableFuture<Void> logout = client.logoutAsync();
+                if (answeredFirst) {
+                    while (client.session().cachedAccessToken() != null) {
+                        Thread.onSpinWait(); // until the logout has taken what it logs out with
+                    }
+                    gate.release();
+                }
+                logout.get(5, TimeUnit.SECONDS);
+                gate.release();
+
+                assertInstanceOf(AuthError.class, failureOf(refreshOfA), which);
+                List<RecordedRequest> sent = server.requests.subList(before, server.requests.size());
+                assertEquals(1, sent.stream().filter(r -> REFRESH.equals(r.getPath())).count(), which);
+                List<RecordedRequest> logouts = sent.stream().filter(r -> LOGOUT.equals(r.getPath())).toList();
+                if (kind == Kind.DEVICE) {
+                    assertEquals(List.of(), logouts, "a device token names no session to end");
+                } else {
+                    assertEquals(1, logouts.size(), which);
+                    RecordedRequest request = logouts.get(0);
+                    assertEquals("Bearer " + server.b, request.getHeader("Authorization"), which);
+                    assertEquals("axiam_access=" + server.b, request.getHeader("Cookie"), which);
+                    assertEquals("c-b", request.getHeader("X-CSRF-Token"), which);
+                    assertEquals("{\"session_id\":\"j-b\"}", server.bodies.get(request), which);
+                }
+                assertNoCredential(client);
+            }
+        }
+    }
+
+    // ---- row 25 (contract 1.77) ----------------------------------------------------------------
+    // The two halves of a WebAuthn or an SSO sign-in are calls of the application; each finish is a
+    // sign-in of its own that starts when it is called (§9 rule 10).
+
+    private static final String OPAQUE_START = "/api/v1/auth/opaque/login/start";
+    private static final String DISCOVERY = "/.well-known/openid-configuration";
+
+    /** A {@code login/start} answer whose exchange goes on to the password when it does not open. */
+    private static MockResponse optionalOpaqueStart() {
+        return new MockResponse().setBody("{\"opaque_session\":\"o\",\"ke2\":\"00\",\"mode\":\"optional\","
+                + "\"ksf\":\"argon2id\",\"memory_kib\":19456,\"iterations\":2,\"parallelism\":1}");
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "opaque,logout", "opaque,close", "opaque,login",
+        "fallback,logout", "fallback,close", "fallback,login",
+        "device grant,logout", "device grant,close", "device grant,login"})
+    void row25_anOvertakenSignInSendsNothingMore(String signIn, String change) throws Exception {
+        try (AxiamClient client = builder().oidcClientId("c").build()) {
+            server.who = "a";
+            client.login("a@example.com", "pw");
+            boolean grant = signIn.equals("device grant");
+            Gate gate = server.hold(grant ? DISCOVERY : OPAQUE_START);
+            if (grant) {
+                gate.answer = OidcTestSupport.discoveryResponse(http.url("/").toString());
+            } else if (signIn.equals("fallback")) {
+                OpaqueTestSupport.installFake().fail("login_finish");
+                gate.answer = optionalOpaqueStart();
+            }
+            CompletableFuture<Void> running = CompletableFuture.runAsync(() -> {
+                if (grant) {
+                    client.deviceLogin(null, java.util.UUID.fromString(TENANT), null, a -> { });
+                } else {
+                    Kind.OPAQUE.signIn.accept(client);
+                }
+            });
+            gate.await();
+            switch (change) {
+                case "logout" -> client.logout();
+                case "close" -> client.close();
+                default -> signInAsB(client, Kind.PASSWORD);
+            }
+            int before = server.requests.size();
+            gate.release();
+
+            assertInstanceOf(AuthError.class, failureOf(running));
+            assertEquals(List.of(), server.requests.subList(before, server.requests.size()).stream()
+                    .map(RecordedRequest::getPath).toList());
+            if (change.equals("login")) {
+                assertSignedInAs(client, Kind.PASSWORD, "b");
+            } else {
+                assertNoCredential(client);
+            }
+        }
+    }
+
+    /** The password fallback is the sign-in {@code loginOpaque} started, not a later one. */
+    @Test
+    void row25_theOpaquePasswordFallbackKeepsItsPlaceInTheOrder() throws Exception {
+        try (AxiamClient client = signedInAsA()) {
+            OpaqueTestSupport.installFake().fail("login_finish");
+            Gate start = server.hold(OPAQUE_START);
+            start.answer = optionalOpaqueStart();
+            Gate newerLogin = server.hold(LOGIN);
+            newerLogin.answer = server.session("b");
+            Gate fallback = server.hold(LOGIN);
+            fallback.answer = server.session("a");
+            CompletableFuture<LoginResult> older = client.loginOpaqueAsync("a@example.com", "pw".toCharArray());
+            start.await();
+            CompletableFuture<LoginResult> newer = client.loginAsync("b@example.com", "pw");
+            newerLogin.await();
+            start.release();
+            fallback.await();
+            newerLogin.release();
+            newer.get(10, TimeUnit.SECONDS);
+            fallback.release();
+
+            assertInstanceOf(AuthError.class, failureOf(older));
+            assertSignedInAs(client, Kind.PASSWORD, "b");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void row25_aClosedClientSendsNoSignIn(Kind kind) {
+        AxiamClient client = signedInAsA(kind);
+        client.close();
+
+        assertSendsNothing(client, () -> kind.signIn.accept(client));
+    }
+
+    @Test
+    void row25_aClosedClientStartsNoGrant() {
+        AxiamClient client = builder().oidcClientId("c").oidcClientSecret("s").build();
+        client.close();
+        java.util.UUID tenant = java.util.UUID.fromString(TENANT);
+
+        assertSendsNothing(client, () -> client.loginClientCredentials(null, tenant, null));
+        assertSendsNothing(client, () -> client.deviceLogin(null, tenant, null, a -> { }));
+        assertSendsNothing(client, () -> client.cibaAwait(new io.axiam.sdk.oidc.CibaInitiateResponse(
+                Sensitive.of("r"), 600, 1, java.time.Instant.now())));
+    }
+
+    private void assertSendsNothing(AxiamClient client, org.junit.jupiter.api.function.Executable signIn) {
+        int before = server.requests.size();
+        RuntimeException error = assertThrows(RuntimeException.class, signIn);
+        assertEquals(before, server.requests.size(), "a closed client sent a request");
+        assertInstanceOf(NetworkError.class, error);
+        assertNoCredential(client);
+    }
 }

@@ -21,6 +21,15 @@ Conformance to contract 1.77.
 
 ### Security
 
+- `logout()` ends the session that is current when it is called. While a refresh of an earlier session
+  was still in flight, it waited for that refresh and logged out with its result: the earlier session
+  ended, and the current one stayed live at the server (contract 1.77, §9 rule 9, TA-49).
+- After a newer sign-in, an overtaken `loginOpaque` sends neither `login/finish` nor the password of
+  its fallback; before, only a `logout()` or `close()` stopped them. `deviceLogin` overtaken during
+  discovery no longer starts the grant (§9 rules 9 and 10, TA-49).
+- `ssoComplete`, `ssoCompleteOauth2`, `ssoCompleteHandoff`, `loginClientCredentials`, `deviceLogin` and
+  `cibaAwait` on a closed client throw `NetworkError` and send nothing; the three `ssoComplete*` calls
+  signed it in again (§18.1, TA-49).
 - The UMA Protection API (`/uma2/perm`, `/uma2/rreg/*`) carries only the PAT the caller gave: a
   signed-in client no longer replaces it with its own token, adds cookies, or refreshes after a `401`
   (§20.2 rule 1, TA-48).

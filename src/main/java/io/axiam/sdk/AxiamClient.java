@@ -2962,6 +2962,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     @Override
     public OidcTokenSet loginClientCredentials(@Nullable String scope, @Nullable UUID tenantId,
             @Nullable OidcConfiguration configuration) {
+        ensureOpen();
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
         FormBody.Builder form = new FormBody.Builder()
                 .add("grant_type", "client_credentials")
@@ -3405,6 +3406,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     public SsoCompleteResult ssoComplete(String state, String code, @Nullable UUID callbackConfigId,
             @Nullable String iss) {
+        ensureOpen();
         ObjectNode body = MAPPER.createObjectNode();
         body.put("state", state);
         body.put("code", code);
@@ -3619,6 +3621,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * receives (§4, §3).
      */
     private SsoCompleteResult completeFederationSession(String path, ObjectNode body, String operation) {
+        ensureOpen();
         SignIn signIn = session.beginSignIn();
         try (Response response = executeSignIn(path, body, false, signIn)) {
             if (!response.isSuccessful()) {
@@ -4248,8 +4251,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             @Nullable OidcConfiguration configuration, Consumer<DeviceAuthorization> onUserCode,
             io.axiam.sdk.oidc.CibaClock clock) {
         Objects.requireNonNull(onUserCode, "onUserCode");
+        ensureOpen();
         long askedUnder = session.sessionGeneration();
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        requirePollSession(askedUnder);
         DeviceAuthorization authorization = deviceAuthorize(scope, tenantId, config);
         java.time.Instant deadline = clock.now().plusSeconds(authorization.expiresIn());
 
@@ -5619,6 +5624,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     public OidcTokenSet cibaAwait(io.axiam.sdk.oidc.CibaInitiateResponse initiated, @Nullable UUID tenantId,
                                   @Nullable OidcConfiguration configuration,
                                   io.axiam.sdk.oidc.@Nullable CibaClock clock) {
+        ensureOpen();
         long askedUnder = session.sessionGeneration();
         io.axiam.sdk.oidc.CibaClock waitOn = clock != null ? clock : io.axiam.sdk.oidc.CibaClock.system();
         OidcConfiguration config = configuration != null ? configuration : oidcDiscover();

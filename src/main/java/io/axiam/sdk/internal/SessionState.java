@@ -461,7 +461,8 @@ public final class SessionState {
                     jar.loadForRequest(okhttp3.HttpUrl.get(baseUrl + REFRESH_PATH)),
                     session == null ? null : session.tenantId(),
                     org == null ? null : org.toString(),
-                    inFlight == null ? null : inFlight.answer);
+                    // §9 rule 9: an earlier session's refresh has no part in ending this one
+                    inFlight != null && inFlight.generation() == generation ? inFlight.answer : null);
             inFlight = null;
             signOut();
             return departure;
@@ -556,10 +557,10 @@ public final class SessionState {
     }
 
     /**
-     * Refuses the challenge or pending setup of a sign-in that was overtaken: nothing may be
-     * continued from it (&sect;9 rule 10).
+     * Refuses to go on with a sign-in that was overtaken: none of its further requests is sent, and
+     * nothing may be continued from its challenge or pending setup (&sect;9 rules 9 and 10).
      *
-     * @param signIn the sign-in that was answered
+     * @param signIn the sign-in
      * @throws AuthError if a logout or close happened since it started, or a sign-in started
      *                   after it has been adopted
      */
@@ -988,7 +989,8 @@ public final class SessionState {
      *
      * <ul>
      * <li>a refresh, a replay, and a request of a several-request operation are not sent once their
-     * session is gone, nor is a sign-in after a logout or close;</li>
+     * session is gone, nor is a request of a sign-in once a logout, a close or a later sign-in
+     * has overtaken it;</li>
      * <li>a sign-in's answer is held for {@link #adopt};</li>
      * <li>any other answer is stored only while the session it was asked for is current.</li>
      * </ul>
@@ -1006,7 +1008,7 @@ public final class SessionState {
             return chain.proceed(request); // a logout's own requests touch nothing here
         }
         if (signIn != null) {
-            requireNotEnded(signIn);
+            requireWanted(signIn);
         } else if (attempt == null && sent != null && sent.required()) {
             requireSameSession(sent.generation());
         }
