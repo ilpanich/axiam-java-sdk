@@ -24,7 +24,13 @@ Source: [ilpanich/axiam-java-sdk](https://github.com/ilpanich/axiam-java-sdk)
 
 ## Contract conformance
 
-This SDK conforms to **contract 1.76** (§34.20): the management surface is 216 operations in
+This SDK conforms to **contract 1.77** (§34.21): the management surface is 218 operations in 30
+namespaces, and every case of `conformance-vectors.json` whose clause binds this SDK passes (two
+groups do not bind it: `possession`, because no helper answers from a gRPC verdict, and
+`mailed_links`, because it ships no link parser). What a 1.76 application must know is in
+[Security rules of contract 1.77](#security-rules-of-contract-177).
+
+Before that it conformed to **contract 1.76** (§34.20): the management surface was 216 operations in
 30 namespaces, with the new `emailTemplates()` namespace and `privacy().getOidcConsentClient`;
 those new operations need AXIAM **1.9.0 or later**. The optional members (`tokensValidAfter`,
 `addressHistory`, `linkDeletionGraceDays`, the `algorithm` of a credential) are absent from an
@@ -43,7 +49,7 @@ the §21 FAPI 2.0 profile and mTLS client credentials (including §21.7 DPoP pro
 verification), the §22 reactor runtime, the §23 OPAQUE (RFC 9807) login path, the
 §24 WebAuthn relying-party layer with its §24.6a JSON bridge, the §25
 account-lifecycle and MFA-enrolment operations, §26 Pushed Authorization Requests
-(RFC 9126), the §27 Management API — all 216 operations across 30 namespaces (the
+(RFC 9126), the §27 Management API — all 218 operations across 30 namespaces (the
 §36 `network` namespace included), with the §27.6 declarative layer, including the
 §27.6.1 manifest additions (contract 1.51) and the §27.6.2 `network` manifest section — the §28 MCP resource-server helpers, the §28.12 RFC 7592 client
 configuration operations, the §29 SAML service-provider (`saml`), §30 directory
@@ -145,6 +151,7 @@ See [`CONTRACT.md`](CONTRACT.md) for the full cross-language behavioral contract
 | §10.1 rule 9 fix | **Shipped — a real defect, fixed.** See the callout below |
 | §27.6.1 — manifest `resources[].metadata` | **Shipped.** `ManagementManifest.Builder.metadata(resourceKey, JsonNode)`; drift is JSON value equality of the whole object |
 | §27.6.1 — manifest two-shape role binding | **Shipped.** `ManagementManifest.RoleBinding.role(key)` / `.scoped(role, resource[, inherit])`; one role may be bound to a subject on several resources (contract 1.75), and the same subject, role and resource twice is refused before any request; an assignment of a named role on an unlisted scope is a `Remove`, made after the `Create`s; only a change of `inherit` on the same scope is unassign-then-assign, with the previous binding restored on a failed assign and both outcomes reported (`StepOutcome.restored()`, and the restore's own error in `restoreError()` when it failed too). If the process ends between the two calls, the subject holds neither until the next `apply`; losing a role with a `deny` grant widens access. AXIAM's own `404` on an unassign (`error` is `not_found`) means the assignment is already gone (AXIAM 1.8.0 or later answers it for a scope the subject does not hold the role on): `apply` counts it as removed and goes on, restoring nothing it did not remove; the response does not tell an unknown role or subject apart from that. Any other `404`, a gateway's for example, fails the step, and other errors are reported as before, and a direct `unassignFrom*` call still throws `NotFoundError`. Two resources of one name under one parent are refused An interrupt does not abort an unassign that has been sent: `apply` waits for its answer. It then restores the previous assignment only when the outcome of the unassign is unknown (no answer, `408` or a `5xx`); it does not stop the pair, but `close()`, `logout()` and a new sign-in do, so wait for `apply` to return before them. If `apply` reports that both the assign and the restore of a rebind failed, look at `plan` before applying again. One `plan` or `apply` of a client runs at a time: a second one waits (the wait can be interrupted), also when the first was only abandoned (`Future.get(timeout)`, a cancelled `CompletableFuture`). Another client or process is not held back. A binding that may be lost with nobody to receive the report is logged once, at `ERROR`, with the role, subject and resource ids |
+| §27.6.1 item 5 — drift of a role grant's `effect` and scopes (contract 1.77) | **Shipped.** `plan` shows it as an update naming the difference; applied as revoke then grant; see [Security rules of contract 1.77](#security-rules-of-contract-177) |
 | §27.6.1 — manifest `service_accounts` | **Shipped.** `ManagementManifest.Builder.serviceAccount(key, name, description)`; reconciled by name, which the server does not uniquely enforce — an ambiguous name fails `plan` before any write; the one-time `client_secret` is on `ApplyReport.createdServiceAccounts()`, survives a later action's failure, and `apply` never rotates it |
 
 `logout()` ends only a session that this client's own sign-in created. After `authenticateDevice()`
@@ -298,7 +305,7 @@ never call it.
 §10.2 records the gap this narrows: local verification proves a token was issued
 and has not expired, never that the session behind it still exists. A logout or a
 role removal does not reach a token already in a caller's hands until it expires
-— up to fifteen minutes. The documented answer has been "route the decision
+— for the rest of its lifetime, which the organization sets. The documented answer has been "route the decision
 through gRPC introspection instead", which is correct and costs a round trip
 **per request**.
 
@@ -315,8 +322,9 @@ JwksVerifier verifier = new JwksVerifier(
 
 **It is not a control, and every property follows from that.** It is off unless
 you pass one — the one- and two-argument constructors are unchanged and remain
-the default everywhere. It is never fetched on the request path once warm:
-`verifyAccessToken` reads a cached set, and a feed that is down is not retried on
+the default everywhere. It is fetched in the background, one fetch at a time with
+a 5 second timeout, and only the first is waited for: `verifyAccessToken` reads the
+held set until the document's `ttl` runs out. A feed that is down is not retried on
 every request, because the interval is measured from the last *attempt*. And it
 **never fails closed**: an unreachable feed, a non-`200`, a body that does not
 parse, or an `alg` this build does not know all behave exactly as no feed at all
@@ -337,6 +345,38 @@ than the bound is treated as unusable rather than truncated — a truncated set 
 a guard that admits some revoked sessions and reports none. A `RevocationFeed` is
 thread-safe: share one across the guards that should poll once between them
 rather than once each.
+
+## Security rules of contract 1.77
+
+- **`https` only (§6).** Every address the SDK is given or discovers must be `https`; `http` is
+  accepted for a loopback host only, and there is no opt-out. A scheme-less gRPC target is opened
+  with TLS. A discovery document is held to `oidcExpectedIssuer(...)` when you configure one.
+- **A custom CA adds.** `customCa(...)` is trusted beside the system roots, on every transport.
+- **A client you supply.** `Builder.httpClient(...)` has its TLS socket factory, trust manager and
+  hostname verifier replaced; its interceptors, proxy and DNS resolver stay yours to answer for. A
+  client you give to `new RevocationFeed(...)` is used as it is: you answer for host name
+  verification and the TLS 1.3 floor there.
+- **Type-level guards are inherited (§11.2 rule 14).** An `@AxiamRequire*` annotation on a base
+  class, an interface or a composed annotation now guards the route.
+- **A grant that changed (§27.6.1 item 5).** `apply` changes a grant whose `effect` or scopes differ
+  from the manifest by revoking and then granting; between the two calls the role holds neither. If
+  the grant fails, the report says the role holds neither, `apply` stops and the next run plans a
+  `Create`. Losing a deny widens access. An empty scope list is the same as an omitted one.
+- **Second factor (§5.2 rule 4, §38.1 rule 20).** A change of sign-in factors or provider links on
+  an account that has a factor throws `SecondFactorRequired`; the sign-in stays. Repeat it with
+  the password or step-up token **and** a `SecondFactorProof` (`totp`, or the answer to
+  `webauthnStepUpStart`). A directory account sends its directory password for every factor,
+  the first included.
+- **Limits of a check (§11.2 rule 15).** `batchCheck` splits more than 100 checks into several
+  requests, in order, and fails as a whole; an action or scope over 256 bytes is refused locally.
+- **Introspection.** Apply `cnf` of an `IntrospectionResult` before you treat an `active` token as
+  usable, and compare `aud`.
+- **Mailed links.** A reset or verification link carries the token after `#`
+  (`?tenant_id=…#token=…`). A page of your own reads the fragment first, then the query, and
+  removes both from the address bar.
+- **SSF receiver (§32.7).** The default replay store is in memory: it is forgotten on restart and
+  not shared between instances, so a captured SET can be accepted once more. A receiver that acts
+  on `session-revoked` or `credential-change` should use a `ReplayStore` that persists and is shared.
 
 ## Supported Java versions
 
@@ -2562,7 +2602,7 @@ have `*Async` companions; `cibaHandlePing` is synchronous.
 
 ## Management API (§27)
 
-The administrative surface: 216 operations across 30 namespaces — users, groups,
+The administrative surface: 218 operations across 30 namespaces — users, groups,
 roles, permissions, resources, scopes, service accounts, certificates, CA
 certificates, PGP keys, webhooks, OAuth2 clients, federation, notification rules,
 e-mail config, settings, SCIM tokens, reactors, WebAuthn policy, audit, privacy,
