@@ -23,6 +23,7 @@ import axiam.v1.TokenServiceGrpc;
 import axiam.v1.TokenServiceGrpc.TokenServiceBlockingStub;
 import axiam.v1.TokenServiceGrpc.TokenServiceFutureStub;
 
+import io.axiam.sdk.internal.AuthzLimits;
 import io.axiam.sdk.Sensitive;
 
 import com.google.common.util.concurrent.FutureCallback;
@@ -442,10 +443,16 @@ public final class GrpcAuthzClient implements AutoCloseable {
      * @return the outcomes, in the same order as {@code checks}
      */
     public List<AccessResult> batchCheck(List<AccessCheck> checks) {
-        BatchCheckAccessRequest wire = toWireBatch(checks);
-        AuthorizationServiceBlockingStub stub = deadlinedBlockingStub(AuthClientInterceptor.BATCH_CHECK_ACCESS_DEADLINE);
-        return callWithRefreshRetry(
-                () -> toAccessResults(stub.batchCheckAccess(wire), wire.getRequestsCount()));
+        // §11.2 rule 15: at most 100 a request, in order; every name is judged before the first.
+        List<BatchCheckAccessRequest> requests = toWireBatches(checks);
+        List<AccessResult> results = new ArrayList<>();
+        for (BatchCheckAccessRequest wire : requests) {
+            AuthorizationServiceBlockingStub stub =
+                    deadlinedBlockingStub(AuthClientInterceptor.BATCH_CHECK_ACCESS_DEADLINE);
+            results.addAll(callWithRefreshRetry(
+                    () -> toAccessResults(stub.batchCheckAccess(wire), wire.getRequestsCount())));
+        }
+        return results;
     }
 
     /** {@code CompletableFuture} async twin of {@link #batchCheck}.
@@ -454,9 +461,18 @@ public final class GrpcAuthzClient implements AutoCloseable {
      * @return a future resolving to the outcomes, in the same order as {@code checks}
      */
     public CompletableFuture<List<AccessResult>> batchCheckAsync(List<AccessCheck> checks) {
-        BatchCheckAccessRequest wire = toWireBatch(checks);
-        AuthorizationServiceFutureStub stub = deadlinedFutureStub(AuthClientInterceptor.BATCH_CHECK_ACCESS_DEADLINE);
-        return callAsyncWithRefreshRetry(() -> stub.batchCheckAccess(wire)).thenApply(answer -> toAccessResults(answer, wire.getRequestsCount()));
+        CompletableFuture<List<AccessResult>> all = CompletableFuture.completedFuture(new ArrayList<>());
+        for (BatchCheckAccessRequest wire : toWireBatches(checks)) {
+            all = all.thenCompose(results -> {
+                AuthorizationServiceFutureStub stub =
+                        deadlinedFutureStub(AuthClientInterceptor.BATCH_CHECK_ACCESS_DEADLINE);
+                return callAsyncWithRefreshRetry(() -> stub.batchCheckAccess(wire)).thenApply(answer -> {
+                    results.addAll(toAccessResults(answer, wire.getRequestsCount()));
+                    return results;
+                });
+            });
+        }
+        return all;
     }
 
     // ------------------------------------------------------------------
@@ -906,6 +922,8 @@ public final class GrpcAuthzClient implements AutoCloseable {
 
     private CheckAccessRequest toWire(@Nullable String subjectId, String action, String resourceId,
                                        @Nullable String scope) {
+        AuthzLimits.requireName("checkAccess", "action", action);
+        AuthzLimits.requireName("checkAccess", "scope", scope);
         SessionState.Claims claims = resolveClaims();
         String resolvedSubjectId = subjectId != null ? subjectId : requireClaim(claims.sub(), "sub");
         String resolvedTenantId = requireClaim(claims.tenantId(), "tenant_id");
@@ -919,6 +937,17 @@ public final class GrpcAuthzClient implements AutoCloseable {
             builder.setScope(scope);
         }
         return builder.build();
+    }
+
+    private List<BatchCheckAccessRequest> toWireBatches(List<AccessCheck> checks) {
+        List<BatchCheckAccessRequest> requests = new ArrayList<>();
+        int from = 0;
+        do {
+            int to = Math.min(checks.size(), from + AuthzLimits.MAX_BATCH);
+            requests.add(toWireBatch(checks.subList(from, to)));
+            from = to;
+        } while (from < checks.size());
+        return requests;
     }
 
     private BatchCheckAccessRequest toWireBatch(List<AccessCheck> checks) {

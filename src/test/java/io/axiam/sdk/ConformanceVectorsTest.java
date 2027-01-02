@@ -1,5 +1,8 @@
 package io.axiam.sdk;
 
+import java.util.stream.IntStream;
+import java.util.Collections;
+import io.axiam.sdk.errors.ValidationError;
 import io.axiam.sdk.errors.NetworkError;
 import java.util.UUID;
 import java.util.Map;
@@ -284,6 +287,67 @@ class ConformanceVectorsTest {
                     JSON.readTree(server.takeRequest().getBody().readUtf8()));
 
         }
+    }
+
+    // ── authz_limits ─────────────────────────────────────────────────────────
+
+    /** This SDK splits a long batch, in order (§11.2 rule 15). */
+    @TestFactory
+    Stream<DynamicTest> authzBatches() {
+        List<DynamicTest> tests = new ArrayList<>();
+        for (JsonNode batch : group("authz_limits").path("batches")) {
+            int items = batch.path("items").asInt();
+            tests.add(DynamicTest.dynamicTest(items + " items", () -> {
+                try (MockWebServer server = new MockWebServer()) {
+                    for (JsonNode size : batch.path("split_into")) {
+                        server.enqueue(new MockResponse().setBody("{\"results\":[" + String.join(",",
+                                Collections.nCopies(size.asInt(), "{\"allowed\":true}")) + "]}"));
+                    }
+                    server.start();
+                    AxiamClient client = AxiamClient.builder(server.url("/").toString(),
+                            "11111111-1111-1111-1111-111111111111").build();
+                    List<AxiamClient.AccessCheck> checks = IntStream.range(0, items)
+                            .mapToObj(i -> new AxiamClient.AccessCheck("read", "r" + i, null)).toList();
+                    assertEquals(items, client.batchCheck(checks).size());
+                    int next = 0;
+                    for (JsonNode size : batch.path("split_into")) {
+                        JsonNode sent = JSON.readTree(server.takeRequest().getBody().readUtf8()).path("checks");
+                        assertEquals(size.asInt(), sent.size());
+                        assertEquals("r" + next, sent.path(0).path("resource_id").asText());
+                        next += size.asInt();
+                    }
+                    assertEquals(batch.path("split_into").size(), server.getRequestCount());
+                }
+            }));
+        }
+        assertFalse(tests.isEmpty());
+        return tests.stream();
+    }
+
+    @TestFactory
+    Stream<DynamicTest> authzNames() {
+        return stream(group("authz_limits"), c -> {
+            try (MockWebServer server = new MockWebServer()) {
+                server.enqueue(new MockResponse().setBody("{\"allowed\":true}"));
+                server.enqueue(new MockResponse().setBody("{\"allowed\":true}"));
+                server.start();
+                AxiamClient client = AxiamClient.builder(server.url("/").toString(),
+                        "11111111-1111-1111-1111-111111111111").build();
+                String value = c.path("value").asText();
+                if (accepts(c)) {
+                    client.checkAccess(value, "r");
+                    client.checkAccess("read", "r", value);
+                } else {
+                    assertThrows(ValidationError.class, () -> client.checkAccess(value, "r"));
+                    assertThrows(ValidationError.class, () -> client.checkAccess("read", "r", value));
+                    assertThrows(ValidationError.class, () -> client.batchCheck(
+                            List.of(new AxiamClient.AccessCheck(value, "r", null))));
+                }
+                assertEquals(accepts(c) ? 2 : 0, server.getRequestCount());
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
     }
 
     private static Stream<DynamicTest> stream(JsonNode group, Consumer<JsonNode> test) {

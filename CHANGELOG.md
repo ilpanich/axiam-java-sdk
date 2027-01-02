@@ -11,6 +11,8 @@ Conformance to contract 1.77.
 
 ### Changed
 
+- `batchCheck` (REST and gRPC) sends more than 100 checks as several requests, in order; an `action`
+  or `scope` of more than 256 bytes of UTF-8 is a `ValidationError` before any request (§11.2 rule 15).
 - Optional `callbackConfigId` and `iss` on `ssoComplete`, `ssoCompleteOauth2`, `completeProviderLink`
   and `completeProviderLinkStepUp` (§12.1 rule 12e); `emailVerified` on the gRPC `UserInfo` (§1.1).
 - Re-vendored the contract 1.77 artifacts and regenerated the management layer (218 operations).

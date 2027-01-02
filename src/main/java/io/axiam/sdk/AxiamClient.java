@@ -24,6 +24,7 @@ import io.axiam.sdk.webauthn.WebauthnWorkspace;
 import io.axiam.sdk.telemetry.TelemetryHook;
 import io.axiam.sdk.internal.Retry;
 import io.axiam.sdk.internal.Departure;
+import io.axiam.sdk.internal.AuthzLimits;
 import io.axiam.sdk.internal.Detached;
 import io.axiam.sdk.internal.OperationPin;
 import io.axiam.sdk.internal.SessionState;
@@ -2470,6 +2471,8 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private AccessResult memoizedCheck(@Nullable String subjectId, String action,
                                        String resourceId, @Nullable String scope) {
         ensureOpen();
+        AuthzLimits.requireName("checkAccess", "action", action);
+        AuthzLimits.requireName("checkAccess", "scope", scope);
 
         // §17: consult the memo first. Disabled by default, in which case this
         // is one map lookup that always misses. The acting tenant widens the
@@ -2598,6 +2601,27 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      * @return the outcomes, in the same order as {@code checks}
      */
     public List<AccessResult> batchCheck(List<AccessCheck> checks) {
+        // §11.2 rule 15: every name is judged before the first request.
+        for (AccessCheck check : checks) {
+            AuthzLimits.requireName("batchCheck", "action", check.action());
+            AuthzLimits.requireName("batchCheck", "scope", check.scope());
+        }
+        ensureOpen();
+        return OperationPin.run(() -> {
+            // More than the server takes in one request goes in order, in several; one that
+            // fails fails the call, so a caller never gets a shorter list.
+            List<AccessResult> results = new ArrayList<>();
+            int from = 0;
+            do {
+                int to = Math.min(checks.size(), from + AuthzLimits.MAX_BATCH);
+                results.addAll(batchCheckOnce(checks.subList(from, to)));
+                from = to;
+            } while (from < checks.size());
+            return results;
+        });
+    }
+
+    private List<AccessResult> batchCheckOnce(List<AccessCheck> checks) {
         ArrayNode checksArray = MAPPER.createArrayNode();
         for (AccessCheck check : checks) {
             ObjectNode item = MAPPER.createObjectNode();
@@ -2611,8 +2635,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         ObjectNode body = MAPPER.createObjectNode();
         body.set("checks", checksArray);
 
-        ensureOpen();
-        return OperationPin.run(() -> Retry.withRetry(
+        return Retry.withRetry(
                 retryEnabled ? Retry.DEFAULT_MAX_ATTEMPTS : 1,
                 attempt -> {
                     requireStillOpen();
@@ -2620,7 +2643,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                 },
                 AxiamClient::isRetryableNetworkError,
                 telemetry,
-                "batchCheck"));
+                "batchCheck");
     }
 
     /** {@code CompletableFuture} async twin of {@link #batchCheck}.
