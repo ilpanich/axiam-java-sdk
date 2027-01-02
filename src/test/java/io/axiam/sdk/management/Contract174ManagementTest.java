@@ -92,6 +92,21 @@ class Contract174ManagementTest extends ManagementTestBase {
         assertFalse(route.requests().get(1).json().has(PW_KEY));
     }
 
+    /** §20.2 rule 1 (contract 1.77): while signed in, the server sees exactly the PAT. */
+    @Test
+    void theProtectionApiCarriesThePatAndNothingElse() throws Exception {
+        Route delete = mount("DELETE", "/uma2/rreg/resource_set/" + EXAMPLE_ID, 401, "{}");
+
+        org.junit.jupiter.api.Assertions.assertThrows(io.axiam.sdk.errors.AuthError.class,
+                () -> client.umaDeleteResource(Sensitive.of(PASSWORD), EXAMPLE_ID));
+
+        assertEquals(1, delete.calls(), "a 401 refreshes nothing and is not replayed");
+        var sent = delete.requests().get(0);
+        assertEquals("Bearer " + PASSWORD, sent.headers().get("Authorization"));
+        assertNull(sent.headers().get("Cookie"));
+        assertNull(sent.headers().get("X-CSRF-Token"));
+    }
+
     /** Contract 1.77: a second factor goes beside the first proof, and the request is sent once. */
     @Test
     void resetMfaSendsTheSecondFactorAndIsNotSentAgain() throws Exception {

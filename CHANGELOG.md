@@ -19,6 +19,9 @@ Conformance to contract 1.77.
 
 ### Security
 
+- The UMA Protection API (`/uma2/perm`, `/uma2/rreg/*`) carries only the PAT the caller gave: a
+  signed-in client no longer replaces it with its own token, adds cookies, or refreshes after a `401`
+  (§20.2 rule 1, TA-48).
 - The second factor on changes of sign-in factors and provider links (contract 1.77, TA-48):
   `SecondFactorRequired` (a sub-type of `AuthzError`), `SecondFactorProof`, overloads that take it on
   `mfaConfirm`, `webauthnRegisterFinish`, `users().deleteMfaMethod`, `users().resetMfa` and the

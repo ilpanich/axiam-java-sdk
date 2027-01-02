@@ -4574,6 +4574,10 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
         Request request = new Request.Builder()
                 .url(baseUrl + path)
+                // §20.2 rule 1 (contract 1.77): the PAT is the only credential on the request.
+                // The session adds no token, cookie or CSRF value and answers no 401 for it.
+                .tag(Detached.class, new Detached())
+                .header("X-Tenant-Id", session.tenantId())
                 .header("Authorization", "Bearer " + pat.expose())
                 .method(method, payload)
                 .build();
