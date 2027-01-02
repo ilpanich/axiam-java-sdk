@@ -27,7 +27,8 @@ Source: [ilpanich/axiam-java-sdk](https://github.com/ilpanich/axiam-java-sdk)
 This SDK conforms to **contract 1.77** (§34.21): the management surface is 218 operations in 30
 namespaces, and every case of `conformance-vectors.json` whose clause binds this SDK passes (two
 groups do not bind it: `possession`, because no helper answers from a gRPC verdict, and
-`mailed_links`, because it ships no link parser). What a 1.76 application must know is in
+`mailed_links`, because it ships no link parser). `management_ids` (§27.4 rule 2) has nothing to
+run: every UUID path parameter is a `java.util.UUID`, so no other value can be passed. What a 1.76 application must know is in
 [Security rules of contract 1.77](#security-rules-of-contract-177).
 
 Before that it conformed to **contract 1.76** (§34.20): the management surface was 216 operations in

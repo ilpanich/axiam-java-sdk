@@ -60,6 +60,7 @@ class ConformanceVectorsTest {
     /** The groups this class or a sibling conformance test runs. */
     // possession: this SDK has no helper that answers from a gRPC verdict (§10.3 rule 5), and
     // mailed_links: it ships no parser of a mailed link. Neither group binds it.
+    // management_ids: every UUID path parameter is a java.util.UUID, so no case can be passed in.
     private static final Set<String> HANDLED = Set.of("jws", "dpop_algorithms", "url_policy", "authz_limits",
             "manifest_grants", "reactor_events", "management_ids", "second_factor", "introspection",
             "possession", "revocation_feed", "guard_input", "mailed_links");
