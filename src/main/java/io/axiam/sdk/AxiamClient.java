@@ -1019,13 +1019,6 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
     }
 
-    /**
-     * Throws if {@link #close()} has been called (CONTRACT.md §18.1 rule 4).
-     *
-     * <p>Use-after-close is an error, not a silent reconnect: a client that
-     * quietly rebuilt its transport would make {@code close()} meaningless and
-     * hide the lifecycle bug that caused the call.
-     */
     /** A retry that waited past {@code close()} is abandoned like any other change of session. */
     private void requireStillOpen() {
         if (closed.get()) {
@@ -1033,6 +1026,13 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         }
     }
 
+    /**
+     * Throws if {@link #close()} has been called (CONTRACT.md §18.1 rule 4).
+     *
+     * <p>Use-after-close is an error, not a silent reconnect: a client that
+     * quietly rebuilt its transport would make {@code close()} meaningless and
+     * hide the lifecycle bug that caused the call.
+     */
     private void ensureOpen() {
         if (closed.get()) {
             throw new NetworkError("client is closed: this AxiamClient was shut down with close()");
@@ -2715,8 +2715,15 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
 
     @Override
     public OidcConfiguration oidcDiscover() {
+        ensureOpen();
         String originKey = normalizeOrigin(baseUrl);
         return oidcDiscoveryCache.get(originKey, this::fetchDiscoveryDocument);
+    }
+
+    /** The caller's document or the discovered one, on a client that is open (&sect;18.1 rule 4). */
+    private OidcConfiguration configured(@Nullable OidcConfiguration given) {
+        ensureOpen();
+        return given != null ? given : oidcDiscover();
     }
 
     /** {@code CompletableFuture} async twin of {@link #oidcDiscover()}.
@@ -2896,7 +2903,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
 
     private OidcTokenSet doOidcRefresh(Sensitive refreshToken, @Nullable String scope, @Nullable UUID tenantId,
             @Nullable OidcConfiguration configuration) {
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         FormBody.Builder form = new FormBody.Builder()
                 .add("grant_type", "refresh_token")
                 .add("refresh_token", refreshToken.expose())
@@ -2963,7 +2970,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     public OidcTokenSet loginClientCredentials(@Nullable String scope, @Nullable UUID tenantId,
             @Nullable OidcConfiguration configuration) {
         ensureOpen();
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         FormBody.Builder form = new FormBody.Builder()
                 .add("grant_type", "client_credentials")
                 .add("client_id", requireOidcClientId())
@@ -3062,7 +3069,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         String clientId = requireOidcClientId();
         // §12.3 rule 4 before any wire call, discovery included: a slug-only client is refused here.
         UUID tenant = resolveOauth2TenantId(tenantId);
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
 
         FormBody.Builder form = new FormBody.Builder()
                 .add("grant_type", PROVIDER_ID_TOKEN_GRANT)
@@ -3164,7 +3171,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     @Override
     public IntrospectionResult introspect(Sensitive token, @Nullable String tokenTypeHint, @Nullable UUID tenantId,
             @Nullable OidcConfiguration configuration) {
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         FormBody.Builder form = new FormBody.Builder()
                 .add("token", token.expose())
                 .add("client_id", requireOidcClientId())
@@ -3254,7 +3261,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     @Override
     public void revoke(Sensitive token, @Nullable String tokenTypeHint, @Nullable UUID tenantId,
             @Nullable OidcConfiguration configuration) {
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         FormBody.Builder form = new FormBody.Builder()
                 .add("token", token.expose())
                 .add("client_id", requireOidcClientId());
@@ -3351,6 +3358,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     @Override
     public SsoStartResult ssoStart(String federationConfigId, String redirectUri, @Nullable UUID tenantId,
             @Nullable String tenantSlug, @Nullable UUID orgId, @Nullable String orgSlug) {
+        ensureOpen();
         ObjectNode body = ssoStartBody("ssoStart", federationConfigId, redirectUri, tenantId, tenantSlug, orgId, orgSlug);
 
         // port-brief-addendum item 12: the federation start error body shape is
@@ -3446,6 +3454,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     @Override
     public FederationProviderList ssoProviders(@Nullable UUID orgId, @Nullable String orgSlug,
             @Nullable UUID tenantId, @Nullable String tenantSlug) {
+        ensureOpen();
         UUID resolvedTenantId = tenantId;
         String resolvedTenantSlug = tenantSlug;
         if (resolvedTenantId == null && resolvedTenantSlug == null) {
@@ -3517,6 +3526,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     @Override
     public SsoStartResult ssoStartOauth2(String federationConfigId, String redirectUri, @Nullable UUID tenantId,
             @Nullable String tenantSlug, @Nullable UUID orgId, @Nullable String orgSlug) {
+        ensureOpen();
         ObjectNode body = ssoStartBody("ssoStartOauth2", federationConfigId, redirectUri, tenantId, tenantSlug, orgId,
                 orgSlug);
         // No PKCE anywhere in this body, and there must not be: the verifier is
@@ -3942,7 +3952,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     @Override
     public DeviceAuthorization deviceAuthorize(@Nullable String scope, @Nullable UUID tenantId,
             @Nullable OidcConfiguration configuration) {
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         String endpoint = preferredEndpointOrNull(config, MtlsEndpointAliases::device_authorization_endpoint,
                 config.device_authorization_endpoint());
         if (endpoint == null || endpoint.isEmpty()) {
@@ -4185,7 +4195,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     private OidcTokenSet devicePoll(Sensitive deviceCode, @Nullable UUID tenantId,
             @Nullable OidcConfiguration configuration, io.axiam.sdk.oidc.@Nullable CibaClock clock,
             java.time.@Nullable Instant deadline, long askedUnder) {
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         // §14.1 rule 3: the poll names its client on EVERY poll (the server reads the client
         // before it looks at the device code), and rule 2: it sends the client's credential by
         // the rules of its other token requests -- `client_secret` in the body for a client
@@ -4253,7 +4263,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         Objects.requireNonNull(onUserCode, "onUserCode");
         ensureOpen();
         long askedUnder = session.sessionGeneration();
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         requirePollSession(askedUnder);
         DeviceAuthorization authorization = deviceAuthorize(scope, tenantId, config);
         java.time.Instant deadline = clock.now().plusSeconds(authorization.expiresIn());
@@ -4356,7 +4366,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
                     + "OidcOperations.ACCESS_TOKEN_TYPE for an AXIAM access token, or "
                     + "OidcOperations.JWT_TOKEN_TYPE for a trusted external issuer's JWT");
         }
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         FormBody.Builder form = new FormBody.Builder()
                 .add("grant_type", TOKEN_EXCHANGE_GRANT_TYPE)
                 .add("subject_token", subjectToken.expose())
@@ -4490,7 +4500,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     @Override
     public RequestingPartyToken umaExchangeTicket(Sensitive ticket, Sensitive claimToken,
             @Nullable UUID tenantId, @Nullable OidcConfiguration configuration) {
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         FormBody.Builder form = new FormBody.Builder()
                 .add("grant_type", UMA_TICKET_GRANT_TYPE)
                 .add("ticket", ticket.expose())
@@ -4592,6 +4602,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
      */
     private @Nullable JsonNode umaProtectionJson(String method, String path, Sensitive pat,
             @Nullable JsonNode body, String fallbackMessage) {
+        ensureOpen();
         RequestBody payload = null;
         if (body != null) {
             try {
@@ -4644,7 +4655,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     @Override
     public String logoutUrl(Sensitive idToken, @Nullable String postLogoutRedirectUri,
             @Nullable String state, @Nullable OidcConfiguration configuration) {
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         String endpoint = config.end_session_endpoint();
         if (endpoint == null || endpoint.isEmpty()) {
             throw new AuthError("the authorization server's discovery document advertises no "
@@ -4677,7 +4688,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
     @Override
     public VerifiedLogoutToken verifyLogoutToken(String logoutToken,
             @Nullable OidcConfiguration configuration) {
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
 
         // Same JWKS path — and therefore the same algorithm pinning and
         // kid-required discipline — as §12.4. No second key-fetching route.
@@ -5473,7 +5484,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         long askedUnder = session.sessionGeneration();
         // The credential is checked before discovery, as before: no request without one.
         appendCibaClientAuth(new FormBody.Builder(), "cibaPoll");
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         JsonNode wire;
         try {
             wire = cibaRedeem(authReqId, tenantId, config, pollPacer(null, null), askedUnder);
@@ -5627,7 +5638,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
         ensureOpen();
         long askedUnder = session.sessionGeneration();
         io.axiam.sdk.oidc.CibaClock waitOn = clock != null ? clock : io.axiam.sdk.oidc.CibaClock.system();
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         java.time.Instant deadline = initiated.receivedAt().plusSeconds(initiated.expiresIn());
         long interval = initiated.interval() > 0 ? initiated.interval() : DEFAULT_CIBA_INTERVAL_SECONDS;
         while (true) {
@@ -5887,7 +5898,7 @@ public final class AxiamClient implements AutoCloseable, OidcOperations {
             idpHint = idpHintFromBeginUrl(request.url());
         }
         checkIdpHint("oidc_par", idpHint);
-        OidcConfiguration config = configuration != null ? configuration : oidcDiscover();
+        OidcConfiguration config = configured(configuration);
         String endpoint = preferredEndpointOrNull(config, MtlsEndpointAliases::pushed_authorization_request_endpoint,
                 config.pushed_authorization_request_endpoint());
         if (endpoint == null || endpoint.isEmpty()) {

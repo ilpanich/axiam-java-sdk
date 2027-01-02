@@ -272,12 +272,11 @@ public record ManagementManifest(
      * @param permission the key of the permission being granted
      * @param effect {@code "allow"}, {@code "deny"}, or {@code null} to let the
      *               server default, which is allow
-         * @param scopes the keys of scopes this grant is narrowed to; empty means
+     * @param scopes the keys of scopes this grant is narrowed to; empty means
      *               the whole resource for a new grant. For a grant the role
      *               already holds, an empty list is an omitted one: the held
      *               scopes are kept, so a manifest cannot widen a narrowed
      *               grant to the whole resource
-
      */
     public record GrantSpec(String permission, @Nullable String effect, List<String> scopes) {
         /**

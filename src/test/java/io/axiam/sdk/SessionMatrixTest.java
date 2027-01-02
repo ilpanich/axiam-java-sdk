@@ -1646,6 +1646,39 @@ class SessionMatrixTest {
                 Sensitive.of("r"), 600, 1, java.time.Instant.now())));
     }
 
+    /** &sect;18.1 rule 4, for the OIDC, SSO and UMA calls that sign nobody in. */
+    @Test
+    void row25_aClosedClientSendsNoOtherRequest() {
+        AxiamClient client = builder().oidcClientId("c").oidcClientSecret("s").build();
+        client.close();
+        Sensitive token = Sensitive.of("t");
+        java.util.UUID tenant = java.util.UUID.fromString(TENANT);
+
+        java.util.Map<String, org.junit.jupiter.api.function.Executable> calls = new java.util.LinkedHashMap<>();
+        calls.put("oidcDiscover", client::oidcDiscover);
+        calls.put("introspect", () -> client.introspect(token, null, tenant, null));
+        calls.put("revoke", () -> client.revoke(token, null, tenant, null));
+        calls.put("ssoStart", () -> client.ssoStart(TENANT, "https://app.example.com/cb"));
+        calls.put("ssoStartOauth2", () -> client.ssoStartOauth2(TENANT, "https://app.example.com/cb"));
+        calls.put("ssoProviders", client::ssoProviders);
+        calls.put("deviceAuthorize", () -> client.deviceAuthorize(null, tenant, null));
+        calls.put("tokenExchange", () -> client.tokenExchange(
+                token, "urn:ietf:params:oauth:token-type:access_token", null, null, null, null, tenant, null));
+        calls.put("umaListResources", () -> client.umaListResources(token));
+        calls.put("umaReadResource", () -> client.umaReadResource(token, tenant));
+        calls.put("umaDeleteResource", () -> client.umaDeleteResource(token, tenant));
+        calls.put("umaRequestTicket", () -> client.umaRequestTicket(token, java.util.List.of()));
+        calls.put("logoutUrl", () -> client.logoutUrl(token));
+        calls.put("verifyLogoutToken", () -> client.verifyLogoutToken("a.b.c", null));
+        calls.forEach((name, call) -> {
+            int before = server.requests.size();
+            RuntimeException error = assertThrows(RuntimeException.class, call, name);
+            assertEquals(before, server.requests.size(), name + " sent a request");
+            assertInstanceOf(NetworkError.class, error, name);
+            assertTrue(error.getMessage().contains("client is closed"), name + ": " + error.getMessage());
+        });
+    }
+
     private void assertSendsNothing(AxiamClient client, org.junit.jupiter.api.function.Executable signIn) {
         int before = server.requests.size();
         RuntimeException error = assertThrows(RuntimeException.class, signIn);

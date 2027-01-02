@@ -29,7 +29,9 @@ Conformance to contract 1.77.
   discovery no longer starts the grant (§9 rules 9 and 10, TA-49).
 - `ssoComplete`, `ssoCompleteOauth2`, `ssoCompleteHandoff`, `loginClientCredentials`, `deviceLogin` and
   `cibaAwait` on a closed client throw `NetworkError` and send nothing; the three `ssoComplete*` calls
-  signed it in again (§18.1, TA-49).
+  signed it in again (§18.1, TA-49). So do `oidcDiscover`, `introspect`, `revoke`, `ssoStart`,
+  `ssoStartOauth2`, `ssoProviders`, `deviceAuthorize`, `tokenExchange`, `logoutUrl`,
+  `verifyLogoutToken` and the UMA calls.
 - The UMA Protection API (`/uma2/perm`, `/uma2/rreg/*`) carries only the PAT the caller gave: a
   signed-in client no longer replaces it with its own token, adds cookies, or refreshes after a `401`
   (§20.2 rule 1, TA-48).

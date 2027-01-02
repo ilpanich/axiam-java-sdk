@@ -427,12 +427,12 @@ public final class ReactorProtocol {
     }
 
     /**
-     * Parses a UUID, returning {@code null} rather than throwing.
+     * Parses a UUID in its one spelling, 8-4-4-4-12 hex digits ({@code UUID.fromString} takes
+     * others), returning {@code null} rather than throwing.
      *
      * @param raw the text to parse; may be {@code null}
      * @return the UUID, or {@code null} when {@code raw} is absent or malformed
      */
-    /** A UUID in its one spelling, 8-4-4-4-12 hex digits; {@code UUID.fromString} takes others. */
     static @Nullable UUID parseUuid(@Nullable String raw) {
         if (raw == null) {
             return null;
